@@ -1,0 +1,20 @@
+{
+  "model": "gemini-3.8-flash-medium",
+  "candidateStatus": "reviewed; limitations documented; device acceptance separate",
+  "applicationId": "research.vsr.surface",
+  "jdk": 17,
+  "gradle": "9.4.1",
+  "agp": "9.1.0",
+  "google": "16.0.0-beta09",
+  "build": "assembleDebug --offline -Pandroid.useAndroidX=true: BUILD SUCCESSFUL (34 tasks)",
+  "apkSha256": "f98c400346a5d5f104978188fdddb453ce14ee36089a2c684be9941e1b6ee94b",
+  "apkBytes": 7084267,
+  "files": {
+    "build.gradle": "1990f91df59d5710681c1dceb0f173b73b5ad33670d30f61becfdbf7edda2dbd",
+    "settings.gradle": "3d1a2399b288cfe16c892fbb295b1a7e42ac2482b3434b5a041fa3a4272b1e5e",
+    "src/main/AndroidManifest.xml": "32c3ecff7cc3b1edce18d425d4575c8eef5aba9a6586fb3039652a0c5bc11940",
+    "src/main/assets/fixture540.mp4": "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb",
+    "src/main/java/research/vsr/surface/SurfaceProbe.kt": "06aba65cfea42e7badd9a95f2934a328551436340fbd0e29df9d4f0255a04d1c"
+  },
+  "changes": "Direct SurfaceTexture timestamps and decoder frame callback added; both session setters reuse 960x540 options per official Media3 reference, queue request remains 1920x1080."
+}

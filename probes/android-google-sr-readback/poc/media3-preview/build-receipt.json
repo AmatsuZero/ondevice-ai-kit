@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-28",
+  "applicationId": "research.vsr.media3",
+  "agp": "9.2.1",
+  "gradle": "9.4.1",
+  "jdk": 17,
+  "compileAPI": "37.0",
+  "minSdk": 30,
+  "targetSdk": 35,
+  "media3": "1.12.0-rc01",
+  "researchSource": "agy generated; exact accepted replacements saved with repo-independent evidence",
+  "firstCandidateSeconds": 86.996263,
+  "correctionSeconds": 269.45937,
+  "result": "--offline assembleDebug passed for explicit packaged asset duration",
+  "files": {
+    "build.gradle": "d6f02145176167f1e319170a6ecbed029d0898da46e278c84ecd27c0a2fee105",
+    "media3-preview-rc01-debug.apk": "500e8ebb57b16b91049b6cba0bba2260e6b05477d1d86e6ae8b50646332d5555",
+    "settings.gradle": "17007d933be61d30d5f7f16d93dc05b9697858a6bc3cd2c67a19a8422111f4c0",
+    "src/main/AndroidManifest.xml": "a99dd778038b059d9bb967202baf3128050899e3e96aa37aec0a90f5b27bc900",
+    "src/main/java/research/vsr/media3/PreviewProbe.java": "604fcdb23568e29bad9dc68ed4ae9526f9bc987abbebe5347361bb0be47da2cc",
+    "src/main/res/raw/fixture.mp4": "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb"
+  },
+  "fixtureDurationUs": 30000000
+}

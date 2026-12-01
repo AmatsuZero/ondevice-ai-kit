@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-28",
+  "package": "research.vsr.recovery",
+  "media3": "1.12.0-rc01",
+  "playServicesAdapter": "16.0.0-beta08",
+  "build": "Gradle 9.4.1 JDK17 AGP9.2.1 compile37.0 min30 target35; --offline -Pandroid.useAndroidX=true assembleDebug",
+  "candidate": "agy free; original rejected at javac (wrong builder), verified 10 unambiguous candidate replacements, rebuilt from source",
+  "files": {
+    "collect.py": "a5c77da8d865386596e5157e1315a5b8bafdcbf70abe78e54186311ac83d6e9f",
+    "acceptance.json": "2fb8fe0860508a4bd7fd0725f58bffd53fc8e86afa968324fd7a0e1ab520a6d2",
+    "verify_run.py": "17aa835402a842e662931b36015eaac8b9adfc5ea4a3d4dd0a6c3fc7e43e2ac9",
+    "build.gradle": "786c400dc3a1eba7c7cafe1f583dd2d5eaac6ce071fa141cbad9e06e2269c5c1",
+    "settings.gradle": "0e0c1cef1e617bdcaa045a0b92f5a3fba1f901687ce737707db4db954b83b3bf",
+    "contract.json": "b82780a708e3fef84322d98cd91a672498c4e7222ca31a0ee4581fc3f5774922",
+    "media3-recovery-rc01-debug.apk": "555619dbeabf5afb4448b669cdcd9a68bb363254abbcf5ac4a664955430acf04",
+    "src/main/AndroidManifest.xml": "42b1ce87a561c3c289cf51e4097fe720a9552f77a147408aa2b8fbcbdc261c04",
+    "src/main/java/research/vsr/recovery/RecoveryProbe.java": "3e9c90c0b4973a9f541c21fd9082fcdcf4a3ab4949516e994cbc5c5c2b8e35ac",
+    "src/main/res/raw/fixture.mp4": "21561724505d01e772beb8a919cfddb9ce928cf9bacb2f6330482d2e2f6c8d29"
+  }
+}

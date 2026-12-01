@@ -1,0 +1,50 @@
+{
+  "officialAndroidXSourceJar": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-transformer/1.12.0-rc01/media3-transformer-1.12.0-rc01-sources.jar",
+  "sha256": "5b407513b1d89b435936579d6ff64cbaf8bac89f8ff5aec91cdcba1002e219bd",
+  "version": "1.12.0-rc01",
+  "class": "androidx/media3/transformer/CompositionPlayer.java",
+  "evidence": [
+    [
+      800,
+      "public void setComposition(Composition composition) {"
+    ],
+    [
+      801,
+      "setComposition(composition, /* startPositionMs= */ 0);"
+    ],
+    [
+      808,
+      "*     Composition} must have its {@link EditedMediaItem#durationUs} set."
+    ],
+    [
+      809,
+      "* @param startPositionMs The position at which playback should start, in milliseconds."
+    ],
+    [
+      812,
+      "public void setComposition(Composition composition, @IntRange(from = 0) long startPositionMs) {"
+    ],
+    [
+      814,
+      "checkArgument(!composition.sequences.isEmpty());"
+    ],
+    [
+      815,
+      "checkArgument(startPositionMs >= 0, \"Invalid start position %s\", startPositionMs);"
+    ]
+  ],
+  "context7Library": "/androidx/media",
+  "fixture": "21561724505d01e772beb8a919cfddb9ce928cf9bacb2f6330482d2e2f6c8d29",
+  "fixtureSourceControl": {
+    "sourceFrameIds": {
+      "at3000ms": 90,
+      "at4200ms": 126
+    },
+    "width": 960,
+    "height": 540,
+    "fps": "30/1",
+    "videoFrames": 900,
+    "containerVideoAndAudioDurationUs": 30000000,
+    "minProvidedByProbeIsSeparateFromObservedPlayback": true
+  }
+}

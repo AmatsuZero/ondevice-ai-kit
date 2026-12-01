@@ -1,2 +1,6 @@
 *.apk
 /runs/
+/poc/android-app/src/main/assets/fixture540.mp4
+/poc/cadence-app/src/main/assets/fixture-coded.mp4
+/poc/media3-preview/src/main/res/raw/fixture.mp4
+/poc/media3-recovery/src/main/res/raw/fixture.mp4

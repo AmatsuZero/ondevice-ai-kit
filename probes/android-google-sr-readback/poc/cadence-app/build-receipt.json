@@ -1,0 +1,16 @@
+{
+  "package": "research.vsr.cadence",
+  "agp": "9.1.0",
+  "gradle": "9.4.1",
+  "jdk": 17,
+  "google": "16.0.0-beta09",
+  "build": "assembleDebug --offline -Pandroid.useAndroidX=true passed",
+  "files": {
+    "cadence-beta09-debug.apk": "5061bd121dc3ec91aedb6968583756f021bf5c9e7bc49097cb5262a7f01fe1f6",
+    "build.gradle": "5ae0f4d598bff9bc67ff575355cedd40af878f1709553793ec70cda454e5f33e",
+    "settings.gradle": "9bf5457f3b28e54b7963a05d679ba5b39654a4185f84806ebddf696f4ca5ca16",
+    "src/main/AndroidManifest.xml": "9395a4961185d39657d84abe240cc689b7c43310cbb614bcad7e98d78bade11d",
+    "src/main/assets/fixture-coded.mp4": "21561724505d01e772beb8a919cfddb9ce928cf9bacb2f6330482d2e2f6c8d29",
+    "src/main/java/research/vsr/cadence/CadenceProbe.kt": "e4ed826ffb8ceef06341a785638bcc7b67da6127caa8a550564b01e790a5c0b3"
+  }
+}

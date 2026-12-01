@@ -1,0 +1,21 @@
+{
+  "package": "research.vsr.mq",
+  "compileSDK": 36,
+  "minSDK": 30,
+  "AGP": "9.1.0",
+  "testedSDK": 36,
+  "dependencies": [],
+  "permissions": [],
+  "implementation": "agy supplied candidate; excluded combined boolean and removal of target on failed rename; independent status fields only",
+  "files": {
+    "framework-quality-api36-debug.apk": "5e28af4b4a95e83bb48fcc341a37d601b13974d0d52b4265ca211cef3507a96a",
+    "build.gradle": "2004e15d471ff15af69610a1850afd5d2fd29fccc012c9d8c848b7435b00e851",
+    "settings.gradle": "3d1a2399b288cfe16c892fbb295b1a7e42ac2482b3434b5a041fa3a4272b1e5e",
+    "src/main/AndroidManifest.xml": "8c5f18ebc74c17316d1a299277570589bbac410312074035d92233307feaa551",
+    "src/main/java/research/vsr/mq/FrameworkProbe.java": "04d591c8be547b15a1a969e242096f3d287e0451afbb9044bff41b1d52363951"
+  },
+  "archivedBuildGradle": {
+    "sha256": "7198f63a8cdf53707b918891de4a9f9f583e68f2e57d55e4627a5d93016013ba",
+    "difference": "A single trailing blank line was removed when importing the script."
+  }
+}

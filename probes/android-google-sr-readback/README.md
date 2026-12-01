@@ -46,3 +46,48 @@ python3 scripts/natural-frame-match.py runs/refs-motion "$CROPPED_PRE_PNG" 24 ru
 ```
 
 1 秒对应从 0 开始的第 24 帧。只有 A/B/A′ 内容匹配、A 与 A′ 可比且 B 实走增强时，才有同帧画质对照；这些回调和截图均不测物理呈现率。三段无声测试片的来源、许可与改动见 [CREDITS.txt](poc/quality-app/src/main/assets/CREDITS.txt)。
+
+### Android 系统画质与播放实验
+
+以下五个项目可独立构建。命令从本 README 所在目录执行。JDK 17 和 Gradle wrapper 与上文相同。两个 Media3 项目另外需要 Android SDK 37.0，使用 AndroidX Media3 1.12.0-rc01 和 Google beta08 适配器。
+
+| 项目 | 观测内容 | 输入与运行入口 |
+| --- | --- | --- |
+| [framework-media-quality](poc/framework-media-quality) | 普通应用能否取得 Android 16 画质服务、读取全局开关并查询参数能力 | 无视频输入，Activity 为 `research.vsr.mq/.FrameworkProbe` |
+| [android-app](poc/android-app) | MediaCodec 原画、增强或回退时，同一提交时间戳对应的 TextureView 像素 | 普通测试片，Activity 为 `research.vsr.surface/.SurfaceProbe`，支持 `original` 和 `upscale` |
+| [cadence-app](poc/cadence-app) | 30 秒内的源帧提交、增强回调和与窗口关联的 SurfaceFlinger 呈现时间 | 编号测试片，主机以 `scripts/run-cadence.py` 采集 |
+| [media3-preview](poc/media3-preview) | CompositionPlayer 在原画或请求增强时的首帧、错误和播放终态 | 普通测试片，Activity 为 `research.vsr.media3/.PreviewProbe`，支持 `original` 和 `upscale` |
+| [media3-recovery](poc/media3-recovery) | 播放中切换增强失败后，能否回到保存的位置并继续播放 | 编号测试片，主机以 `poc/media3-recovery/collect.py` 采集 `control` 或 `attempt` |
+
+**生成 30 秒测试输入。** 在新 checkout 中用 FFmpeg、ffprobe 和 Python/Pillow 生成测试图。视频是 960×540、30 fps 的 900 帧 BT.709 图案，音轨取 29.9 秒，确保写入最后一帧时仍能保留全部 AAC 包。`framecode.py` 会核对视频时间戳和 AAC 包，并写出输入、输出摘要。下面生成的视频用于新实验。重放历史实验时，使用各项目 `build-receipt.json` 中记录的素材 SHA-256 核对原始输入。
+
+```sh
+mkdir -p runs/fixtures
+ffmpeg -nostdin -v error -n -f lavfi -i testsrc2=size=960x540:rate=30:duration=30 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000:duration=29.9 \
+  -map 0:v -map 1:a -t 30 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 \
+  -c:v libx264 -pix_fmt yuv420p -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709 \
+  -c:a aac -movflags +faststart+write_colr runs/fixtures/pattern.mp4
+python3 scripts/framecode.py generate --input runs/fixtures/pattern.mp4 --out runs/fixtures/numbered.mp4
+mkdir -p poc/android-app/src/main/assets poc/cadence-app/src/main/assets \
+  poc/media3-preview/src/main/res/raw poc/media3-recovery/src/main/res/raw
+cp runs/fixtures/pattern.mp4 poc/android-app/src/main/assets/fixture540.mp4
+cp runs/fixtures/pattern.mp4 poc/media3-preview/src/main/res/raw/fixture.mp4
+cp runs/fixtures/numbered.mp4 poc/cadence-app/src/main/assets/fixture-coded.mp4
+cp runs/fixtures/numbered.mp4 poc/media3-recovery/src/main/res/raw/fixture.mp4
+```
+
+**构建与采集。** 下方的 `PROBE` 可取表中的任一项目名。APK 位于对应的 `build/outputs/apk/debug/`。框架探针可直接构建，其余四个项目先放好视频。将 `SERIAL` 设为研究设备的 ADB 序列号。以下用 Media3 自动恢复举例，每次采集用新输出目录。
+
+```sh
+PROBE=media3-recovery
+../../gradlew -p "poc/$PROBE" -Pandroid.useAndroidX=true assembleDebug
+adb -s "$SERIAL" install -r -t "poc/$PROBE"/build/outputs/apk/debug/*.apk
+MODEL=$(adb -s "$SERIAL" shell getprop ro.product.model | tr -d '\r')
+python3 poc/media3-recovery/collect.py --serial "$SERIAL" --model "$MODEL" --mode attempt --out runs/recovery-attempt
+python3 poc/media3-recovery/verify_run.py runs/recovery-attempt --reader scripts/framecode.py
+```
+
+读取 `terminal.json` 的实际终态和位置，以及 `visual-acceptance.json` 中每项判定。恢复探针的 `ended` 要求播放器到达 `STATE_ENDED` 且位置恰为 30000 ms。播放节奏使用 `python3 scripts/run-cadence.py --help` 查看参数，以 `scripts/analyze-frame-timeline.py RUN --tp TRACE_PROCESSOR` 解析 Perfetto 记录。窗口呈现频率和录屏中识别到的帧号分别报告。
+
+对于表中的三个直接启动的 Activity，每场生成新的 32 位小写十六进制 `runId`（如 `python3 -c 'import uuid; print(uuid.uuid4().hex)'`）。启动参数是 `adb -s "$SERIAL" shell am start -n "$ACTIVITY" --es runId "$RUN_ID"`，两个播放器另加 `--es mode original` 或 `--es mode upscale`。等待终态后，用 `adb -s "$SERIAL" exec-out run-as "$PACKAGE" cat "files/$RUN_ID.json"` 读取结果，Media3 预览的后缀为 `.terminal.json`。历史原生 Surface 配对驱动 `scripts/run-surface-observation.py` 还会核验历史 APK 摘要，并从 `poc/android-app/surface-probe-beta09-debug.apk` 安装应用。使用新生成的素材时，按上面的 Activity 入口运行并保留本次构建的摘要。
