@@ -2,6 +2,8 @@
 
 此目录仅提供研究用的构建配置。不改变 SDK 或 Demo，也不分发华为 AAR、模块 APK 或模型。播放源码与资源取自 [HMS Core 官方样例的固定提交](https://github.com/HMS-Core/hms-av-pipeline-demo/tree/ae4602ba9f5848bb94970cfa4f1fd9084fe34e2d/java)，[上游样例许可证](UPSTREAM-LICENSE.txt)。样例未在匹配的华为真机运行。
 
+当前 CMP Demo 宿主的最低系统版本、合包和体积另见[真实宿主构建对照](cmp-package/README.md)。
+
 ### 构建完整对照包
 
 从仓库根目录执行。环境为 macOS、Android SDK 36、Gradle wrapper 9.4.1、AGP 9.1.0；本次构建用 Studio 的 JBR 25.0.4.1。先设置 `JAVA_HOME` 和 `ANDROID_HOME`，准备可解析 AGP、AndroidX、Material 的 Gradle 缓存。Git 只检出固定提交中的样例源目录，七个 AAR 的摘要来自本次逐一核对的华为 Maven 原件。以下命令只写新建的临时目录。
