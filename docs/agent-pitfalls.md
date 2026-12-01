@@ -17,6 +17,10 @@ Android 文件超分卡显示“当前构建未接入”，本次根因是 Demo 
 恢复边界：导出协议变化后，Swift 消费端使用独立新构建目录并核实际 App；不要用旧 framework 软链或单测编译替代当前 framework link，不删旧缓存/错误证据，不加 selector workaround 掩盖不一致。Kernel Triage 的 VM 行不是本次内存耗尽的已证原因。模拟器运动画面与桥接恢复不代表真机超分质量或真实呈现验收。证据：`/private/tmp/odai-hasvideo-crash-20261122/{diagnosis.md,getter-comparison.json,fresh-playback.xcresult}`；原失败 `ui-source-red` 保留在 `/private/tmp/odai-detail-acceptance-20261122/`。
 
 
+## Android 实拍评分：透明图保留正确 RGB 时也会被误判（2026-12-01）
+
+在独立读图探针 `7a0aa00` 的 `natural-frame-match.py` 中，转 RGB 后才算误差，alpha 已丢失。把已正确匹配的实拍第 24 帧 alpha 全清零但保留 RGB，直接运行旧脚本仍返回 accepted 和 34.21 dB。评分前对原始截图检查尺寸与 alpha（本实验要求整张完全不透明），再核验与目标帧的内容匹配及次优间距；拒绝项不出 PSNR。只测全零黑图不足以发现这一问题。此为主机负对照，不作真机增强结论。两项正对照及错帧、透明图复现见[项目 Wiki：已通过播放器输入检查的实拍片](https://github.com/AmatsuZero/ondevice-ai-kit/wiki/Android系统与厂商视频超分#已通过播放器输入检查的实拍片戈达德园区航拍)。
+
 ## 统一实时超分：异步打开完成与 CMP 按钮节点（2026-11-21）
 
 Google 独立播放器（2026-12-01）：API 36 上，UIAutomator 能找到 16:9 的 SurfaceView，不代表它的顶部没有被系统标题栏盖住。首轮截图的黑白定位块同为 27，不能从这张图读帧号。仅给实验 Activity 使用 NoActionBar 主题并为根布局保留系统栏和刘海边距后，从同一无 GMS 模拟器的合成截图解出点击前 75、97 帧及点击后 122、160 帧。复核时按 UI 树中的视频矩形裁切并检查同步码和反码；不要移动裁切框寻找能通过的结果。原图及脚本见项目 Wiki「Android 系统与厂商视频超分」的独立播放器小节。
