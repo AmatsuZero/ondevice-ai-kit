@@ -1,13 +1,13 @@
 """Offline research operator: capture with the archived v2 driver. No reservation or release.
 Usage: python3 capture.py pixel SERIAL PATH_TO_V2_DRIVER_DIR NEW_OUTPUT_DIRECTORY
-Test only: replace pixel with control on isolated read-only VsrBaselineNoGms emulator-5588.
+Test only: replace pixel with control on an isolated read-only VsrBaselineNoGms emulator-<port>.
 """
 import hashlib,json,re,sys,time,struct,subprocess as sp
 from decimal import Decimal
 from pathlib import Path
 from PIL import Image
 mode,serial,bundle,out=sys.argv[1:];bundle=Path(bundle);out=Path(out)
-if not ((mode=='pixel' and re.fullmatch(r'(?:localhost|127\.0\.0\.1):[0-9]+',serial)) or (mode=='control' and serial=='emulator-5588')):sys.exit('Wrong transport for requested mode')
+if not ((mode=='pixel' and re.fullmatch(r'(?:localhost|127\.0\.0\.1):[0-9]+',serial)) or (mode=='control' and re.fullmatch(r'emulator-[0-9]+',serial))):sys.exit('Wrong transport for requested mode')
 adb=Path.home()/'Library/Android/sdk/platform-tools/adb'; cmd=[str(adb),'-s',serial]; deadline=time.monotonic()+240
 def left():return deadline-time.monotonic()
 def get(*args,cap=9):
@@ -77,6 +77,8 @@ def arm(name,requested,provision):
    script=f'''cd {remote} || exit 31
 i=0
 while [ "$i" -lt 90 ] && [ ! -f stop ]; do
+ # Stop before another ring rotation once this exact app run has published its terminal receipt.
+ if run-as research.vsr.quality test -f "files/{rid}.json"; then break; fi
  read -r a rest </proc/uptime || exit 32
  screencap "$i.raw" || exit 33
  read -r b rest </proc/uptime || exit 34

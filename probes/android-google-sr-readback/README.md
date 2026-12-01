@@ -18,20 +18,20 @@ shasum -a 256 poc/quality-app/quality-beta09-debug.apk poc/google-module-install
 
 ### 采集原画、增强、重复原画
 
-主机需要 Python 3 和 Pillow；以普通模式运行 Python，勿传 `-O` 或设置 `PYTHONOPTIMIZE`。在 macOS 上，采集器从 `~/Library/Android/sdk/platform-tools/adb` 取 ADB。它只接受已连接的 Pixel 9a（tegu/API 35，Studio 的 localhost 端口），或名为 `VsrBaselineNoGms` 的 API 36 ARM64 对照模拟器（`emulator-5588`）。它不会预约、续租或归还设备。云机只在 Studio 确认免费余额充足时采集；本地 240 秒上限不代表云端已停止计时，结束或报错后立即在 Studio 归还。
+主机需要 Python 3 和 Pillow；以普通模式运行 Python，勿传 `-O` 或设置 `PYTHONOPTIMIZE`。在 macOS 上，采集器从 `~/Library/Android/sdk/platform-tools/adb` 取 ADB。它只接受已连接的 Pixel 9a（tegu/API 35，Studio 的 localhost 端口），或名为 `VsrBaselineNoGms` 的 API 36 ARM64 对照模拟器（从 `adb devices` 读取实际的 `emulator-<端口>`，脚本还会核对型号、AVD 名、API 版本和 GMS 包）。它不会预约、续租或归还设备。云机只在 Studio 确认免费余额充足时采集；本地 240 秒上限不代表云端已停止计时，结束或报错后立即在 Studio 归还。
 
 ```sh
 # 在本目录执行；SERIAL 来自 adb devices，输出目录必须还不存在。
 python3 scripts/capture.py pixel "$SERIAL" "$PWD" "$PWD/runs/pixel-01"
 # 或在已启动的指定无 GMS 模拟器上验证停止路径：
-python3 scripts/capture.py control emulator-5588 "$PWD" "$PWD/runs/control-01"
+python3 scripts/capture.py control "$SERIAL" "$PWD" "$PWD/runs/control-01"
 ```
 
 顺序是原画 A → 检查模块并尝试增强 B → 重复原画 A′。若 B 的模块检查失败，A 的收据和截图保留，后两场不再播放。读 `terminal.json`、各场的 `selection.json` 和 `driver/module-terminal.json` 分清未播放、回退和实际增强；缺失模块终态不能当成已证实不支持。若只需单场应用纹理回读，运行 `python3 scripts/run-natural-quality.py --help`；这个底层驱动不会另行采集系统截图。
 
 ### 核对画面
 
-采集器按时间选系统截图，不按画面相似度挑选。原画需要本场已观察到有效纹理时间，增强则需要目标源帧的回调；两者都要求截图的保守结束时间严格早于采样结束。`post.png` 仅供对照。按同一场的 `geometry.txt` 裁出 1920×1080 视频区域，不缩放；无法确定边界就不能给出画质结论。随后对整段 72 张参考帧匹配，检查 JSON 中的 `accepted`，错帧也可能正常退出。 对这段不透明电影，评分只使用有效画面区域（1920×800，不含上下黑边）。该区域有任一像素的 alpha 小于 255 时，报告 `reason=non_opaque_video_roi` 和 `min_alpha`，不输出分数。不要预先转成 RGB 或覆盖在背景色上，否则会丢失可见性证据。
+设备最多录 90 张系统截图、滚动保留最近 24 张。设备看到本场应用的终态 JSON 后停止截图，这样即使主机读 PNG 较慢，也能保住采样窗口内的候选图。采集器按时间选系统截图，不按画面相似度挑选。原画需要本场已观察到有效纹理时间，增强则需要目标源帧的回调；两者都要求截图的保守结束时间严格早于采样结束。`post.png` 仅供对照。按同一场的 `geometry.txt` 裁出 1920×1080 视频区域，不缩放；无法确定边界就不能给出画质结论。随后对整段 72 张参考帧匹配，检查 JSON 中的 `accepted`，错帧也可能正常退出。 对这段不透明电影，评分只使用有效画面区域（1920×800，不含上下黑边）。该区域有任一像素的 alpha 小于 255 时，报告 `reason=non_opaque_video_roi` 和 `min_alpha`，不输出分数。不要预先转成 RGB 或覆盖在背景色上，否则会丢失可见性证据。
 
 以下用 [Blender Foundation 的原版 1080p MOV](https://download.blender.org/demo/movies/ToS/tears_of_steel_1080p.mov.zip) 生成 motion 的高清参考。不要用 APK 内的 540p 输入作为高清参考。输出目录中只放连续的 `000.png` 至 `071.png`。
 
