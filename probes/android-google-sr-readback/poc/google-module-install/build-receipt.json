@@ -1,0 +1,16 @@
+{
+  "sha256": "b5b40f839119d77af38271804db753f6ceab2b78bfaf89311294a4d67682e914",
+  "bytes": 4515084,
+  "sdkDependency": "com.google.android.gms:play-services-media-effect-enhancement:16.0.0-beta09",
+  "agp": "9.1.0",
+  "gradle": "9.4.1",
+  "jdk": 17,
+  "package": "research.vsr.probe",
+  "files": {
+    "settings.gradle": "3d1a2399b288cfe16c892fbb295b1a7e42ac2482b3434b5a041fa3a4272b1e5e",
+    "build.gradle": "6148dc0f2b0596d0b47616768c3de4b1e23a00a3a25eddd21aa682ab9b0a4980",
+    "src/main/AndroidManifest.xml": "2b0ebce2daf7328697ef1853a01b4b3abc8f9a0d1ee5c4d82b8c3427ff334d20",
+    "src/main/java/research/vsr/probe/InstallProbe.java": "8819d5634617c93b16334be5dc541808182f8ab4accd1c5f37bb80d9aa0ed2a8"
+  },
+  "build": "assembleDebug --offline -Pandroid.useAndroidX=true: PASS"
+}

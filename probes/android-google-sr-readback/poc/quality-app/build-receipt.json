@@ -1,0 +1,9 @@
+{
+  "apkSha256": "da4f547fa9432aaef35eca5215ce821b5c1242fe640c2fcb2e7948df75c4ec9b",
+  "module": "Google 16.0.0-beta09",
+  "sourceSha256": "822a9730d31bd11cf0ec0bdf27e48d6d1678c2c7d9ea2fed32e5a12edb29ccae",
+  "inputMotionSha256": "6ae73ca85af6611bdf8fcfcd9fed5c76c462c75d12bca392968557cb3fbbc1e4",
+  "offlineGradle": "9.4.1",
+  "compileSdk": 36,
+  "buildResult": "PASS"
+}
