@@ -2,8 +2,11 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -17,6 +20,114 @@ P.add_argument("--provision-module", action="store_true")
 P.add_argument("--modes", default="original,upscale,original")
 P.add_argument("--clip", required=True, choices=["face", "motion", "detail"])
 P.add_argument("--target-ms", required=True, type=int, choices=[1000, 2000])
+
+
+class ReadbackInconclusive(RuntimeError):
+    """The device run may be complete, but its host-side file readback is unproven."""
+
+
+def read_remote_file(adb, pkg, name, seconds):
+    """Read one app-private file through a device-side staging copy and adb pull.
+
+    Large binary files must not travel through ``adb exec-out`` on a cloud device:
+    that path can spend the whole observation window in a slow stdout stream while
+    small JSON files still succeed.  The shell only performs the app-private copy;
+    the binary transfer uses adb's sync/pull protocol and is size-checked.
+    """
+    if Path(name).name != name or name in ("", ".", ".."):
+        raise ValueError("file name must be a single relative path component")
+    if "/" in pkg or not pkg:
+        raise ValueError("invalid package name")
+    deadline = time.monotonic() + seconds
+    remote = "/data/local/tmp/vsr-readback-" + uuid.uuid4().hex + ".bin"
+    fd, local = tempfile.mkstemp(prefix="vsr-readback-")
+    os.close(fd)
+
+    def remaining(default):
+        return max(0.01, min(default, deadline - time.monotonic()))
+
+    def run(*args, timeout):
+        return subprocess.run(
+            list(adb) + list(args), capture_output=True, timeout=timeout
+        )
+
+    try:
+        source = shlex.quote("files/" + name)
+        target = shlex.quote(remote)
+        while True:
+            if time.monotonic() >= deadline:
+                raise ReadbackInconclusive(
+                    f"INCONCLUSIVE: timed out waiting for {name} to become available"
+                )
+            copy = run(
+                "shell",
+                "sh",
+                "-c",
+                shlex.quote(f"run-as {shlex.quote(pkg)} cat {source} > {target}"),
+                timeout=remaining(10),
+            )
+            if copy.returncode == 0:
+                break
+            detail_bytes = (copy.stderr or copy.stdout)[:300]
+            detail = detail_bytes.decode(errors="replace")
+            if b"No such file or directory" not in detail_bytes:
+                raise ReadbackInconclusive(
+                    f"INCONCLUSIVE: device-side readback staging failed for {name}: {detail}"
+                )
+            time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+
+        size_probe = run(
+            "shell",
+            "sh",
+            "-c",
+            shlex.quote(f"stat -c %s {target}"),
+            timeout=remaining(5),
+        )
+        if size_probe.returncode:
+            detail = (size_probe.stderr or size_probe.stdout)[:300].decode(errors="replace")
+            raise ReadbackInconclusive(
+                f"INCONCLUSIVE: staged readback size unavailable for {name}: {detail}"
+            )
+        raw_size = size_probe.stdout.strip()
+        if not raw_size.isdigit():
+            raise ReadbackInconclusive(
+                f"INCONCLUSIVE: malformed staged readback size for {name}: {raw_size!r}"
+            )
+        expected = int(raw_size)
+
+        pulled = run("pull", remote, local, timeout=remaining(max(10, seconds)))
+        if pulled.returncode:
+            detail = (pulled.stderr or pulled.stdout)[:300].decode(errors="replace")
+            raise ReadbackInconclusive(
+                f"INCONCLUSIVE: adb pull failed for {name}: {detail}"
+            )
+        if not Path(local).is_file():
+            raise ReadbackInconclusive(
+                f"INCONCLUSIVE: adb pull produced no local file for {name}"
+            )
+        actual = Path(local).stat().st_size
+        if actual != expected:
+            raise ReadbackInconclusive(
+                f"INCONCLUSIVE: partial readback for {name}: {actual} of {expected} bytes"
+            )
+        return Path(local).read_bytes()
+    except subprocess.TimeoutExpired as exc:
+        raise ReadbackInconclusive(
+            f"INCONCLUSIVE: timed out reading {name} before the bounded readback window ended"
+        ) from exc
+    finally:
+        try:
+            subprocess.run(
+                list(adb) + ["shell", "rm", "-f", remote],
+                capture_output=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+        try:
+            os.unlink(local)
+        except FileNotFoundError:
+            pass
 
 
 def main():
@@ -40,16 +151,7 @@ def main():
         o = checked("shell","am","start","-n",pkg+"/."+activity,"--es","runId",rid,*extras)
         if b"Error" in o or b"Exception" in o: raise RuntimeError(o)
     def readfile(pkg, name, seconds):
-        end = time.monotonic()+seconds
-        last = ""
-        while time.monotonic()<end:
-            try:
-                proc = run("exec-out","run-as",pkg,"cat","files/"+name,timeout=min(10,max(1,end-time.monotonic())))
-                if proc.returncode==0 and proc.stdout and not proc.stdout.startswith((b"cat:",b"run-as:")): return proc.stdout
-                last = (proc.stderr or proc.stdout)[:300].decode(errors="replace")
-            except subprocess.TimeoutExpired: last="ADB read timed out"
-            time.sleep(.5)
-        raise RuntimeError(f"Readback timed out for {pkg} {name}; recover same runId. Last: {last}")
+        return read_remote_file(adb, pkg, name, seconds)
     def install(apk, receipt, key):
         h = hashlib.sha256(apk.read_bytes()).hexdigest()
         assert h == json.loads(receipt.read_text())[key]
@@ -75,10 +177,23 @@ def main():
         assert row["runId"]==rid and row["request"]["requested_mode"]==mode and row["request"]["clip"]==args.clip and row["request"]["target_pts_us"]==args.target_ms*1000 and row["last_submitted_pts_us"]==args.target_ms*1000
         write(args.out/(rid+".json"),row)
         if not row["bitmap_sampling"]["is_null"]:
-            b=readfile(pkg,rid+".png",25)
+            try:
+                b=readfile(pkg,rid+".png",25)
+            except ReadbackInconclusive as exc:
+                rec["pngReadbackStatus"]="INCONCLUSIVE"
+                rec["pngReadbackError"]=str(exc)
+                write(args.out/(rid+".readback.json"), {
+                    "runId": rid,
+                    "file": rid+".png",
+                    "status": "INCONCLUSIVE",
+                    "error": str(exc),
+                })
+                write(args.out/"host.json",summary)
+                raise
             assert b.startswith(b"\x89PNG\r\n\x1a\n") and b.endswith(bytes.fromhex("49454e44ae426082"))
             (args.out/(rid+".png")).write_bytes(b)
             rec["pngSha256"]=hashlib.sha256(b).hexdigest()
+            rec["pngReadbackStatus"]="VERIFIED"
         rec.update(actualRoute=row["actual_route"],submitted=len(row["source_pts_us"]),targetUs=row["last_submitted_pts_us"],beforeNs=row["bitmap_sampling"].get("direct_timestamp_before_ns",row["bitmap_sampling"]["timestamp_before_ns"]),afterNs=row["bitmap_sampling"].get("direct_timestamp_after_ns",row["bitmap_sampling"]["timestamp_after_ns"]),errors=row["stage_errors"],callbacks=len(row["callback_timestamps"]))
         print(mode,rec,flush=True);write(args.out/"host.json",summary)
 
