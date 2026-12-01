@@ -31,11 +31,15 @@ android {
             kotlin.srcDir(if (enableGoogleSr) "src/googleSr/kotlin" else "src/noGoogleSr/kotlin")
             if (enableGoogleSr) {
                 kotlin.srcDir("src/googleSrDebug/kotlin")
+                res.srcDir("src/googleSrDebug/res")
                 manifest.srcFile("src/googleSrDebug/AndroidManifest.xml")
             }
         }
         getByName("release") {
             kotlin.srcDir("src/noGoogleSr/kotlin")
+        }
+        if (enableGoogleSr) {
+            getByName("testDebug").kotlin.srcDir("src/googleSrDebugTest/kotlin")
         }
     }
 
