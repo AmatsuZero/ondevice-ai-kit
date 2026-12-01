@@ -40,6 +40,13 @@ def get_roi_gray(im):
     return im.crop(ROI).convert("RGB").convert("L", M)
 
 
+cap_rgba = cap.convert("RGBA")
+min_alpha = cap_rgba.getchannel("A").crop(ROI).getextrema()[0]
+if min_alpha < 255:
+    with open(out_path, "w") as f:
+        json.dump({"accepted": False, "status": "rejected", "reason": "non_opaque_video_roi", "min_alpha": int(min_alpha)}, f)
+    sys.exit(0)
+
 cap_gray = get_roi_gray(cap)
 cap_thumb = cap_gray.resize((128, 64), BOX)
 cap_std = ImageStat.Stat(cap_thumb).stddev[0]

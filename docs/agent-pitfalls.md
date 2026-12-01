@@ -871,3 +871,7 @@ ORT依赖材料逐归档重核时，mp11的boost-1.82.0归档没有任何独立l
 本机 Python 缺少 `os.listxattr` 和 `st_birthtime_ns`。`ditto --hfsCompression` 在一次复制中保留了修改时间，但创建时间与原件相差约 101 微秒。用 macOS `getattrlist` 读取 `ATTR_CMN_CRTIME`，在候选副本上用 `setattrlist` 回写并回读，随后核对文件内容、修改时间、权限、所有者和扩展属性。只替换逐项相符且占用下降的文件。
 
 同一 Instruments 采样包两次导出 TOC 时，`kernel` 和 Demo 进程的排列顺序可以交换。本次完整解压后 226 个成员的内容和元数据一致。核对 TOC 时将进程表按属性排序并忽略 XML 缩进，保留其它元素的顺序、属性和内容。原始导出和清单保存在本地 `artifacts/verification/foundation-audit-cleanup-20261128/`。
+
+## Pixel 视频同帧判分：先检查有效画面的透明度（2026-12-01）
+
+旧版主机匹配器先把 PNG 转成 RGB。用第 24 帧的原始 RGB、把 alpha 全设成 0 后，它仍返回 `accepted=true, exact=true`。保留捕获图的透明度；对本探针的不透明影片，在去黑边后的有效区域检查最小 alpha，低于 255 即拒绝且不计分；调色板或 RGB PNG 的透明色也要展开。黑边不计入检查。这是主机评分规则，不说明手机画面是否黑屏。见[匹配脚本与同帧复核说明](../probes/android-google-sr-readback/README.md)。

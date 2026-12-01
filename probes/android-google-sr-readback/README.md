@@ -31,7 +31,7 @@ python3 scripts/capture.py control emulator-5588 "$PWD" "$PWD/runs/control-01"
 
 ### 核对画面
 
-采集器按时间选系统截图，不按画面相似度挑选。原画需要本场已观察到有效纹理时间，增强则需要目标源帧的回调；两者都要求截图的保守结束时间严格早于采样结束。`post.png` 仅供对照。按同一场的 `geometry.txt` 裁出 1920×1080 视频区域，不缩放；无法确定边界就不能给出画质结论。随后对整段 72 张参考帧匹配，检查 JSON 中的 `accepted`，错帧也可能正常退出。
+采集器按时间选系统截图，不按画面相似度挑选。原画需要本场已观察到有效纹理时间，增强则需要目标源帧的回调；两者都要求截图的保守结束时间严格早于采样结束。`post.png` 仅供对照。按同一场的 `geometry.txt` 裁出 1920×1080 视频区域，不缩放；无法确定边界就不能给出画质结论。随后对整段 72 张参考帧匹配，检查 JSON 中的 `accepted`，错帧也可能正常退出。 对这段不透明电影，评分只使用有效画面区域（1920×800，不含上下黑边）。该区域有任一像素的 alpha 小于 255 时，报告 `reason=non_opaque_video_roi` 和 `min_alpha`，不输出分数。不要预先转成 RGB 或覆盖在背景色上，否则会丢失可见性证据。
 
 以下用 [Blender Foundation 的原版 1080p MOV](https://download.blender.org/demo/movies/ToS/tears_of_steel_1080p.mov.zip) 生成 motion 的高清参考。不要用 APK 内的 540p 输入作为高清参考。输出目录中只放连续的 `000.png` 至 `071.png`。
 
