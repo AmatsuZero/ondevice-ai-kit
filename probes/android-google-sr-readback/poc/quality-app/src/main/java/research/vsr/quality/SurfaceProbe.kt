@@ -36,7 +36,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 public class SurfaceProbe : Activity() {
@@ -182,6 +184,13 @@ public class SurfaceProbe : Activity() {
     ) {
         val stageErrors = Collections.synchronizedMap(LinkedHashMap<String, String>())
         val readinessInfo = Collections.synchronizedMap(LinkedHashMap<String, Any>())
+        val creation = SessionCreationTrace<EnhancementSession>(SystemClock::elapsedRealtimeNanos,
+            if (requestedMode == "original") "original_mode" else "before_readiness")
+        fun apiCode(error: Throwable?): Int? =
+            ((error as? ApiException) ?: (error?.cause as? ApiException))?.statusCode
+        fun releaseLate(session: EnhancementSession?) {
+            if (session != null) mainHandler.post { runCatching { session.release() } }
+        }
         val sourcePtsList = ArrayList<Long>()
         val callbackTimestamps = ArrayList<Long>()
         val callbackMonotonicList = ArrayList<Long>()
@@ -239,6 +248,7 @@ public class SurfaceProbe : Activity() {
                 readinessInfo["gms_status_code"] = gmsCheck
 
                 if (!gmsOk) {
+                    creation.skip("gms_unavailable")
                     stageErrors["gms_readiness"] = "Google Play Services unavailable (code $gmsCheck)"
                     actualRoute = "original_fallback"
                     renderTargetSurface = viewSurface
@@ -263,6 +273,7 @@ public class SurfaceProbe : Activity() {
                     readinessInfo["module_installed"] = moduleInstalled
 
                     if (!deviceSupported || !moduleInstalled) {
+                        creation.skip("readiness_blocker")
                         stageErrors["readiness_blocker"] = "Upscale unsupported/uninstalled: supported=$deviceSupported, installed=$moduleInstalled"
                         actualRoute = "original_fallback"
                         renderTargetSurface = viewSurface
@@ -277,34 +288,63 @@ public class SurfaceProbe : Activity() {
                             false, false, false, false, true
                         )
                         val sessionLatch = CountDownLatch(1)
-                        var sessionFromCallback: EnhancementSession? = null
 
                         val sessionCallback = object : EnhancementSessionCallback {
                             override fun onSessionCreated(session: EnhancementSession) {
-                                sessionFromCallback = session
+                                releaseLate(creation.arrived("callback_session_created", session))
                                 sessionLatch.countDown()
                             }
                             override fun onSessionDisconnected(status: Status) {
+                                creation.event("callback_session_disconnected", "status_code" to status.statusCode)
                                 stageErrors["session_disconnected"] = status.statusMessage ?: "Disconnected (${status.statusCode})"
                             }
                             override fun onSessionCreationFailed(status: Status) {
+                                creation.event("callback_session_creation_failed", "status_code" to status.statusCode)
                                 stageErrors["session_creation_failed"] = status.statusMessage ?: "Failed (${status.statusCode})"
                                 sessionLatch.countDown()
                             }
-                            override fun onSessionDestroyed() {}
+                            override fun onSessionDestroyed() { creation.event("callback_session_destroyed") }
                         }
 
-                        val createSessionTask = client.createSession(createOptions, sessionCallback)
-                        val taskSession = try {
-                            Tasks.await(createSessionTask, 10, TimeUnit.SECONDS)
+                        creation.submit()
+                        val createSessionTask = try {
+                            client.createSession(createOptions, sessionCallback)
                         } catch (e: Exception) {
-                            val code = (e as? ApiException)?.statusCode ?: -1
+                            creation.event("submit_threw", "exception" to e.javaClass.name, "status_code" to apiCode(e))
+                            throw e // preserve the historical pipeline error on a synchronous throw
+                        }
+                        createSessionTask.addOnCompleteListener(Executor { it.run() }) { task ->
+                            val state = when {
+                                task.isCanceled -> "cancelled"
+                                task.isSuccessful -> "success"
+                                else -> "failed"
+                            }
+                            releaseLate(creation.arrived("task_complete", if (task.isSuccessful) task.result else null,
+                                "outcome" to state, "exception" to task.exception?.javaClass?.name,
+                                "status_code" to apiCode(task.exception)))
+                        }
+                        var waitTimedOut = false
+                        creation.event("await_start", "limit_ms" to 10_000)
+                        val taskSession = try {
+                            Tasks.await(createSessionTask, 10, TimeUnit.SECONDS).also {
+                                creation.event("await_end", "outcome" to "success")
+                            }
+                        } catch (e: Exception) {
+                            waitTimedOut = e is TimeoutException
+                            creation.event("await_end", "outcome" to when {
+                                waitTimedOut -> "timeout"
+                                e is java.util.concurrent.CancellationException -> "cancelled"
+                                else -> "failed"
+                            }, "exception" to e.javaClass.name, "status_code" to apiCode(e))
+                            val code = apiCode(e) ?: -1
                             stageErrors["create_session_task"] = "Task failed: code $code, ${e.message}"
                             null
                         }
-                        sessionLatch.await(2, TimeUnit.SECONDS)
+                        creation.event("callback_wait_start", "limit_ms" to 2_000)
+                        val signalled = sessionLatch.await(2, TimeUnit.SECONDS)
+                        creation.event("callback_wait_end", "signalled" to signalled)
 
-                        enhancementSession = taskSession ?: sessionFromCallback
+                        enhancementSession = creation.select(taskSession, waitTimedOut)
                         if (enhancementSession == null) {
                             stageErrors["session_setup"] = "Session creation failed to produce a valid session"
                             actualRoute = "original_fallback"
@@ -745,7 +785,17 @@ public class SurfaceProbe : Activity() {
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}
-            try { enhancementSession?.release() } catch (_: Throwable) {}
+            // Fallback playback has already run; observe late creation without delaying the route decision.
+            creation.deadline()?.let { deadline ->
+                while (!isDestroyedFlag.get()) {
+                    val remaining = deadline - SystemClock.elapsedRealtimeNanos()
+                    if (remaining <= 0L) break
+                    try { TimeUnit.NANOSECONDS.sleep(minOf(remaining, 100_000_000L)) }
+                    catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
+                }
+            }
+            val (creationReceipt, sessionHandles) = creation.finish()
+            sessionHandles.forEach { try { it.release() } catch (_: Throwable) {} }
             try { extractor?.release() } catch (_: Throwable) {}
             try { afd?.close() } catch (_: Throwable) {}
             try { viewSurface?.release() } catch (_: Throwable) {}
@@ -880,6 +930,7 @@ public class SurfaceProbe : Activity() {
                     put("frame_rendered_events", JSONArray(synchronizedRenderedFrames))
                     put("stage_errors", JSONObject(stageErrorsSnapshot as Map<*, *>))
                     put("readiness_info", JSONObject(readinessInfoSnapshot as Map<*, *>))
+                    put("session_creation_observation", creationReceipt)
                 }
                 FileOutputStream(tmpJson).use { fos ->
                     fos.write(rootJson.toString(2).toByteArray(Charsets.UTF_8))

@@ -884,6 +884,8 @@ ORT依赖材料逐归档重核时，mp11的boost-1.82.0归档没有任何独立l
 
 ## Pixel 云真机模块与 ADB 读图超时（2026-12-01）
 
+**会话等待超时与回调晚到（2026-12-02）。** Pixel 9 Pro XL 的两份历史 B 回执都只有 Task 等待超时、回退和零个处理帧，无法反推创建回调是否晚到。选路时即记录单调时间；结束观察时再单独记录时间。受控模拟器向同一次调用注入延迟信号，修正版在 12.009 秒选定回退，13.506 秒收到创建回调，14.510 秒观察到 Task 成功，25.001 秒结束；另一场到 25 秒两者均未出现。若把预设的 25 秒观察期限当成选路时间，就会把晚到的信号误判成可用会话。模拟器结果验证记录逻辑，不解释 Pixel 的超时根因。[研究探针与复测入口](../probes/android-google-sr-readback/README.md#单独诊断-google-会话创建)。
+
 Pixel 9a / API 35 的一次免费预约中，Google 模块探针收到下载开始及 0% 后，110 秒 watchdog 结束时仍未安装；同一预约约五分钟后，新的只读探针返回 `isModuleInstalled=true`。因此 `TIMEOUT_INCONCLUSIVE` 只能表示探针观察窗结束，不能记作下载失败或设备不支持；设备 Wi-Fi 显示 `VALIDATED` 也不能证明模块下载端点通畅。没有捕获安装完成的精确时刻或停在 0% 的根因。
 
 该预约随后在原画 A 取得有效应用回执（`actual_route=original`、目标 PTS 1,000,000 μs、取图状态 `usable_paired_capture`），但主机读取 PNG 超过 `run-natural-quality.py` 的 25 秒上限，B 与 A′ 均未启动。此时应保留同一 `runId` 的 JSON、将 PNG/画质判为未验证，并停止额外并行 ADB 读取；不能重放 A 冒充三场完成。Studio 曾返回 `ScreenCaptureKit -3811`，已授权的 AppleScript 关闭独立 Running Devices 窗口后仍未恢复 CUA；最终由 Studio 显示 `Google Pixel 9a session ended`，且 ADB 不再列出云设备。原始回执留在 `/private/tmp/pixel-vsr-netdiag-20261201-03/`、`/private/tmp/pixel-vsr-natural-20261201-04/`；设备侧日志仅能确认模块曾列为待下载，不能归因账号或网络。

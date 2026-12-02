@@ -1,0 +1,11 @@
+{
+  "apkSha256": "9d1b04eb299121abdf92eafa76adbb3fe1b9e3bd29d0be4371f78ee730c19e7f",
+  "module": "Google 16.0.0-beta09",
+  "compileSdk": 36,
+  "gradle": "9.4.1",
+  "sourceSha256": {
+    "src/main/java/research/vsr/quality/SessionCreationTrace.kt": "d5d04a86c4b552ebae2de09b27eb8886bfd88a0a490ff494f2afb548de2d0ee0",
+    "src/main/java/research/vsr/quality/SurfaceProbe.kt": "eb5a3e9132f2e984d14d8c62d43564e3b07ffe5f3f53742f1567618083d5c510"
+  },
+  "inputMotionSha256": "6ae73ca85af6611bdf8fcfcd9fed5c76c462c75d12bca392968557cb3fbbc1e4"
+}

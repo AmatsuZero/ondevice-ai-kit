@@ -9,12 +9,25 @@
 ```sh
 ../../gradlew -p poc/quality-app -Pandroid.useAndroidX=true assembleDebug
 ../../gradlew -p poc/google-module-install -Pandroid.useAndroidX=true assembleDebug
-cp poc/quality-app/build/outputs/apk/debug/InstallProbe-debug.apk poc/quality-app/quality-beta09-debug.apk
+cp poc/quality-app/build/outputs/apk/debug/InstallProbe-debug.apk poc/quality-app/quality-beta09-session-timing-debug.apk
 cp poc/google-module-install/build/outputs/apk/debug/InstallProbe-debug.apk poc/google-module-install/module-probe-beta09-debug.apk
-shasum -a 256 poc/quality-app/quality-beta09-debug.apk poc/google-module-install/module-probe-beta09-debug.apk
+shasum -a 256 poc/quality-app/quality-beta09-session-timing-debug.apk poc/google-module-install/module-probe-beta09-debug.apk
 ```
 
-对照两个目录各自的 `build-receipt.json`。既有采集使用的完整 APK 摘要分别为 `da4f547fa9432aaef35eca5215ce821b5c1242fe640c2fcb2e7948df75c4ec9b`（画面）和 `b5b40f839119d77af38271804db753f6ceab2b78bfaf89311294a4d67682e914`（模块）。换一台机器用不同的 debug 签名，源码仍可构建，但 APK 摘要可能不同；下方采集器只接受历史实验用的构建。不要改历史收据或关闭摘要断言来冒充复现。
+新画面探针核对 [session-timing-build.json](poc/quality-app/session-timing-build.json)。历史采集仍使用各目录原有的 `build-receipt.json`；历史画面和模块 APK 摘要分别为 `da4f547fa9432aaef35eca5215ce821b5c1242fe640c2fcb2e7948df75c4ec9b` 和 `b5b40f839119d77af38271804db753f6ceab2b78bfaf89311294a4d67682e914`。不同 debug 签名可能生成不同的摘要，不要覆盖历史 APK 或收据。
+
+### 单独诊断 Google 会话创建
+
+在已连接、已核对型号的研究设备上，只运行一次增强请求。若需先确认或安装研究模块，加 `--provision-module`。此命令不会预约设备。
+
+```sh
+python3 scripts/run-natural-quality.py --session-timing --serial "$SERIAL" \
+  --expect-model 'Pixel 9 Pro XL' --modes upscale --clip motion --target-ms 1000 --out runs/session-01
+```
+
+本场 JSON 的 `session_creation_observation.events` 在同一单调时钟上记录 Task 完成监听器、创建/失败/断开/销毁回调、两段等待及选路。用事件时间减去 `submitted_ns` 得到相对时间；这是探针观察到信号的时间。选路沿用原来的 Task 最多 10 秒、创建回调再等最多 2 秒。只有 Task 等待超时且没有选到会话时，才在原画回退后继续观察至提交后至少 25 秒（Activity 销毁或线程中断可提前结束）；实际边界见 `decision_cutoff_ns` 与 `observation_end_ns`。晚到信号只用于诊断，不改变已选路线。观察窗内无信号不能证明设备不支持。原画或就绪检查未通过时记录 `not_attempted`，不虚构超时。
+
+能否评价画质仍由顶层 `actual_route`、增强帧回调和同帧画面对照决定。即使收到了创建信号，也不能据此给增强画质打分。
 
 ### 采集原画、增强、重复原画
 

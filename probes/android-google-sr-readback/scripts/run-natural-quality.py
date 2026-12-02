@@ -17,6 +17,8 @@ P.add_argument("--serial", required=True)
 P.add_argument("--expect-model", required=True)
 P.add_argument("--out", required=True, type=Path)
 P.add_argument("--provision-module", action="store_true")
+P.add_argument("--session-timing", action="store_true",
+               help="install the separately pinned beta09 APK with session creation timestamps")
 P.add_argument("--modes", default="original,upscale,original")
 P.add_argument("--clip", required=True, choices=["face", "motion", "detail"])
 P.add_argument("--target-ms", required=True, type=int, choices=[1000, 2000])
@@ -154,7 +156,8 @@ def main():
         return read_remote_file(adb, pkg, name, seconds)
     def install(apk, receipt, key):
         h = hashlib.sha256(apk.read_bytes()).hexdigest()
-        assert h == json.loads(receipt.read_text())[key]
+        if h != json.loads(receipt.read_text())[key]:
+            raise ValueError(f"APK SHA-256 does not match {receipt.name}: {apk.name}")
         assert b"Success" in checked("install","-r","-t",apk,timeout=60)
         return h
     summary = {"model":model,"sdk":checked("shell","getprop","ro.build.version.sdk").decode().strip(),"clip":args.clip,"targetMs":args.target_ms,"runs":[]}
@@ -168,14 +171,19 @@ def main():
         (args.out/"module-events.jsonl").write_bytes(readfile(pkg,rid+".jsonl",16))
         assert term["runId"]==rid and term["state"]=="MODULE_READY",term
     folder=ROOT/"poc/quality-app";pkg="research.vsr.quality"
-    summary["surfaceApkSha256"]=install(folder/"quality-beta09-debug.apk",folder/"build-receipt.json","apkSha256")
+    apk, receipt = (("quality-beta09-session-timing-debug.apk", "session-timing-build.json")
+                    if args.session_timing else ("quality-beta09-debug.apk", "build-receipt.json"))
+    summary["surfaceApkSha256"]=install(folder/apk,folder/receipt,"apkSha256")
     for mode in modes:
         rid=uuid.uuid4().hex
         rec={"runId":rid,"requestedMode":mode,"clip":args.clip,"targetMs":args.target_ms};summary["runs"].append(rec);write(args.out/"host.json",summary)
         start(pkg,"SurfaceProbe",rid,"--es","mode",mode,"--es","clip",args.clip,"--ei","targetMs",str(args.target_ms))
         row=json.loads(readfile(pkg,rid+".json",65))
-        assert row["runId"]==rid and row["request"]["requested_mode"]==mode and row["request"]["clip"]==args.clip and row["request"]["target_pts_us"]==args.target_ms*1000 and row["last_submitted_pts_us"]==args.target_ms*1000
+        assert row["runId"]==rid and row["request"]["requested_mode"]==mode and row["request"]["clip"]==args.clip and row["request"]["target_pts_us"]==args.target_ms*1000
         write(args.out/(rid+".json"),row)
+        if args.session_timing and "session_creation_observation" not in row:
+            raise RuntimeError("session timing receipt missing; cannot interpret this run")
+        assert row["last_submitted_pts_us"]==args.target_ms*1000
         if not row["bitmap_sampling"]["is_null"]:
             try:
                 b=readfile(pkg,rid+".png",25)
