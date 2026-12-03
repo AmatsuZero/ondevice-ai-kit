@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>双机对讲 · 离线变声 Demo</title>
+<style>
+:root{--ink:#18352e;--muted:#54665e;--line:#c7cec2;--paper:#f5f5ec;--orange:#ff986a;--mint:#bce7be;--mono:"IBM Plex Mono",ui-monospace,monospace;font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background-image:radial-gradient(#a7b2a23d .8px,transparent .9px);background-size:12px 12px}
+main{max-width:1012px;margin:0 auto;padding:28px 38px 22px}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:13px}
+.brand{display:flex;align-items:center;gap:10px;font:650 13px/1 var(--mono);letter-spacing:.045em}
+.brand i{display:inline-block;background:repeating-linear-gradient(to right,var(--ink) 0 3px,transparent 3px 6px);width:27px;height:17px;clip-path:polygon(0 36%,21% 36%,21% 14%,43% 14%,43% 0,62% 0,62% 23%,82% 23%,82% 42%,100% 42%,100% 78%,79% 78%,79% 93%,56% 93%,56% 100%,34% 100%,34% 81%,15% 81%,15% 67%,0 67%)}
+.proto-note{font-size:12px;color:var(--muted)}
+.titlebar{display:flex;align-items:end;justify-content:space-between;gap:20px;margin:24px 0}
+h1{font-size:clamp(34px,4vw,49px);letter-spacing:-.06em;margin:0;line-height:1.1}
+.intro{font-size:14px;line-height:1.6;margin:9px 0 0;color:#445d51}
+button{color:inherit;font:inherit;cursor:pointer}button:disabled{cursor:default}
+button:focus-visible{outline:3px solid #0a7966;outline-offset:3px}
+.toolbar{display:flex;gap:8px;flex:none}
+.toolbar button{background:#f8f9ef;border:1px solid #aebbac;border-radius:20px;padding:8px 15px;font-size:13px;font-weight:650;white-space:nowrap}
+#walkthrough{background:var(--ink);color:#f6f8ec;border-color:var(--ink)}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) 52px minmax(0,1fr);max-width:826px;margin:0 auto;align-items:center}
+.bridge{display:grid;place-items:center;color:#708477;font:24px var(--mono);letter-spacing:-3px}
+.phone{--case:#193a32;--glass:#f3f4e9;--accent:var(--orange);background:var(--case);color:var(--glass);border:1px solid #192f27;border-radius:27px;padding:12px;box-shadow:inset 0 1px 0 #ffffff40,0 4px 0 #667163,0 10px 22px #1c301d1a;min-width:0}
+.phone[data-id=B]{--case:#273b3c;--glass:#eff2e9;--accent:var(--mint)}
+.case-top{display:flex;align-items:center;justify-content:space-between;padding:0 9px 10px;min-height:32px}
+.device-name{display:flex;align-items:center;gap:8px;line-height:1;font-size:13px;font-weight:650;letter-spacing:.03em}
+.device-name b{font:700 14px/20px var(--mono);width:23px;text-align:center;background:var(--accent);border-radius:4px;color:#1c3229}
+.grille{width:55px;height:11px;background-image:radial-gradient(#9bada17a 1px,transparent 1.5px);background-size:5px 5px}
+.surface{background:var(--glass);color:var(--ink);border-radius:16px;padding:15px}
+h2{font-size:21px;line-height:1.2;margin:0 0 10px;letter-spacing:-.035em}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;font-weight:600;text-align:center;background:#dfe5d9;border:1px solid #cdd6c8;border-radius:8px;padding:3px;margin-bottom:12px}
+.tabs span{padding:5px 0;color:#536357}.tabs .current{color:var(--ink);background:#fafbf4;border-radius:5px;box-shadow:0 1px 3px #18352e25}
+.peer-row{display:flex;align-items:center;justify-content:space-between;gap:7px;min-height:34px}
+.link-info{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:600}
+.light{display:inline-block;width:8px;height:8px;background:#939c91;border-radius:50%;border:1px solid #56695b;flex:none}
+[data-link=connected] .light{background:#54af76}[data-link=invite] .light,[data-link=waiting] .light{background:#f2a364}
+.peer{border:1px solid #aebcae;border-radius:7px;padding:6px 8px;background:#fcfcf5;font-size:12px;font-weight:650;white-space:nowrap}
+[data-link=invite] .peer{background:var(--ink);color:white}
+.display{background:#213b33;color:#e3f0d6;border:1px solid #162d25;position:relative;overflow:hidden;border-radius:10px;min-height:144px;margin:9px 0 15px;padding:13px 15px 9px;display:flex;flex-direction:column;justify-content:space-between}
+.display:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#c1dfb80b 1px,transparent 1px),linear-gradient(90deg,#c1dfb80b 1px,transparent 1px);background-size:13px 13px;pointer-events:none}
+.display>*{position:relative}
+.air-label{color:#c8d9c1;font-size:11px;font-weight:600;letter-spacing:.08em}
+.air-label:before{content:"";display:inline-block;width:12px;height:5px;background:currentColor;margin-right:6px;border-radius:2px;vertical-align:2px}
+.screen-state{font-weight:720;letter-spacing:-.04em;font-size:clamp(23px,2.6vw,30px);margin:3px 0;line-height:1.16}
+.screen-detail{font-size:12px;color:#d1dec9;line-height:1.45;min-height:17px}
+.meter{display:flex;align-items:center;gap:2px;height:27px;overflow:hidden;margin-top:4px}
+.meter i{flex:1;height:3px;background:#9bb49d;transform-origin:center}
+[data-activity=tx] .air-label{color:var(--orange)}[data-activity=rx] .air-label{color:#b1eab9}
+[data-activity=tx] .meter i,[data-activity=rx] .meter i{height:var(--amp);animation:pulse .78s ease-in-out var(--delay) infinite alternate;background:var(--orange)}
+[data-activity=rx] .meter i{background:#a8dfb3}
+@keyframes pulse{from{transform:scaleY(.33)}to{transform:scaleY(1)}}
+.voice-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 7px}
+.voice-head h3{margin:0;font-size:13px}.tone-label{font-size:11px;color:#4d6556}
+.modes,.tones{display:flex;gap:5px}
+.modes button{flex:1;border:1px solid #b5c1b2;border-radius:7px;background:transparent;padding:6px 3px;font-size:13px;font-weight:650}
+.modes button[aria-pressed=true]{color:#edf5e4;background:#294a3b;border-color:#294a3b}
+.tones{margin:8px 0 14px;min-height:25px}
+.tones button{border-radius:20px;background:transparent;border:1px solid #bbc7b7;padding:4px 10px;font-size:12px;line-height:16px}
+.tones button[aria-pressed=true]{background:#d6e7cc;border-color:#819b79}
+.ptt{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:52px;padding:9px;border:1px solid #182e23;border-radius:11px;background:var(--accent);color:#1c3529;font-weight:750;font-size:17px;box-shadow:0 2px 0 #274031;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ptt:disabled{background:#dfe4d8;color:#5f7062;border-color:#b2bdae;box-shadow:0 2px 0 #bec7b8}
+[data-activity=rx] .ptt:disabled{background:#cbe6d0;color:#315642}
+[data-activity=tx] .ptt{background:#ffab7f;box-shadow:inset 0 2px 3px #5c361c44;transform:translateY(1px)}
+.mic{width:15px;height:19px;position:relative;display:inline-block;background:linear-gradient(currentColor,currentColor) center bottom/7px 2px no-repeat;flex:none}
+.mic:before{content:"";position:absolute;left:5px;top:0;width:5px;height:10px;border-radius:5px;background:currentColor}
+.mic:after{content:"";position:absolute;left:2px;top:6px;width:9px;height:7px;border:1.5px solid currentColor;border-top:0;border-radius:0 0 8px 8px;box-shadow:0 5px 0 -3.3px currentColor}
+.foot{margin:23px auto 0;max-width:826px;color:var(--muted);font-size:12px;line-height:1.55}
+@media(max-width:750px){main{padding:20px 16px}.bench{grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr)}.bridge{font-size:13px}.surface{padding:10px}.phone{padding:8px;border-radius:22px}.titlebar{align-items:start}.screen-state{font-size:22px}.peer-row{flex-wrap:wrap}.tones button{padding:4px 7px}}
+@media(max-width:585px){main{max-width:440px}.titlebar{display:block;margin:20px 0 14px}.toolbar{margin-top:12px}.bench{display:flex;flex-direction:column;gap:15px}.phone{width:100%;padding:11px}.bridge{display:none}.surface{padding:14px}.display{min-height:126px}.screen-state{font-size:25px}.foot{margin-top:17px}.proto-note{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.meter i{animation:none!important}}
+</style></head>
+<body><main>
+<header><div class="brand"><i aria-hidden="true"></i>ON-DEVICE AI KIT</div><span class="proto-note">CMP Demo · 交互草图</span></header>
+<div class="titlebar"><div><h1>双机对讲</h1><p class="intro">两台手机已在同一 Wi-Fi。连接对方后，按住说话，松手换人。</p></div>
+<div class="toolbar"><button id="walkthrough" type="button">自动演示</button><button id="reset" type="button">重置</button></div></div>
+<div class="bench"><article class="phone" data-id="A" data-link="idle" data-activity="off" aria-label="手机 A">
+  <div class="case-top"><div class="device-name"><b>A</b> 手机 A</div><div class="grille" aria-hidden="true"></div></div>
+  <div class="surface">
+    <h2>离线变声</h2>
+    <div class="tabs" aria-label="现有页面及本次新增入口"><span>文件变声</span><span>实时变声</span><span class="current" aria-current="page">对讲机</span></div>
+    <div class="peer-row"><span class="link-info"><i class="light" aria-hidden="true"></i><span class="linktext"></span></span><button class="peer" type="button"></button></div>
+    <div class="display" aria-live="polite" aria-atomic="true"><div class="air-label"></div><div class="screen-state"></div><div class="screen-detail"></div><div class="meter" aria-hidden="true"><i style="--amp:4px;--delay:-0ms"></i><i style="--amp:23px;--delay:-127ms"></i><i style="--amp:5px;--delay:-254ms"></i><i style="--amp:17px;--delay:-381ms"></i><i style="--amp:5px;--delay:-508ms"></i><i style="--amp:6px;--delay:-635ms"></i><i style="--amp:4px;--delay:-762ms"></i><i style="--amp:13px;--delay:-89ms"></i><i style="--amp:6px;--delay:-216ms"></i><i style="--amp:21px;--delay:-343ms"></i><i style="--amp:8px;--delay:-470ms"></i><i style="--amp:24px;--delay:-597ms"></i><i style="--amp:8px;--delay:-724ms"></i><i style="--amp:20px;--delay:-51ms"></i><i style="--amp:7px;--delay:-178ms"></i><i style="--amp:11px;--delay:-305ms"></i><i style="--amp:4px;--delay:-432ms"></i><i style="--amp:8px;--delay:-559ms"></i><i style="--amp:7px;--delay:-686ms"></i><i style="--amp:17px;--delay:-13ms"></i><i style="--amp:11px;--delay:-140ms"></i><i style="--amp:22px;--delay:-267ms"></i><i style="--amp:12px;--delay:-394ms"></i><i style="--amp:21px;--delay:-521ms"></i><i style="--amp:11px;--delay:-648ms"></i><i style="--amp:14px;--delay:-775ms"></i><i style="--amp:7px;--delay:-102ms"></i><i style="--amp:4px;--delay:-229ms"></i><i style="--amp:7px;--delay:-356ms"></i><i style="--amp:13px;--delay:-483ms"></i><i style="--amp:12px;--delay:-610ms"></i><i style="--amp:19px;--delay:-737ms"></i><i style="--amp:15px;--delay:-64ms"></i><i style="--amp:20px;--delay:-191ms"></i><i style="--amp:15px;--delay:-318ms"></i><i style="--amp:16px;--delay:-445ms"></i><i style="--amp:11px;--delay:-572ms"></i><i style="--amp:8px;--delay:-699ms"></i><i style="--amp:4px;--delay:-26ms"></i><i style="--amp:9px;--delay:-153ms"></i><i style="--amp:12px;--delay:-280ms"></i><i style="--amp:15px;--delay:-407ms"></i><i style="--amp:17px;--delay:-534ms"></i><i style="--amp:17px;--delay:-661ms"></i><i style="--amp:19px;--delay:-788ms"></i><i style="--amp:15px;--delay:-115ms"></i><i style="--amp:15px;--delay:-242ms"></i></div></div>
+    <div class="voice-head"><h3>我的发话音色</h3><span class="tone-label"></span></div>
+    <div class="modes" role="group" aria-label="变声方式"><button type="button" data-mode="dsp">实时音效</button><button type="button" data-mode="ai">AI 实时音色</button></div>
+    <div class="tones" role="group" aria-label="发话音色"></div>
+    <button class="ptt" type="button"><i class="mic" aria-hidden="true"></i><span class="ptt-label"></span></button>
+  </div>
+</article>
+<div class="bridge" aria-hidden="true">⇄</div><article class="phone" data-id="B" data-link="idle" data-activity="off" aria-label="手机 B">
+  <div class="case-top"><div class="device-name"><b>B</b> 手机 B</div><div class="grille" aria-hidden="true"></div></div>
+  <div class="surface">
+    <h2>离线变声</h2>
+    <div class="tabs" aria-label="现有页面及本次新增入口"><span>文件变声</span><span>实时变声</span><span class="current" aria-current="page">对讲机</span></div>
+    <div class="peer-row"><span class="link-info"><i class="light" aria-hidden="true"></i><span class="linktext"></span></span><button class="peer" type="button"></button></div>
+    <div class="display" aria-live="polite" aria-atomic="true"><div class="air-label"></div><div class="screen-state"></div><div class="screen-detail"></div><div class="meter" aria-hidden="true"><i style="--amp:4px;--delay:-0ms"></i><i style="--amp:23px;--delay:-127ms"></i><i style="--amp:5px;--delay:-254ms"></i><i style="--amp:17px;--delay:-381ms"></i><i style="--amp:5px;--delay:-508ms"></i><i style="--amp:6px;--delay:-635ms"></i><i style="--amp:4px;--delay:-762ms"></i><i style="--amp:13px;--delay:-89ms"></i><i style="--amp:6px;--delay:-216ms"></i><i style="--amp:21px;--delay:-343ms"></i><i style="--amp:8px;--delay:-470ms"></i><i style="--amp:24px;--delay:-597ms"></i><i style="--amp:8px;--delay:-724ms"></i><i style="--amp:20px;--delay:-51ms"></i><i style="--amp:7px;--delay:-178ms"></i><i style="--amp:11px;--delay:-305ms"></i><i style="--amp:4px;--delay:-432ms"></i><i style="--amp:8px;--delay:-559ms"></i><i style="--amp:7px;--delay:-686ms"></i><i style="--amp:17px;--delay:-13ms"></i><i style="--amp:11px;--delay:-140ms"></i><i style="--amp:22px;--delay:-267ms"></i><i style="--amp:12px;--delay:-394ms"></i><i style="--amp:21px;--delay:-521ms"></i><i style="--amp:11px;--delay:-648ms"></i><i style="--amp:14px;--delay:-775ms"></i><i style="--amp:7px;--delay:-102ms"></i><i style="--amp:4px;--delay:-229ms"></i><i style="--amp:7px;--delay:-356ms"></i><i style="--amp:13px;--delay:-483ms"></i><i style="--amp:12px;--delay:-610ms"></i><i style="--amp:19px;--delay:-737ms"></i><i style="--amp:15px;--delay:-64ms"></i><i style="--amp:20px;--delay:-191ms"></i><i style="--amp:15px;--delay:-318ms"></i><i style="--amp:16px;--delay:-445ms"></i><i style="--amp:11px;--delay:-572ms"></i><i style="--amp:8px;--delay:-699ms"></i><i style="--amp:4px;--delay:-26ms"></i><i style="--amp:9px;--delay:-153ms"></i><i style="--amp:12px;--delay:-280ms"></i><i style="--amp:15px;--delay:-407ms"></i><i style="--amp:17px;--delay:-534ms"></i><i style="--amp:17px;--delay:-661ms"></i><i style="--amp:19px;--delay:-788ms"></i><i style="--amp:15px;--delay:-115ms"></i><i style="--amp:15px;--delay:-242ms"></i></div></div>
+    <div class="voice-head"><h3>我的发话音色</h3><span class="tone-label"></span></div>
+    <div class="modes" role="group" aria-label="变声方式"><button type="button" data-mode="dsp">实时音效</button><button type="button" data-mode="ai">AI 实时音色</button></div>
+    <div class="tones" role="group" aria-label="发话音色"></div>
+    <button class="ptt" type="button"><i class="mic" aria-hidden="true"></i><span class="ptt-label"></span></button>
+  </div>
+</article>
+</div>
+<p class="foot">草图仅模拟配对、音色选择与收发状态。麦克风、音频传输和 AI 推理均未启用。</p>
+</main><script>(() => {
+  const MODES = {
+    dsp: { label: 'DSP', tones: ['大叔', '少女', '播音员'] },
+    ai: { label: 'AI', tones: ['音色 A', '音色 B', '音色 C'] }
+  };
+
+  const walkthroughBtn = document.querySelector('#walkthrough');
+  const resetBtn = document.querySelector('#reset');
+
+  const phones = {};
+  document.querySelectorAll('article.phone[data-id]').forEach((root) => {
+    const id = root.dataset.id;
+    if (id !== 'A' && id !== 'B') return;
+    const ptt = root.querySelector('.ptt');
+    ptt.style.touchAction = 'none';
+    phones[id] = {
+      id,
+      otherId: id === 'A' ? 'B' : 'A',
+      root,
+      peerBtn: root.querySelector('.peer'),
+      linkText: root.querySelector('.linktext'),
+      ptt,
+      pttLabel: root.querySelector('.ptt-label'),
+      screenState: root.querySelector('.screen-state'),
+      screenDetail: root.querySelector('.screen-detail'),
+      toneLabel: root.querySelector('.tone-label'),
+      modesWrap: root.querySelector('.modes'),
+      modeBtns: Array.from(root.querySelectorAll('.modes [data-mode]')),
+      tonesWrap: root.querySelector('.tones'),
+      airLabel: root.querySelector('.air-label'),
+      link: 'idle',
+      mode: id === 'A' ? 'dsp' : 'ai',
+      tone: id === 'A' ? '播音员' : '音色 A',
+      lastTone: { dsp: '播音员', ai: '音色 A' },
+      renderedMode: null
+    };
+  });
+
+  if (!phones.A || !phones.B) return;
+
+  let activeTalk = null;
+  let walkthroughActive = false;
+  let demoTimers = [];
+
+  const clearDemoTimers = () => {
+    demoTimers.forEach((t) => clearTimeout(t));
+    demoTimers = [];
+  };
+
+  const stopWalkthrough = () => {
+    clearDemoTimers();
+    if (activeTalk && activeTalk.type === 'demo') activeTalk = null;
+    walkthroughActive = false;
+  };
+
+  const resetState = () => {
+    stopWalkthrough();
+    activeTalk = null;
+    phones.A.link = 'idle';
+    phones.A.mode = 'dsp';
+    phones.A.tone = '播音员';
+    phones.A.lastTone = { dsp: '播音员', ai: '音色 A' };
+    phones.B.link = 'idle';
+    phones.B.mode = 'ai';
+    phones.B.tone = '音色 A';
+    phones.B.lastTone = { dsp: '播音员', ai: '音色 A' };
+  };
+
+  const getActivity = (p) => {
+    if (p.link !== 'connected') return 'off';
+    if (!activeTalk) return 'ready';
+    return activeTalk.id === p.id ? 'tx' : 'rx';
+  };
+
+  const syncToneButtons = (p) => {
+    if (p.renderedMode !== p.mode) {
+      p.tonesWrap.innerHTML = '';
+      MODES[p.mode].tones.forEach((name) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tone';
+        btn.dataset.tone = name;
+        btn.textContent = name;
+        p.tonesWrap.appendChild(btn);
+      });
+      p.renderedMode = p.mode;
+    }
+    const locked = walkthroughActive || (activeTalk && activeTalk.id === p.id);
+    p.tonesWrap.querySelectorAll('.tone').forEach((btn) => {
+      const selected = btn.dataset.tone === p.tone;
+      btn.setAttribute('aria-pressed', String(selected));
+      btn.disabled = Boolean(locked);
+    });
+  };
+
+  const renderPhone = (p) => {
+    const other = phones[p.otherId];
+    const activity = getActivity(p);
+    const isSender = activity === 'tx';
+    const isReceiver = activity === 'rx';
+
+    p.root.dataset.link = p.link;
+    p.root.dataset.activity = activity;
+
+    if (p.link === 'idle') {
+      p.peerBtn.textContent = `连接手机 ${p.otherId}`;
+      p.linkText.textContent = `未连接 · 可配对 ${p.otherId}`;
+      p.airLabel.textContent = '离线';
+      p.screenState.textContent = '未配对';
+      p.screenDetail.textContent = `点击“连接手机 ${p.otherId}”发起配对，当前为 ${p.id} 端`;
+      p.pttLabel.textContent = '未连接';
+      p.ptt.disabled = true;
+    } else if (p.link === 'waiting') {
+      p.peerBtn.textContent = `取消连接 ${p.otherId}`;
+      p.linkText.textContent = `已呼叫 ${p.otherId} · 等待确认`;
+      p.airLabel.textContent = '配对';
+      p.screenState.textContent = `等待 ${p.otherId} 确认`;
+      p.screenDetail.textContent = `${p.id} 已发送配对请求，等待 ${p.otherId} 接受`;
+      p.pttLabel.textContent = '未连接';
+      p.ptt.disabled = true;
+    } else if (p.link === 'invite') {
+      p.peerBtn.textContent = `接受 ${p.otherId} 连接`;
+      p.linkText.textContent = `${p.otherId} 请求连接`;
+      p.airLabel.textContent = '配对';
+      p.screenState.textContent = `收到 ${p.otherId} 邀请`;
+      p.screenDetail.textContent = `${p.otherId} 邀请 ${p.id} 建立对讲，点击按钮接受连接`;
+      p.pttLabel.textContent = '未连接';
+      p.ptt.disabled = true;
+    } else {
+      p.peerBtn.textContent = `断开 ${p.otherId}`;
+      p.linkText.textContent = `已连接手机 ${p.otherId}`;
+      if (isSender) {
+        p.airLabel.textContent = '发送';
+        p.screenState.textContent = '正在讲话';
+        p.screenDetail.textContent = `正在向 ${p.otherId} 发送语音，${p.otherId} 正在收听`;
+        p.pttLabel.textContent = '松开结束';
+        p.ptt.disabled = walkthroughActive;
+      } else if (isReceiver) {
+        p.airLabel.textContent = '接收';
+        p.screenState.textContent = '正在收听';
+        p.screenDetail.textContent = `正在接收 ${p.otherId} 语音（${MODES[other.mode].label} · ${other.tone}）`;
+        p.pttLabel.textContent = `${p.otherId} 讲话中`;
+        p.ptt.disabled = true;
+      } else {
+        p.airLabel.textContent = '待机';
+        p.screenState.textContent = '已就绪';
+        p.screenDetail.textContent = `${p.id} 与 ${p.otherId} 已连通，按住讲话键或空格/回车发言`;
+        p.pttLabel.textContent = '按住讲话';
+        p.ptt.disabled = walkthroughActive;
+      }
+    }
+
+    p.peerBtn.disabled = walkthroughActive;
+    p.ptt.setAttribute('aria-pressed', String(isSender));
+    p.toneLabel.textContent = `${MODES[p.mode].label} · ${p.tone}`;
+
+    const lockVoice = walkthroughActive || isSender;
+    p.modeBtns.forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.mode === p.mode));
+      btn.disabled = Boolean(lockVoice);
+    });
+    syncToneButtons(p);
+  };
+
+  const render = () => {
+    renderPhone(phones.A);
+    renderPhone(phones.B);
+    if (walkthroughBtn) {
+      walkthroughBtn.textContent = walkthroughActive ? '停止演示' : '自动演示';
+      walkthroughBtn.setAttribute('aria-pressed', String(walkthroughActive));
+    }
+  };
+
+  const startTalk = (id, source) => {
+    const p = phones[id];
+    if (!p || p.link !== 'connected' || activeTalk) return false;
+    activeTalk = { id, ...source };
+    render();
+    return true;
+  };
+
+  const stopTalk = (id) => {
+    if (!activeTalk) return;
+    if (id && activeTalk.id !== id) return;
+    activeTalk = null;
+    render();
+  };
+
+  const releaseAllTalk = () => {
+    if (!activeTalk) return;
+    activeTalk = null;
+    render();
+  };
+
+  const handleManualCancelDemo = () => {
+    if (walkthroughActive) stopWalkthrough();
+  };
+
+  const handlePeerAction = (p) => {
+    handleManualCancelDemo();
+    const other = phones[p.otherId];
+    if (p.link === 'idle') {
+      p.link = 'waiting';
+      other.link = 'invite';
+    } else if (p.link === 'invite') {
+      p.link = 'connected';
+      other.link = 'connected';
+    } else {
+      activeTalk = null;
+      p.link = 'idle';
+      other.link = 'idle';
+    }
+    render();
+  };
+
+  Object.values(phones).forEach((p) => {
+    p.peerBtn.addEventListener('click', () => {
+      if (walkthroughActive) return;
+      handlePeerAction(p);
+    });
+
+    p.modesWrap.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn || walkthroughActive || (activeTalk && activeTalk.id === p.id)) return;
+      const nextMode = btn.dataset.mode;
+      if (!MODES[nextMode] || nextMode === p.mode) return;
+      p.mode = nextMode;
+      p.tone = p.lastTone[nextMode] || MODES[nextMode].tones[0];
+      render();
+    });
+
+    p.tonesWrap.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tone[data-tone]');
+      if (!btn || walkthroughActive || (activeTalk && activeTalk.id === p.id)) return;
+      const nextTone = btn.dataset.tone;
+      if (!MODES[p.mode].tones.includes(nextTone) || nextTone === p.tone) return;
+      p.tone = nextTone;
+      p.lastTone[p.mode] = nextTone;
+      render();
+    });
+
+    p.ptt.addEventListener('pointerdown', (e) => {
+      if (walkthroughActive) return;
+      if (e.isPrimary === false) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      if (startTalk(p.id, { type: 'pointer', pointerId: e.pointerId, key: null })) {
+        try {
+          p.ptt.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      }
+    });
+
+    const releasePointer = (e) => {
+      if (!activeTalk || activeTalk.id !== p.id || activeTalk.type !== 'pointer') return;
+      if (e.pointerId !== activeTalk.pointerId) return;
+      if (p.ptt.hasPointerCapture && p.ptt.hasPointerCapture(e.pointerId)) {
+        try {
+          p.ptt.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+      }
+      stopTalk(p.id);
+    };
+
+    p.ptt.addEventListener('pointerup', releasePointer);
+    p.ptt.addEventListener('pointercancel', releasePointer);
+    p.ptt.addEventListener('lostpointercapture', releasePointer);
+
+    p.ptt.addEventListener('keydown', (e) => {
+      if (walkthroughActive) return;
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (e.repeat || document.activeElement !== p.ptt) return;
+      startTalk(p.id, { type: 'key', pointerId: null, key: e.key });
+    });
+
+    p.ptt.addEventListener('keyup', (e) => {
+      if (!activeTalk || activeTalk.id !== p.id || activeTalk.type !== 'key') return;
+      if (e.key !== activeTalk.key) return;
+      e.preventDefault();
+      stopTalk(p.id);
+    });
+
+    p.ptt.addEventListener('blur', () => {
+      if (activeTalk && activeTalk.id === p.id) stopTalk(p.id);
+    });
+  });
+
+  window.addEventListener('blur', releaseAllTalk);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseAllTalk();
+  });
+
+  const runWalkthrough = () => {
+    resetState();
+    walkthroughActive = true;
+    render();
+
+    const schedule = (ms, fn) => {
+      demoTimers.push(setTimeout(() => {
+        if (!walkthroughActive) return;
+        fn();
+        render();
+      }, ms));
+    };
+
+    schedule(500, () => {
+      phones.A.link = 'waiting';
+      phones.B.link = 'invite';
+    });
+    schedule(1400, () => {
+      phones.A.link = 'connected';
+      phones.B.link = 'connected';
+    });
+    schedule(2200, () => {
+      activeTalk = { id: 'A', type: 'demo', pointerId: null, key: null };
+    });
+    schedule(3900, () => {
+      activeTalk = null;
+    });
+    schedule(4600, () => {
+      activeTalk = { id: 'B', type: 'demo', pointerId: null, key: null };
+    });
+    schedule(6300, () => {
+      activeTalk = null;
+      walkthroughActive = false;
+      clearDemoTimers();
+    });
+  };
+
+  if (walkthroughBtn) {
+    walkthroughBtn.addEventListener('click', () => {
+      if (walkthroughActive) {
+        stopWalkthrough();
+        render();
+      } else {
+        runWalkthrough();
+      }
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      resetState();
+      render();
+    });
+  }
+
+  resetState();
+  render();
+})();
+</script></body></html>
