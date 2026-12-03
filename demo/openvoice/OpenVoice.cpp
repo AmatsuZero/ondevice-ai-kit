@@ -291,8 +291,15 @@ constexpr int kOutRate = 22050;
 constexpr int kLeftContextSamples = 2 * hop;
 constexpr int kRightContextSamples = (fftSize - hop) / 2;
 constexpr int kOnsetFrames = 39;
+#if defined(__ANDROID__)
+constexpr int kOverlapFrames = 5;
+constexpr int kChunkNewFrames = 60;
+constexpr int kStreamThreads = 3;
+#else
 constexpr int kOverlapFrames = 12;
 constexpr int kChunkNewFrames = 36;
+constexpr int kStreamThreads = 2;
+#endif
 constexpr int kWinFrames = kOverlapFrames + kChunkNewFrames;
 constexpr int kSincRadius = 16;
 constexpr size_t kMaxPushChunk = 16384;
@@ -364,7 +371,7 @@ struct OVStream {
           overlapNoise(192 * kOverlapFrames, 0.f),
           rng(0) {
         Ort::SessionOptions opts;
-        opts.SetIntraOpNumThreads(2);
+        opts.SetIntraOpNumThreads(kStreamThreads);
         opts.SetInterOpNumThreads(1);
         encoder = std::make_unique<Ort::Session>(env, (assets + "/ref_encoder.onnx").c_str(), opts);
         converter = std::make_unique<Ort::Session>(env, (assets + "/converter.onnx").c_str(), opts);
