@@ -27,7 +27,7 @@ internal object OpenVoiceAudio {
     }
 
     @Synchronized
-    private fun assets(context: Context): File {
+    internal fun assets(context: Context): File {
         val assets = File(context.cacheDir, "OpenVoice-Demo-v1")
         if (!assets.isDirectory) {
             val stage = File(context.cacheDir, "OpenVoice-${UUID.randomUUID()}")
