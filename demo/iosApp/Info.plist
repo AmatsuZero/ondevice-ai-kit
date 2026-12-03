@@ -6,5 +6,11 @@
 	<true/>
 	<key>ODAISDKCommit</key>
 	<string>$(ODAI_SDK_COMMIT)</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_odai-walkie._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>仅用于在局域网内发现并连接附近的对讲设备，不上传数据。</string>
 </dict>
 </plist>
