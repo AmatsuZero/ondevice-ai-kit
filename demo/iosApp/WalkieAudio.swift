@@ -76,6 +76,69 @@ private final class BoundedFloatQueue {
     }
 }
 
+private final class RxPlaybackLedger: @unchecked Sendable {
+    private let lock = NSLock()
+    private let maxPendingDurationNanoseconds: UInt64 = 2_000_000_000
+    private let maxPendingBuffers = 512
+    private var pendingDurationNanoseconds: UInt64 = 0
+    private var pendingBuffers = 0
+    private var ended = false
+    private var aborted = false
+    private var drainDelivered = false
+
+    func reserve(frames: Int, sampleRate: Int32) -> Bool {
+        guard let duration = durationNanoseconds(frames: frames, sampleRate: sampleRate) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !aborted, !ended,
+              pendingBuffers < maxPendingBuffers,
+              duration <= maxPendingDurationNanoseconds - pendingDurationNanoseconds else { return false }
+        pendingDurationNanoseconds += duration
+        pendingBuffers += 1
+        return true
+    }
+
+    func completeBuffer(frames: Int, sampleRate: Int32) -> Bool {
+        guard let duration = durationNanoseconds(frames: frames, sampleRate: sampleRate) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !aborted, pendingBuffers > 0, pendingDurationNanoseconds >= duration else { return false }
+        pendingDurationNanoseconds -= duration
+        pendingBuffers -= 1
+        return claimDrainIfReady()
+    }
+
+    func markEnded() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !aborted else { return false }
+        ended = true
+        return claimDrainIfReady()
+    }
+
+    func abort() {
+        lock.lock()
+        aborted = true
+        pendingDurationNanoseconds = 0
+        pendingBuffers = 0
+        lock.unlock()
+    }
+
+    private func durationNanoseconds(frames: Int, sampleRate: Int32) -> UInt64? {
+        guard frames > 0, sampleRate > 0 else { return nil }
+        let duration = ceil(Double(frames) * 1_000_000_000 / Double(sampleRate))
+        guard duration.isFinite, duration > 0,
+              duration <= Double(maxPendingDurationNanoseconds) else { return nil }
+        return UInt64(duration)
+    }
+
+    private func claimDrainIfReady() -> Bool {
+        guard ended, !aborted, !drainDelivered, pendingBuffers == 0 else { return false }
+        drainDelivered = true
+        return true
+    }
+}
+
 private final class TxCapture {
     let ticket: UInt64
     let epoch: Int64
@@ -120,7 +183,6 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
     private let workerQueue = DispatchQueue(label: "io.ondeviceai.demo.walkie.audio.worker", qos: .userInitiated)
     private var txContext: TxCapture?
     private var captureTapInstalled = false
-    private let maxRxPendingBuffers = 64
     private let maxTxChunkBytes = 8192
 
     private var generation: UInt64 = 0
@@ -134,8 +196,7 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
 
     private var activeRxEpoch: Int64?
     private var activeRxTurn: Int64?
-    private var rxPendingBuffers = 0
-    private var rxDrainPending = false
+    private var rxLedger: RxPlaybackLedger?
 
     private var captureEngine: AVAudioEngine?
     private var playEngine: AVAudioEngine?
@@ -401,8 +462,7 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
             rxTicket &+= 1
             activeRxEpoch = epoch
             activeRxTurn = turn
-            rxPendingBuffers = 0
-            rxDrainPending = false
+            rxLedger = RxPlaybackLedger()
         }
 
         if activeTxEpoch == nil {
@@ -417,19 +477,23 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
             return
         }
 
-        guard rxPendingBuffers < maxRxPendingBuffers else {
-            failActiveRx(ticket: rxTicket, epoch: epoch, turn: turn, reason: "Playback queue overload")
+        guard let ledger = rxLedger else {
+            failActiveRx(ticket: rxTicket, epoch: epoch, turn: turn, reason: "Playback ledger unavailable")
             return
         }
-
         guard let format = playFormat, let node = playerNode else {
             failActiveRx(ticket: rxTicket, epoch: epoch, turn: turn, reason: "Playback node unavailable")
             return
         }
 
         let sampleCount = byteCount / 2
+        guard ledger.reserve(frames: sampleCount, sampleRate: rate) else {
+            failActiveRx(ticket: rxTicket, epoch: epoch, turn: turn, reason: "Playback queue overload")
+            return
+        }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleCount)),
               let channel = buffer.floatChannelData?[0] else {
+            _ = ledger.completeBuffer(frames: sampleCount, sampleRate: rate)
             failActiveRx(ticket: rxTicket, epoch: epoch, turn: turn, reason: "Failed to allocate playback buffer")
             return
         }
@@ -442,29 +506,23 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
             channel[i] = Float(sample) / 32768.0
         }
 
-        rxPendingBuffers += 1
-        let ticket = rxTicket
         if !node.isPlaying {
             node.play()
         }
         node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard ledger.completeBuffer(frames: sampleCount, sampleRate: rate) else { return }
             DispatchQueue.main.async { [weak self] in
-                self?.onRxBufferPlayed(ticket: ticket, epoch: epoch, turn: turn)
+                self?.onRxDrained(ledger: ledger, epoch: epoch, turn: turn)
             }
         }
     }
 
     func drain(epoch: Int64, turn: Int64) {
         if activeRxEpoch == epoch && activeRxTurn == turn {
-            if rxPendingBuffers == 0 {
-                let ticket = rxTicket
+            if let ledger = rxLedger, ledger.markEnded() {
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.rxTicket == ticket, self.activeRxEpoch == epoch, self.activeRxTurn == turn else { return }
-                    self.clearRxState()
-                    self.controller?.played(epoch: epoch, turn: turn)
+                    self?.onRxDrained(ledger: ledger, epoch: epoch, turn: turn)
                 }
-            } else {
-                rxDrainPending = true
             }
         } else if activeRxEpoch == nil {
             let gen = generation
@@ -701,13 +759,10 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
         }
     }
 
-    private func onRxBufferPlayed(ticket: UInt64, epoch: Int64, turn: Int64) {
-        guard rxTicket == ticket, activeRxEpoch == epoch, activeRxTurn == turn else { return }
-        rxPendingBuffers = max(0, rxPendingBuffers - 1)
-        if rxDrainPending && rxPendingBuffers == 0 {
-            clearRxState()
-            controller?.played(epoch: epoch, turn: turn)
-        }
+    private func onRxDrained(ledger: RxPlaybackLedger, epoch: Int64, turn: Int64) {
+        guard rxLedger === ledger, activeRxEpoch == epoch, activeRxTurn == turn else { return }
+        clearRxState()
+        controller?.played(epoch: epoch, turn: turn)
     }
 
     private func stopPlayEngine() {
@@ -742,10 +797,10 @@ final class IOSWalkieAudio: NSObject, WalkieAudioPort, @unchecked Sendable {
     }
 
     private func clearRxState() {
+        rxLedger?.abort()
+        rxLedger = nil
         activeRxEpoch = nil
         activeRxTurn = nil
-        rxPendingBuffers = 0
-        rxDrainPending = false
         stopPlayEngine()
         if activeTxEpoch == nil {
             deactivateAudioSession()
