@@ -126,6 +126,58 @@ class WalkieAudioTest {
     }
 
     @Test
+    fun acceptorLocalTurnDoesNotTimeoutWaitingForItsOwnStart() {
+        val alice = createRig()
+        val bob = createRig()
+        connectPair(alice, bob, aliceEpoch = 10L, bobEpoch = 20L)
+
+        bob.controller.press()
+        val tx = bob.audio.startedTx.single()
+        bob.controller.audioReady(tx.epoch, tx.turn, 16000)
+        bob.controller.captured(tx.epoch, tx.turn, ByteArray(512) { it.toByte() })
+        pumpLink(bob, 20L, alice, 10L)
+        val played = alice.audio.played.single()
+
+        bob.controller.release()
+        bob.controller.finished(tx.epoch, tx.turn)
+        pumpLink(bob, 20L, alice, 10L)
+        val drained = alice.audio.drained.single()
+        alice.controller.played(drained.epoch, drained.turn)
+        pumpLink(alice, 10L, bob, 20L)
+
+        assertEquals(WalkiePhase.READY, bob.controller.phase)
+        bob.controller.tick(6_000L)
+        assertEquals(WalkiePhase.READY, bob.controller.phase)
+        assertEquals("", bob.controller.message)
+        assertTrue(bob.link.sent.isEmpty())
+
+        bob.controller.press()
+        assertEquals(2, bob.audio.startedTx.size)
+        assertTrue(played.pcm.isNotEmpty())
+    }
+
+    @Test
+    fun grantedRemoteRequestTimesOutWhenRemoteNeverStarts() {
+        val alice = createRig()
+        val bob = createRig()
+        connectPair(alice, bob, aliceEpoch = 10L, bobEpoch = 20L)
+
+        alice.controller.press()
+        pumpLink(alice, 10L, bob, 20L)
+        pumpLink(bob, 20L, alice, 10L)
+        assertEquals(1, alice.audio.startedTx.size)
+        assertEquals(WalkiePhase.READY, bob.controller.phase)
+
+        bob.controller.tick(5_000L)
+
+        assertEquals(WalkiePhase.READY, bob.controller.phase)
+        assertEquals("语音开始超时", bob.controller.message)
+        val abort = WalkieDecoder().feed(bob.link.sent.single().bytes).single()
+        assertEquals(WalkieKind.ABORT, abort.kind)
+        assertEquals(alice.audio.startedTx.single().turn, abort.turn)
+    }
+
+    @Test
     fun toneChangesAreIndependentPerEngineAndPerPeer() {
         val alice = createRig(aiAvailable = false)
         val bob = createRig(aiAvailable = true)

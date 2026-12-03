@@ -492,6 +492,10 @@ class WalkieController(
         val before = current.state
         val effects = current.dispatch(event)
         val after = current.state
+        if (event is WalkieEvent.Press && before.phase == WalkiePhase.READY &&
+            (after.phase == WalkiePhase.REQUESTING || after.phase == WalkiePhase.TX)) {
+            message = ""
+        }
         syncState(after, before.phase)
         for (effect in effects) {
             if (!running || session !== current) break
@@ -501,7 +505,12 @@ class WalkieController(
                     val relevant = effect.epoch == stateNow.epoch ||
                         (event == WalkieEvent.Cancel && after.phase == WalkiePhase.IDLE && effect.epoch == before.epoch)
                     if (relevant && effect.epoch !in closedEpochs && sockets.containsKey(effect.epoch)) {
-                        if (effect.frame.kind == WalkieKind.GRANT) {
+                        val incomingRequest = event as? WalkieEvent.Incoming
+                        if (effect.frame.kind == WalkieKind.GRANT &&
+                            incomingRequest?.frame?.kind == WalkieKind.REQUEST &&
+                            incomingRequest.peer == effect.peer &&
+                            incomingRequest.epoch == effect.epoch &&
+                            incomingRequest.frame.turn == effect.frame.turn) {
                             awaitingStartTurn = effect.frame.turn
                             awaitingStartAt = clockMs
                         }
