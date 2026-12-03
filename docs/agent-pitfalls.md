@@ -25,6 +25,8 @@ Android 文件超分卡显示“当前构建未接入”，本次根因是 Demo 
 
 Google 独立播放器（2026-12-01）：API 36 上，UIAutomator 能找到 16:9 的 SurfaceView，不代表它的顶部没有被系统标题栏盖住。首轮截图的黑白定位块同为 27，不能从这张图读帧号。仅给实验 Activity 使用 NoActionBar 主题并为根布局保留系统栏和刘海边距后，从同一无 GMS 模拟器的合成截图解出点击前 75、97 帧及点击后 122、160 帧。复核时按 UI 树中的视频矩形裁切并检查同步码和反码；不要移动裁切框寻找能通过的结果。原图及脚本见项目 Wiki「Android 系统与厂商视频超分」的独立播放器小节。
 
+Google 独立播放器（2026-12-03）：Pixel 9 Pro XL 上，原画 MediaCodec 未释放时直接调用 `setOutputSurface`，日志报 `already connected (cur=3 req=1)`，Google 会话初始化失败。`CodecPlayer.close()` 会等待解码线程释放，故把它放到后台，收到完成信号后只执行当前切换请求。释放顺序修正后，SurfaceView 场次收到 71 次回调再报 EGL swap 失败；换 TextureView、仍用实时调度时间戳的场次收到 239 次回调，报 `Packet timestamp mismatch`。沿用探针的 TextureView，Google 输入改用媒体 PTS、仍按音频时钟控制送帧节奏后，同一片源真机通过原画 → Google → 手动切回，Google 回调观察为 120 → 960。不据此判定 SurfaceView 的 swap 根因、同帧画质或切换无断音。截图和回执见项目 Wiki「Android 系统与厂商视频超分」的真机双向切换小节。
+
 `CodecPlayer.open()` 只向内部 Handler 排队，配置异常也经 listener 异步返回；在调用返回后清除旧错误或用外围 try/catch 处理 codec 配置失败均不成立。当前 request/token 的 `format` 回调证明配置完成，再更新打开状态；打开阶段失败时单次重开 Direct Surface。Direct 原画回退可记为路由决定，但 `presentedBackend` 必须等待真实显示证据。同源失败→成功重开、保留增强请求→direct 回退、EOS 重播和 leave 均已用生产 session 的模拟器 instrumentation 验证；不据此证明真机性能。
 
 Compose 按钮禁用后，其 `Text` 子节点仍可能报告 `enabled=true`；Android CMP 验收脚本末端曾因此误判，实际 `toggle-realtime-player` 按钮为 `enabled=false`。按按钮 resource-id 复核原 XML，并独立读取当前页面确认，不改生产 UI 来迎合错误断言。iOS 按钮状态由 250ms 共享轮询刷新，XCTest 应等待实际 label，不能在 tap 返回后立即断言。首错、恢复和边界见[统一实时超分验收](validation/unified-realtime-sr-demo-20261121.md)。

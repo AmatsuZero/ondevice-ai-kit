@@ -2,6 +2,7 @@ package io.ondeviceai.realtimesr
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.SurfaceTexture
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -10,9 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.Surface
+import android.view.TextureView
 import android.view.WindowInsets
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -39,7 +39,7 @@ import java.util.concurrent.Executors
  * only for a 960x540 AVC/AAC BT.709 SDR document. A configured session or callback is not
  * treated as proof of visible enhanced presentation.
  */
-class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
+class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
     private enum class ActivePlayer { NONE, ORIGINAL, GOOGLE }
 
     private data class Eligibility(val allowed: Boolean, val detail: String)
@@ -47,12 +47,14 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
     private val state = GooglePlaybackState()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inspectionWorker: ExecutorService = Executors.newSingleThreadExecutor()
-    private lateinit var surfaceView: SurfaceView
+    private val releaseWorker: ExecutorService = Executors.newSingleThreadExecutor()
+    private val handoff = CodecReleaseHandoff()
     private lateinit var status: TextView
     private lateinit var playButton: Button
     private lateinit var googleButton: Button
     private var source: Uri? = null
     private var surface: Surface? = null
+    private val retiredOutputs = mutableListOf<Pair<Surface?, SurfaceTexture>>()
     private var eligibility: Eligibility? = null
     private var player: CodecPlayer? = null
     private var activePlayer = ActivePlayer.NONE
@@ -85,8 +87,10 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
             setPadding(24, 18, 24, 8)
         })
         val preview = FrameLayout(this)
-        surfaceView = SurfaceView(this).also { it.holder.addCallback(this) }
-        preview.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        preview.addView(TextureView(this).apply {
+            contentDescription = "视频预览"
+            surfaceTextureListener = this@GooglePlaybackActivity
+        }, FrameLayout.LayoutParams(-1, -1))
         val previewHeight = resources.displayMetrics.widthPixels * 9 / 16
         root.addView(preview, LinearLayout.LayoutParams(-1, previewHeight))
         status = TextView(this).apply { setPadding(24, 12, 24, 12) }
@@ -144,9 +148,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
         wantsPlay = true
         clearGoogleTimeout()
         val sourceToken = state.sourceOrSurfaceChanged()
-        releasePlayer()
-        releaseSession()
-        openOriginal(GooglePlaybackState.Snapshot(0L, true), sourceToken, "原画已请求；正在打开解码器")
+        reopenOriginal(sourceToken, "原画已请求；正在打开解码器")
         inspectEligibility(uri, sourceToken)
     }
 
@@ -160,7 +162,6 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
             runOnUiThread {
                 if (!state.isSourceCurrent(token) || source != uri || isFinishing) return@runOnUiThread
                 eligibility = result
-                googleButton.isEnabled = result.allowed && surface != null
                 renderStatus(result.detail)
             }
         }
@@ -198,6 +199,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun attemptGoogle() {
+        if (activePlayer != ActivePlayer.ORIGINAL) return
         val uri = source
         val output = surface
         val input = eligibility
@@ -246,12 +248,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
             }
 
             override fun onSessionDisconnected(status: Status) = runOnUiThread {
-                if (!current(token)) return@runOnUiThread
-                if (activePlayer == ActivePlayer.GOOGLE) {
-                    recoverOriginal(token, "Google 会话已断开：${status.statusMessage ?: status.statusCode}")
-                } else {
-                    googleUnavailable(token, "Google 会话已断开：${status.statusMessage ?: status.statusCode}")
-                }
+                if (current(token)) recoverOriginal(token, "Google 会话已断开：${status.statusMessage ?: status.statusCode}")
             }
 
             override fun onSessionCreationFailed(status: Status) = runOnUiThread {
@@ -259,12 +256,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
             }
 
             override fun onSessionDestroyed() = runOnUiThread {
-                if (!current(token)) return@runOnUiThread
-                if (activePlayer == ActivePlayer.GOOGLE) {
-                    recoverOriginal(token, "Google 会话已销毁")
-                } else {
-                    googleUnavailable(token, "Google 会话已销毁；原画继续播放")
-                }
+                if (current(token)) recoverOriginal(token, "Google 会话已销毁")
             }
         }
         client.createSession(options, callbacks).addOnCompleteListener { created ->
@@ -309,8 +301,23 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
             releaseLate(created)
             return
         }
-        attachSession(created, options, output, token, sourceToken)
+        // Keep the playing decoder through the capability checks and session creation.
+        // Register the accepted session before teardown so duplicate delivery is harmless.
+        session = created
+        state.captureFallback(token, snapshot())
+        renderStatus("正在释放原画解码器，随后连接 Google 输出")
+        afterPlayerRelease {
+            if (ownsHandoff(created, output, token, sourceToken)) {
+                attachSession(created, options, output, token, sourceToken)
+            } else if (current(token)) {
+                recoverOriginal(token, "Google 切换时输出 Surface 已失效")
+            }
+        }
     }
+
+    private fun ownsHandoff(created: EnhancementSession, output: Surface, token: Long, sourceToken: Long) =
+        current(token) && state.isSourceCurrent(sourceToken) && session === created &&
+            surface === output && output.isValid
 
     private fun attachSession(
         created: EnhancementSession,
@@ -319,16 +326,14 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
         token: Long,
         sourceToken: Long
     ) {
-        if (!current(token)) {
-            releaseLate(created)
-            return
-        }
-        releaseSession()
-        session = created
         try {
             created.setOutputSurface(output, options, object : EnhancementCallback {
                 override fun onSurfaceProcessed(timestamp: Long) = runOnUiThread {
-                    if (state.callbackReceived(token)) renderStatus("收到 Google Surface 回调；可见增强仍未验证")
+                    if (state.callbackReceived(token)) {
+                        val count = state.view().callbackCount
+                        // Publish the first frame promptly without laying out the status on every frame.
+                        if (count == 1 || count % 60 == 0) renderStatus("收到 Google Surface 回调；可见增强仍未验证")
+                    }
                 }
                 override fun onBitmapProcessed(bitmap: android.graphics.Bitmap) = Unit
                 override fun onError(code: Int) = runOnUiThread {
@@ -338,18 +343,19 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
                     if (current(token)) recoverOriginal(token, "Google 会话取消：$reason")
                 }
             })
-            val input = created.getInputSurface()
-            if (input == null) {
-                googleUnavailable(token, "Google 未提供解码输入 Surface；原画继续播放")
-                releaseSession()
+            if (!ownsHandoff(created, output, token, sourceToken)) {
+                if (current(token)) recoverOriginal(token, "Google 连接时输出 Surface 已失效")
                 return
             }
-            state.captureFallback(token, snapshot())
-            releasePlayer()
+            val input = created.getInputSurface()
+            if (!current(token) || session !== created) return
+            if (input == null) {
+                recoverOriginal(token, "Google 未提供解码输入 Surface")
+                return
+            }
             openGoogle(input, token, sourceToken)
         } catch (error: Exception) {
-            googleUnavailable(token, "Google Surface 连接失败：${error.message ?: "未知错误"}")
-            releaseSession()
+            recoverOriginal(token, "Google Surface 连接失败：${error.message ?: "未知错误"}")
         }
     }
 
@@ -364,8 +370,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     if (!playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) return@runOnUiThread
                     opened?.seekTo(snapshot.positionUs)
-                    if (snapshot.wasPlaying) opened?.play()
-                    wantsPlay = snapshot.wasPlaying
+                    if (wantsPlay) opened?.play()
                     renderStatus(detail)
                 }
             }
@@ -393,8 +398,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
                     if (!state.decoderConnected(token)) return@runOnUiThread
                     clearGoogleTimeout()
                     opened?.seekTo(snapshot.positionUs)
-                    if (snapshot.wasPlaying) opened?.play()
-                    wantsPlay = snapshot.wasPlaying
+                    if (wantsPlay) opened?.play()
                     renderStatus("Google 输入 Surface 已连接；可见增强仍未验证")
                 }
             }
@@ -405,46 +409,50 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
             override fun ended() = runOnUiThread { if (playerCurrent(epoch, ActivePlayer.GOOGLE, sourceToken)) renderStatus("Google 路径播放结束；可见增强仍未验证") }
             override fun error(message: String) = runOnUiThread { if (playerCurrent(epoch, ActivePlayer.GOOGLE, sourceToken)) recoverOriginal(token, "Google 解码错误：$message") }
         })
+        // CodecPlayer still paces against the audio clock. Google needs the media PTS on
+        // each input buffer; scheduling targets can move backwards when that clock reanchors.
+        opened.textureOutput = true
         player = opened
-        opened?.open(uri, input)
+        opened.open(uri, input)
     }
 
     private fun googleUnavailable(token: Long, detail: String) {
-        val saved = state.moduleNotReady(token) ?: return
-        recoverOriginalIfGoogleOwnsDecoder(saved, detail)
+        state.moduleNotReady(token) ?: return
+        finishGoogleFailure(detail)
     }
 
     private fun recoverOriginal(token: Long, detail: String) {
-        val saved = state.decoderFailed(token) ?: return
-        recoverOriginalIfGoogleOwnsDecoder(saved, detail)
+        state.decoderFailed(token) ?: return
+        finishGoogleFailure(detail)
     }
 
-    private fun recoverOriginalIfGoogleOwnsDecoder(_saved: GooglePlaybackState.Snapshot, detail: String) {
+    private fun finishGoogleFailure(detail: String) {
         clearGoogleTimeout()
-        if (activePlayer != ActivePlayer.GOOGLE) {
+        if (activePlayer == ActivePlayer.ORIGINAL) {
             renderStatus(detail)
             return
         }
-        // The handoff may have advanced after the saved switch snapshot. Tick updates on the
-        // main thread, so this reads the most recent accepted position and playback intent.
-        val resume = snapshot()
-        releasePlayer()
-        releaseSession()
-        openOriginal(resume, state.view().generation, "$detail；已单次回退原画")
+        reopenOriginal(state.view().generation, "$detail；已单次回退原画")
     }
 
     private fun returnToOriginal(detail: String) {
-        if (activePlayer == ActivePlayer.ORIGINAL && state.view().route == GooglePlaybackState.Route.ORIGINAL) {
+        state.useOriginal()
+        clearGoogleTimeout()
+        if (activePlayer == ActivePlayer.ORIGINAL) {
             renderStatus(detail)
             return
         }
-        val resume = snapshot()
-        state.useOriginal()
-        val sourceToken = state.view().generation
-        clearGoogleTimeout()
-        releasePlayer()
-        releaseSession()
-        openOriginal(resume, sourceToken, detail)
+        reopenOriginal(state.view().generation, detail)
+    }
+
+    private fun reopenOriginal(sourceToken: Long, detail: String) {
+        renderStatus(detail)
+        afterPlayerRelease {
+            releaseSessionAndRetiredOutputs()
+            if (!isFinishing && state.isSourceCurrent(sourceToken) && surface?.isValid == true) {
+                openOriginal(snapshot(), sourceToken, detail)
+            }
+        }
     }
 
     private fun togglePlayback() {
@@ -456,11 +464,20 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
 
     private fun snapshot() = GooglePlaybackState.Snapshot(positionUs, wantsPlay)
 
-    private fun releasePlayer() {
+    private fun afterPlayerRelease(action: () -> Unit) {
         playerEpoch += 1
-        player?.close()
+        val retiring = player
         player = null
         activePlayer = ActivePlayer.NONE
+        handoff.runAfterRelease(retiring?.let { codec ->
+            { done ->
+                releaseWorker.execute {
+                    // close waits for the CodecPlayer's worker to release the producer.
+                    codec.close()
+                    mainHandler.post { done() }
+                }
+            }
+        }, action)
     }
 
     private fun releaseSession() {
@@ -469,7 +486,19 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
         releaseOnce(owned)
     }
 
-    private fun releaseLate(late: EnhancementSession) = releaseOnce(late)
+    private fun releaseSessionAndRetiredOutputs() {
+        releaseSession()
+        for ((output, texture) in retiredOutputs) {
+            output?.release()
+            texture.release()
+        }
+        retiredOutputs.clear()
+    }
+
+    private fun releaseLate(late: EnhancementSession) {
+        // A duplicate task result can arrive while the owned session is queued for teardown.
+        if (late !== session) releaseOnce(late)
+    }
 
     private fun releaseOnce(candidate: EnhancementSession) {
         if (!releasedSessions.add(candidate)) return
@@ -488,7 +517,7 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
         clearGoogleTimeout()
         googleTimeout = Runnable {
             if (current(token) && state.view().route == GooglePlaybackState.Route.CHECKING) {
-                googleUnavailable(token, "Google 会话等待超时；原画继续播放")
+                googleUnavailable(token, "Google 会话等待超时")
             }
         }.also { mainHandler.postDelayed(it, GOOGLE_TIMEOUT_MS) }
     }
@@ -504,37 +533,40 @@ class GooglePlaybackActivity : Activity(), SurfaceHolder.Callback {
         val decoder = if (view.decoderConnected) "Google 输入 Surface 已连接" else "未连接"
         status.text = "请求：$requested；解码：$decoder；处理回调：${view.callbackCount}；可见增强：未验证\n$detail"
         playButton.text = if (wantsPlay) "暂停" else "播放"
+        googleButton.isEnabled = eligibility?.allowed == true && surface?.isValid == true &&
+            activePlayer == ActivePlayer.ORIGINAL && view.route == GooglePlaybackState.Route.ORIGINAL
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        surface = holder.surface
-        googleButton.isEnabled = eligibility?.allowed == true
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        if (closing) return
+        surface = Surface(texture)
         source?.let {
             val token = state.sourceOrSurfaceChanged()
-            releasePlayer()
-            releaseSession()
-            openOriginal(snapshot(), token, "Surface 已就绪，原画已请求")
+            reopenOriginal(token, "Surface 已就绪，原画已请求")
             inspectEligibility(it, token)
         }
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        // Retain this consumer until the decoder and Google session have stopped using it.
+        retiredOutputs.add(surface to texture)
         surface = null
         if (!closing) state.sourceOrSurfaceChanged()
         clearGoogleTimeout()
-        releasePlayer()
-        releaseSession()
+        afterPlayerRelease(::releaseSessionAndRetiredOutputs)
         googleButton.isEnabled = false
+        return false
     }
 
     override fun onDestroy() {
         closing = true
         state.close()
         clearGoogleTimeout()
-        releasePlayer()
-        releaseSession()
+        afterPlayerRelease(::releaseSessionAndRetiredOutputs)
+        releaseWorker.shutdown()
         inspectionWorker.shutdownNow()
         super.onDestroy()
     }

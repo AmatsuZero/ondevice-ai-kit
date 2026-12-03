@@ -41,6 +41,23 @@ class GooglePlaybackStateTest {
     }
 
     @Test
+    fun cancellingGoogleWhileOriginalStillOwnsTheSurfaceKeepsOriginalCallbacksValid() {
+        val state = GooglePlaybackState()
+        val sourceToken = state.sourceOrSurfaceChanged()
+        val request = requireNotNull(
+            state.requestGoogle(GooglePlaybackState.Snapshot(2_000_000L, false))
+        )
+
+        state.useOriginal()
+
+        assertTrue(state.isSourceCurrent(sourceToken))
+        assertFalse(state.isRequestCurrent(request))
+        assertFalse(state.decoderConnected(request))
+        assertNull(state.decoderFailed(request))
+        assertEquals(GooglePlaybackState.Route.ORIGINAL, state.view().route)
+    }
+
+    @Test
     fun lateCallbackAfterCloseIsIgnored() {
         val state = GooglePlaybackState()
         state.sourceOrSurfaceChanged()

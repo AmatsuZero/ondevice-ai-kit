@@ -70,11 +70,14 @@ internal class GooglePlaybackState {
         return true
     }
 
-    fun useOriginal(): Snapshot? {
-        if (closed) return null
-        val resume = fallback
-        resetSource(Route.ORIGINAL)
-        return resume
+    fun useOriginal() {
+        if (closed) return
+        activeRequest = null
+        route = Route.ORIGINAL
+        googleRequested = false
+        decoderConnected = false
+        callbackCount = 0
+        fallback = null
     }
 
     fun close() {
