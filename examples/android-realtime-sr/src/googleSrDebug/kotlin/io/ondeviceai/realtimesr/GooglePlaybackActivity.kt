@@ -12,6 +12,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
@@ -52,6 +53,11 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var status: TextView
     private lateinit var playButton: Button
     private lateinit var googleButton: Button
+    private lateinit var prewarmButton: Button
+    private lateinit var previewStage: FrameLayout
+    private lateinit var originalTextureView: TextureView
+    private var googleTextureView: TextureView? = null
+    private var prewarmController: GooglePrewarmController? = null
     private var source: Uri? = null
     private var surface: Surface? = null
     private val retiredOutputs = mutableListOf<Pair<Surface?, SurfaceTexture>>()
@@ -86,13 +92,43 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
             textSize = 20f
             setPadding(24, 18, 24, 8)
         })
-        val preview = FrameLayout(this)
-        preview.addView(TextureView(this).apply {
+        val previewHeight = resources.displayMetrics.widthPixels * 9 / 16
+        val previewBandHeight = previewHeight / 3
+        previewStage = FrameLayout(this)
+        originalTextureView = TextureView(this).apply {
             contentDescription = "视频预览"
             surfaceTextureListener = this@GooglePlaybackActivity
-        }, FrameLayout.LayoutParams(-1, -1))
-        val previewHeight = resources.displayMetrics.widthPixels * 9 / 16
-        root.addView(preview, LinearLayout.LayoutParams(-1, previewHeight))
+        }
+        previewStage.addView(
+            originalTextureView,
+            FrameLayout.LayoutParams(-1, previewHeight)
+        )
+        root.addView(
+            previewStage,
+            LinearLayout.LayoutParams(-1, previewHeight + previewBandHeight)
+        )
+        prewarmController = GooglePrewarmController(
+            this,
+            onTargetCreated = { view ->
+                googleTextureView = view
+                previewStage.addView(
+                    view,
+                    FrameLayout.LayoutParams(-1, previewBandHeight).apply {
+                        topMargin = previewHeight
+                    }
+                )
+            },
+            onTargetRetired = { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+                if (googleTextureView === view) googleTextureView = null
+            },
+            onVisibility = { visible ->
+                if (!closing) placePrewarmTexture(visible, previewHeight, previewBandHeight)
+            },
+            onState = { detail ->
+                if (!closing) renderStatus(detail)
+            }
+        )
         status = TextView(this).apply { setPadding(24, 12, 24, 12) }
         root.addView(status)
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
@@ -112,6 +148,12 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
             button.text = "尝试 Google"
             button.isEnabled = false
             button.setOnClickListener { attemptGoogle() }
+            routes.addView(button)
+        }
+        prewarmButton = Button(this).also { button ->
+            button.text = "预热切入"
+            button.isEnabled = false
+            button.setOnClickListener { attemptPrewarm() }
             routes.addView(button)
         }
         Button(this).also { button ->
@@ -141,6 +183,7 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
         } catch (_: SecurityException) {
             // Providers are allowed to omit persistable permission; playback can still use this grant.
         }
+        cancelPrewarm()
         source = uri
         eligibility = null
         googleButton.isEnabled = false
@@ -198,7 +241,50 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
         }
     }
 
+    private fun attemptPrewarm() {
+        val uri = source ?: return
+        val input = eligibility
+        val sourceToken = state.view().generation
+        if (!wantsPlay || activePlayer != ActivePlayer.ORIGINAL ||
+            input?.allowed != true || surface?.isValid != true
+        ) {
+            renderStatus(input?.detail ?: "原画未播放或输入尚未就绪；预热未启动")
+            return
+        }
+        val started = prewarmController?.start(uri, sourceToken) {
+            !closing && !isFinishing && wantsPlay &&
+                state.isSourceCurrent(sourceToken) && source == uri &&
+                surface?.isValid == true && activePlayer == ActivePlayer.ORIGINAL
+        } == true
+        if (started) renderStatus("预热已请求；原画与原音继续播放")
+    }
+
+    private fun cancelPrewarm() {
+        prewarmController?.cancel()
+    }
+
+    private fun placePrewarmTexture(
+        fullPreview: Boolean,
+        previewHeight: Int,
+        previewBandHeight: Int
+    ) {
+        val googleView = googleTextureView ?: return
+        val originalParams = originalTextureView.layoutParams as FrameLayout.LayoutParams
+        val googleParams = googleView.layoutParams as FrameLayout.LayoutParams
+
+        originalParams.height = if (fullPreview) previewBandHeight else previewHeight
+        originalParams.topMargin = if (fullPreview) previewHeight else 0
+        originalTextureView.layoutParams = originalParams
+
+        googleParams.height = if (fullPreview) previewHeight else previewBandHeight
+        googleParams.topMargin = if (fullPreview) 0 else previewHeight
+        googleView.layoutParams = googleParams
+        googleView.alpha = 1f
+        googleView.bringToFront()
+    }
+
     private fun attemptGoogle() {
+        cancelPrewarm()
         if (activePlayer != ActivePlayer.ORIGINAL) return
         val uri = source
         val output = surface
@@ -376,10 +462,23 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
             }
             override fun beforeFrame(ptsUs: Long, targetNs: Long) = true
             override fun tick(mediaUs: Long) = runOnUiThread {
-                if (playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) positionUs = mediaUs
+                if (playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) {
+                    positionUs = mediaUs
+                    prewarmController?.updateClock(mediaUs)
+                }
             }
-            override fun ended() = runOnUiThread { if (playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) renderStatus("原画播放结束") }
-            override fun error(message: String) = runOnUiThread { if (playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) renderStatus("原画解码错误：$message") }
+            override fun ended() = runOnUiThread {
+                if (playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) {
+                    cancelPrewarm()
+                    renderStatus("原画播放结束")
+                }
+            }
+            override fun error(message: String) = runOnUiThread {
+                if (playerCurrent(epoch, ActivePlayer.ORIGINAL, token)) {
+                    cancelPrewarm()
+                    renderStatus("原画解码错误：$message")
+                }
+            }
         })
         player = opened
         opened?.open(uri, output)
@@ -436,6 +535,7 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun returnToOriginal(detail: String) {
+        cancelPrewarm()
         state.useOriginal()
         clearGoogleTimeout()
         if (activePlayer == ActivePlayer.ORIGINAL) {
@@ -456,6 +556,7 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun togglePlayback() {
+        if (wantsPlay) cancelPrewarm()
         val current = player ?: return
         wantsPlay = !wantsPlay
         if (wantsPlay) current.play() else current.pause()
@@ -535,10 +636,14 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
         playButton.text = if (wantsPlay) "暂停" else "播放"
         googleButton.isEnabled = eligibility?.allowed == true && surface?.isValid == true &&
             activePlayer == ActivePlayer.ORIGINAL && view.route == GooglePlaybackState.Route.ORIGINAL
+        prewarmButton.isEnabled = eligibility?.allowed == true && surface?.isValid == true &&
+            activePlayer == ActivePlayer.ORIGINAL && view.route == GooglePlaybackState.Route.ORIGINAL &&
+            wantsPlay && !closing
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
         if (closing) return
+        cancelPrewarm()
         surface = Surface(texture)
         source?.let {
             val token = state.sourceOrSurfaceChanged()
@@ -552,6 +657,7 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
 
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         // Retain this consumer until the decoder and Google session have stopped using it.
+        cancelPrewarm()
         retiredOutputs.add(surface to texture)
         surface = null
         if (!closing) state.sourceOrSurfaceChanged()
@@ -561,8 +667,20 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
         return false
     }
 
+    override fun onPause() {
+        cancelPrewarm()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        cancelPrewarm()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         closing = true
+        prewarmController?.close()
+        prewarmController = null
         state.close()
         clearGoogleTimeout()
         afterPlayerRelease(::releaseSessionAndRetiredOutputs)
