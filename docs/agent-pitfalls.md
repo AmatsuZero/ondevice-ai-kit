@@ -871,3 +871,13 @@ ORT依赖材料逐归档重核时，mp11的boost-1.82.0归档没有任何独立l
 本机 Python 缺少 `os.listxattr` 和 `st_birthtime_ns`。`ditto --hfsCompression` 在一次复制中保留了修改时间，但创建时间与原件相差约 101 微秒。用 macOS `getattrlist` 读取 `ATTR_CMN_CRTIME`，在候选副本上用 `setattrlist` 回写并回读，随后核对文件内容、修改时间、权限、所有者和扩展属性。只替换逐项相符且占用下降的文件。
 
 同一 Instruments 采样包两次导出 TOC 时，`kernel` 和 Demo 进程的排列顺序可以交换。本次完整解压后 226 个成员的内容和元数据一致。核对 TOC 时将进程表按属性排序并忽略 XML 缩进，保留其它元素的顺序、属性和内容。原始导出和清单保存在本地 `artifacts/verification/foundation-audit-cleanup-20261128/`。
+
+## Wi-Fi 对讲真机联调（2026-12-03）
+
+Pixel 9 Pro XL 开着 VPN 时仍能发现同网 iPhone。预览包强制绑定 Wi-Fi socket 会收到 `EPERM`，经系统默认路径连接时，源地址属于另一网段，5 秒后超时。iPhone 发起邀请、Pixel 接受可以在同一条 TCP 连接上完成四轮双向 DSP / AI 收发。判定连通性要分别观察发现、握手、首批 PCM 和播放排空，也要记录邀请方。保留系统路由策略；界面提示用户交换邀请方。证据见 [对讲机验证](validation/wifi-walkie-talkie.md)。
+
+同一 Pixel 上另一个测试启动 Activity 会让对讲 Demo 进入后台，随即撤销 Bonjour 服务并关闭连接。30 秒长按脚本的 ADB 命令超时也须长于按住时长。本次 15 秒命令超时、另一 Activity 前台切换、iPhone 收到 EOF 均有独立日志。评估长通话时先核对两台设备在整段时间内的前台归属，避免把生命周期清理计作推理积压。
+
+Pixel 的接收界面和 AudioTrack 播放位置在扬声器音量为零时也会前进。双机演示前读取当前输出路由的媒体音量；本机的 `cmd media_session volume --stream 3 --set 8` 被服务记录后，扬声器仍回读 0。对扬声器设置 `cmd audio set-device-volume 3 8 2` 后回读 8/25。播放器状态和帧位置能验证播放管线，声音可辨度需另外听审。
+
+Pixel 在 48 kHz DSP 模式每包发 480 帧。iPhone 曾因累积 64 个未回调的小包而报 `Playback queue overload`，同一条连接仍在。按包数计量导致 640 毫秒 DSP 和数秒的大包 AI 语音共用同一上限。接收端改按未播放时长计量，硬件完成回调直接退还该轮额度；松手后的排空应答仍须等最后一块播放结束。原始失败见 `pair-8.log`，设备、复测和边界见[对讲机验证](validation/wifi-walkie-talkie.md)。
