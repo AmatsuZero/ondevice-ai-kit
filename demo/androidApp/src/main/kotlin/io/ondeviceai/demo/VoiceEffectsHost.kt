@@ -16,8 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 
 /** Reusable platform audio owner for the unified CMP page. */
-internal class VoiceEffectsHost(private val activity: ComponentActivity) : VoiceEffectsDemoActions, LiveVoiceOwner {
+internal class VoiceEffectsHost(private val activity: ComponentActivity) : VoiceEffectsDemoActions, LiveVoiceOwner, WalkieOwner {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val walkieLink = AndroidWalkieLink(activity)
+    private val walkieAudio = AndroidWalkieAudio(activity)
+    override val walkieController: WalkieController = WalkieController(walkieLink, walkieAudio)
 
     private val liveAudio: RealtimeVoiceAudio = RealtimeVoiceAudio(
         activity.applicationContext,
@@ -147,6 +150,8 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) : Voice
         }
     }
     init {
+        walkieLink.controller = walkieController
+        walkieAudio.controller = walkieController
         val provider = object : AndroidVoiceEffectsInputProvider {
             override fun acquire(reference: String): AndroidVoiceEffectsInputLease {
                 val file = inputs[reference] ?: error("unknown input")
@@ -178,13 +183,14 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) : Voice
     }
     fun foreground() {
         if (destroyed) return
-        foreground = true; liveAudio.attach()
+        foreground = true; liveAudio.attach(); walkieController.resumeForForeground()
         if (::model.isInitialized && !model.state.referenceMode && model.state.inputReference == null && model.state.exampleReference != null) model.useExample()
     }
-    fun background() { foreground = false; stopPlayback(); stopCapture(true); model.cancel(); liveAudio.release() }
+    fun background() { foreground = false; stopPlayback(); stopCapture(true); model.cancel(); liveAudio.release(); walkieController.suspendForBackground() }
     fun close() {
         destroyed = true; inputTicket++; waveGeneration++
         liveAudio.close()
+        walkieController.leave()
         stopPlayback(); stopCapture(true)
         model.setRecording(false); model.setReferenceRecording(false)
         if (!copyingExport) exportReference?.let(::finishExport)
@@ -477,6 +483,7 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) : Voice
     override fun leavePage() {
         foreground = false; inputTicket++; waveGeneration++
         liveAudio.release()
+        walkieController.leave()
         stopPlayback(); stopCapture(true)
         model.setRecording(false); model.setReferenceRecording(false); model.setImporting(false); model.setReferenceImporting(false)
         releaseFocus()

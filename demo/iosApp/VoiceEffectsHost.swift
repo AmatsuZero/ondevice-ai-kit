@@ -37,10 +37,13 @@ struct VoiceEffectsDemoSheet: UIViewControllerRepresentable {
 
 @MainActor
 final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemoActions,
-    @preconcurrency LiveVoiceOwner, AVAudioRecorderDelegate, AVAudioPlayerDelegate, UIDocumentPickerDelegate {
+    @preconcurrency LiveVoiceOwner, @preconcurrency WalkieOwner, AVAudioRecorderDelegate, AVAudioPlayerDelegate, UIDocumentPickerDelegate {
     private let inputs = VoiceEffectsInputStore()
     private let liveAudio: RealtimeVoiceAudio
     let liveSession: RealtimeVoiceSession
+    private let walkieLink: IOSWalkieLink
+    private let walkieAudio: IOSWalkieAudio
+    let walkieController: WalkieController
     private var bridge: IOSVoiceEffectsBridge?
     private(set) var model: VoiceEffectsViewModel?
     private(set) var preparationState = DemoHostState.preparing
@@ -82,15 +85,25 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
         self.liveAudio = audio
         let session = RealtimeVoiceSession(port: audio)
         self.liveSession = session
+        let walkieLink = IOSWalkieLink()
+        let walkieAudio = IOSWalkieAudio()
+        let walkieController = WalkieController(link: walkieLink, audio: walkieAudio)
+        self.walkieLink = walkieLink
+        self.walkieAudio = walkieAudio
+        self.walkieController = walkieController
         super.init(nibName: nil, bundle: nil)
         audio.attach(session: session)
+        walkieLink.controller = walkieController
+        walkieAudio.controller = walkieController
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = .systemBackground
         let label = UILabel(); label.text = "正在等待音频任务结束并准备变声…"; label.numberOfLines = 0
         label.frame = view.bounds; label.autoresizingMask = [.flexibleWidth,.flexibleHeight]; view.addSubview(label)
-        NotificationCenter.default.addObserver(self, selector: #selector(background), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         preparingEmbedded = true
         prepare = Task { @MainActor in
@@ -133,14 +146,22 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
         if isBeingDismissed || navigationController?.isBeingDismissed == true { shutdown() }
     }
     @objc private func exitPage() { leavePage() }
-    @objc private func background() {
+    @objc private func willResignActive() {
         stopPlayback(); stopCapture(discard: true); model?.cancel()
         liveAudio.cancelAll()
+    }
+    @objc private func background() {
+        walkieController.suspendForBackground()
+    }
+    @objc private func foreground() {
+        guard !closed else { return }
+        walkieController.resumeForForeground()
     }
     @objc private func interrupted(_ notification: Notification) {
         guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               type == AVAudioSession.InterruptionType.began.rawValue else { return }
-        background()
+        stopPlayback(); stopCapture(discard: true); model?.cancel()
+        liveAudio.cancelAll()
     }
     private func setInputBusy(_ value: Bool, target: InputTarget, recording: Bool = false) {
         guard let model else { return }
@@ -575,6 +596,7 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
         model?.setRecording(value: false); model?.setReferenceRecording(value: false)
         if exportReference == nil { model?.setMediaBusy(value: false) }
         liveAudio.cancelAll(); liveSession.release()
+        walkieController.leave()
         Task { @MainActor in
             for reference in oldIDs { await inputs.retire(reference) }
         }
@@ -600,6 +622,7 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
         if exportReference == nil { model?.setMediaBusy(value: false) }
         model?.close()
         liveAudio.cancelAll(); liveSession.release()
+        walkieController.leave()
         // Document picker holds output until its own terminal callback, including
         // cancellation. It must not be released while UIKit is still copying it.
         Task { await inputs.close() }

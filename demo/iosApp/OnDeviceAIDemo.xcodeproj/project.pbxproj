@@ -23,6 +23,7 @@
 		368CA4414241599CD08B00D9 /* RealtimeSRNotices in Resources */ = {isa = PBXBuildFile; fileRef = F45D54A3A67367D99062D199 /* RealtimeSRNotices */; };
 		39CD99246A0D8F2B0CF636D1 /* IOSVoiceEffectsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA4A493A99872B3492649B9E /* IOSVoiceEffectsBridge.swift */; };
 		3A39A20F484E401750A0B765 /* PlaybackEnhancementCuNNy.metal in Sources */ = {isa = PBXBuildFile; fileRef = B3120FA7E71C888493ECB292 /* PlaybackEnhancementCuNNy.metal */; };
+		43B17FFA395FDBFFFAA7CF68 /* WalkieAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12310095D12D283C9718ADE5 /* WalkieAudio.swift */; };
 		48376EC805C5EB90440ADFBF /* RealtimeVoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42642B9BE6F7D455C2F198D6 /* RealtimeVoiceAudio.swift */; };
 		5672EABE6C5E1063D716C71F /* VideoHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = D89E3359D65A861EC3CAD177 /* VideoHost.swift */; };
 		5C0854DF0715BBCF50331E22 /* PlaybackEnhancementSpatial.metal in Sources */ = {isa = PBXBuildFile; fileRef = 497C3552FA22CCFE0995AD6D /* PlaybackEnhancementSpatial.metal */; };
@@ -59,6 +60,7 @@
 		EEA1C2850214A56989269E95 /* ODAIKitAppleSpeech in Frameworks */ = {isa = PBXBuildFile; productRef = 54CC95A1287A51E680759842 /* ODAIKitAppleSpeech */; };
 		EFD08C8D0A8B42A0A4A3B7C1 /* PlaybackEnhancementHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD08C8C0A8B42A0A4A3B7C1 /* PlaybackEnhancementHost.swift */; };
 		F3875EA7213C330D08FE4E3E /* ODAIKitAppleVideo in Frameworks */ = {isa = PBXBuildFile; productRef = 9CE0338A8B4E244C97FBD89A /* ODAIKitAppleVideo */; };
+		FEF7268F63DCA4948AA69DEB /* WalkieLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A442BD640E2CF15CB8B69D /* WalkieLink.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,8 +75,10 @@
 
 /* Begin PBXFileReference section */
 		00276AB6B3804949823DD47E /* VoiceEffectsHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceEffectsHost.swift; sourceTree = "<group>"; };
+		12310095D12D283C9718ADE5 /* WalkieAudio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalkieAudio.swift; sourceTree = "<group>"; };
 		127952E61497904681E3FFCC /* DemoController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DemoController.swift; sourceTree = "<group>"; };
 		139E9E0A5D037D58902B3127 /* PlaybackEnhancementShaders.metal */ = {isa = PBXFileReference; includeInIndex = 1; path = PlaybackEnhancementShaders.metal; sourceTree = "<group>"; };
+		17A442BD640E2CF15CB8B69D /* WalkieLink.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalkieLink.swift; sourceTree = "<group>"; };
 		1EAB2DDD12BDD54DF63E16CE /* IOSFaceBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IOSFaceBridge.swift; sourceTree = "<group>"; };
 		21B4F69529DBCDCF771D5AC9 /* VideoFilePicker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VideoFilePicker.swift; sourceTree = "<group>"; };
 		27D8CE7A2A03FD45631DDABB /* IOSSpeechBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IOSSpeechBridge.swift; path = "../../kmp-binding/apple/IOSSpeechBridge.swift"; sourceTree = "<group>"; };
@@ -219,6 +223,8 @@
 				42642B9BE6F7D455C2F198D6 /* RealtimeVoiceAudio.swift */,
 				C3128509998566C3A46B5350 /* RealtimeVoiceAudioUnit.cpp */,
 				DA2B82D305DC08B73EA45107 /* RealtimeVoice.cpp */,
+				17A442BD640E2CF15CB8B69D /* WalkieLink.swift */,
+				12310095D12D283C9718ADE5 /* WalkieAudio.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -413,6 +419,8 @@
 				48376EC805C5EB90440ADFBF /* RealtimeVoiceAudio.swift in Sources */,
 				8E868305DD6DED2C66F2A752 /* RealtimeVoiceAudioUnit.cpp in Sources */,
 				B12DA18A591E1FFA0A5A3653 /* RealtimeVoice.cpp in Sources */,
+				FEF7268F63DCA4948AA69DEB /* WalkieLink.swift in Sources */,
+				43B17FFA395FDBFFFAA7CF68 /* WalkieAudio.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -31,26 +31,49 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+private enum class VoiceMode { FILE, LIVE, WALKIE }
+
 @Composable
 fun VoiceEffectsScreen(model: VoiceEffectsViewModel, actions: VoiceEffectsDemoActions, showBack: Boolean = true) {
     val state = model.state
     val session = (actions as? LiveVoiceOwner)?.liveSession
-    var liveMode by remember { mutableStateOf(false) }
+    val walkie = (actions as? WalkieOwner)?.walkieController
+    var mode by remember { mutableStateOf(VoiceMode.FILE) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (showBack) Text(if (liveMode) "实时变声" else "离线变声", style = MaterialTheme.typography.headlineSmall)
-        if (session != null) {
+        if (showBack) Text(when (mode) {
+            VoiceMode.FILE -> "离线变声"
+            VoiceMode.LIVE -> "实时变声"
+            VoiceMode.WALKIE -> "对讲机"
+        }, style = MaterialTheme.typography.headlineSmall)
+        if (session != null || walkie != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !liveMode, enabled = !session.busy, onClick = { liveMode = false },
+                FilterChip(selected = mode == VoiceMode.FILE, enabled = session?.busy != true,
+                    onClick = { mode = VoiceMode.FILE },
                     modifier = Modifier.testTag("voice-mode-file"), label = { Text("文件变声") })
-                FilterChip(selected = liveMode, enabled = state.controlsEnabled, onClick = { liveMode = true },
-                    modifier = Modifier.testTag("voice-mode-live"), label = { Text("实时变声") })
+                if (session != null) {
+                    FilterChip(selected = mode == VoiceMode.LIVE, enabled = state.controlsEnabled,
+                        onClick = {
+                            actions.stopPlayback()
+                            mode = VoiceMode.LIVE
+                        },
+                        modifier = Modifier.testTag("voice-mode-live"), label = { Text("实时变声") })
+                }
+                if (walkie != null) {
+                    FilterChip(selected = mode == VoiceMode.WALKIE,
+                        enabled = state.controlsEnabled && session?.busy != true,
+                        onClick = {
+                            actions.stopPlayback()
+                            mode = VoiceMode.WALKIE
+                        },
+                        modifier = Modifier.testTag("voice-mode-walkie"), label = { Text("对讲机") })
+                }
             }
         }
-        if (liveMode && session != null) {
-            LiveVoicePanel(session = session)
-        } else {
-            FileVoicePanel(model = model, actions = actions)
+        when {
+            mode == VoiceMode.LIVE && session != null -> LiveVoicePanel(session = session)
+            mode == VoiceMode.WALKIE && walkie != null -> WalkieScreen(controller = walkie)
+            else -> FileVoicePanel(model = model, actions = actions)
         }
         if (showBack) TextButton(onClick = actions::leavePage) { Text("返回") }
     }

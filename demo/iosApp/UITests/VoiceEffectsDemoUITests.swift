@@ -497,4 +497,346 @@ final class VoiceEffectsDemoUITests: XCTestCase {
         XCTAssertTrue(reveal(live, app: app), app.debugDescription)
         live.tap()
     }
-}
+    func testWalkieModePreservesFileOutputAndRemembersVoices() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--smoke-blank"]
+        app.launch()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func handleSystemAlerts(allowLocalNetwork: Bool, failOnMicrophone: Bool) {
+            let alert = springboard.alerts.firstMatch
+            guard alert.waitForExistence(timeout: 1.5) else { return }
+            let text = (alert.label + " " + alert.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " ")).lowercased()
+            let isMic = text.contains("microphone") || text.contains("麦克风") || text.contains("麥克風")
+            if isMic {
+                if failOnMicrophone {
+                    XCTFail("Unexpected microphone permission prompt on walkie entry: \(text)")
+                }
+                let deny = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don't Allow", "Don’t Allow", "不允许", "不允許"])).firstMatch
+                if deny.exists { deny.tap() }
+                return
+            }
+            let isLocalNet = text.contains("local network") || text.contains("本地网络") || text.contains("本地網路")
+            if allowLocalNetwork && isLocalNet {
+                let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "OK", "好", "允许", "允許"])).firstMatch
+                if allow.exists { allow.tap() }
+            }
+        }
+
+        let entry = app.descendants(matching: .any)["capability-voice_effects"]
+        if !entry.waitForExistence(timeout: 5) { app.buttons["语音"].tap() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 15), app.debugDescription)
+        entry.tap()
+        XCTAssertTrue(app.buttons["voice-import"].waitForExistence(timeout: 15), app.debugDescription)
+
+        let high = app.descendants(matching: .any)["voice-effect-high"].firstMatch
+        XCTAssertTrue(reveal(high, app: app), app.debugDescription)
+        XCTAssertTrue(high.waitForExistence(timeout: 15), app.debugDescription)
+        high.tap()
+
+        let convert = app.buttons["voice-process"]
+        XCTAssertTrue(reveal(convert, app: app), app.debugDescription)
+        XCTAssertTrue(convert.waitForExistence(timeout: 15), app.debugDescription)
+        convert.tap()
+
+        let output = app.staticTexts["voice-output"]
+        XCTAssertTrue(reveal(output, app: app), app.debugDescription)
+        XCTAssertTrue(output.waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertFalse(output.label.isEmpty, app.debugDescription)
+        let convertedLabel = output.label
+
+        let input = app.staticTexts["voice-input"]
+        XCTAssertTrue(reveal(input, app: app), app.debugDescription)
+        let inputLabel = input.label
+        XCTAssertFalse(inputLabel.isEmpty, app.debugDescription)
+
+        if let scroller = innerScroller(app), scroller.exists {
+            for _ in 0..<4 {
+                let top = scroller.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+                let bottom = scroller.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                top.press(forDuration: 0.05, thenDragTo: bottom)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.25)
+
+        let walkie = app.descendants(matching: .any)["voice-mode-walkie"].firstMatch
+        XCTAssertTrue(reveal(walkie, app: app), app.debugDescription)
+        XCTAssertTrue(walkie.waitForExistence(timeout: 10), app.debugDescription)
+        walkie.tap()
+
+        handleSystemAlerts(allowLocalNetwork: true, failOnMicrophone: true)
+        XCTAssertFalse(app.buttons["voice-stop-record"].exists, app.debugDescription)
+
+        let press = app.descendants(matching: .any)["walkie-press"].firstMatch
+        XCTAssertTrue(reveal(press, app: app), app.debugDescription)
+        XCTAssertTrue(press.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(press.isEnabled, app.debugDescription)
+
+        let aiMode = app.descendants(matching: .any)["walkie-mode-ai"].firstMatch
+        XCTAssertTrue(reveal(aiMode, app: app), app.debugDescription)
+        XCTAssertTrue(aiMode.waitForExistence(timeout: 10), app.debugDescription)
+        aiMode.tap()
+
+        let voiceC = app.descendants(matching: .any)["walkie-voice-VOICE_C"].firstMatch
+        XCTAssertTrue(reveal(voiceC, app: app), app.debugDescription)
+        XCTAssertTrue(voiceC.waitForExistence(timeout: 10), app.debugDescription)
+        voiceC.tap()
+
+        let selection = app.descendants(matching: .any)["walkie-selection"].firstMatch
+        XCTAssertTrue(reveal(selection, app: app), app.debugDescription)
+        XCTAssertTrue(selection.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(selection.label.isEmpty, app.debugDescription)
+        let aiSelection = selection.label
+
+        let dspMode = app.descendants(matching: .any)["walkie-mode-dsp"].firstMatch
+        XCTAssertTrue(reveal(dspMode, app: app), app.debugDescription)
+        XCTAssertTrue(dspMode.waitForExistence(timeout: 10), app.debugDescription)
+        dspMode.tap()
+
+        let uncle = app.descendants(matching: .any)["walkie-voice-UNCLE"].firstMatch
+        XCTAssertTrue(reveal(uncle, app: app), app.debugDescription)
+        XCTAssertTrue(uncle.waitForExistence(timeout: 10), app.debugDescription)
+        uncle.tap()
+
+        XCTAssertTrue(reveal(selection, app: app), app.debugDescription)
+        XCTAssertFalse(selection.label.isEmpty, app.debugDescription)
+        let dspSelection = selection.label
+        XCTAssertNotEqual(dspSelection, aiSelection, app.debugDescription)
+
+        XCTAssertTrue(reveal(aiMode, app: app), app.debugDescription)
+        aiMode.tap()
+        XCTAssertTrue(reveal(selection, app: app), app.debugDescription)
+        XCTAssertEqual(selection.label, aiSelection, app.debugDescription)
+
+        XCTAssertTrue(reveal(dspMode, app: app), app.debugDescription)
+        dspMode.tap()
+        XCTAssertTrue(reveal(selection, app: app), app.debugDescription)
+        XCTAssertEqual(selection.label, dspSelection, app.debugDescription)
+
+        XCTAssertTrue(reveal(press, app: app), app.debugDescription)
+        XCTAssertFalse(press.isEnabled, app.debugDescription)
+
+        if let scroller = innerScroller(app), scroller.exists {
+            for _ in 0..<4 {
+                let top = scroller.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+                let bottom = scroller.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                top.press(forDuration: 0.05, thenDragTo: bottom)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.25)
+
+        let file = app.descendants(matching: .any)["voice-mode-file"].firstMatch
+        XCTAssertTrue(reveal(file, app: app), app.debugDescription)
+        XCTAssertTrue(file.waitForExistence(timeout: 10), app.debugDescription)
+        file.tap()
+
+        let inputAfter = app.staticTexts["voice-input"]
+        XCTAssertTrue(reveal(inputAfter, app: app), app.debugDescription)
+        XCTAssertEqual(inputAfter.label, inputLabel, app.debugDescription)
+
+        let outputAfter = app.staticTexts["voice-output"]
+        XCTAssertTrue(reveal(outputAfter, app: app), app.debugDescription)
+        XCTAssertTrue(outputAfter.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(outputAfter.label, convertedLabel, app.debugDescription)
+        XCTAssertFalse(app.buttons["voice-stop-record"].exists, app.debugDescription)
+    }
+
+
+    func testPhysicalWalkiePair() throws {
+        guard ProcessInfo.processInfo.environment["WALKIE_PHYSICAL_PAIR"] == "1" else {
+            throw XCTSkip("Set WALKIE_PHYSICAL_PAIR=1 to run the coordinated device test.")
+        }
+        #if targetEnvironment(simulator)
+        throw XCTSkip("This coordinated test requires a physical iOS device.")
+        #else
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--smoke-blank"]
+        app.launch()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let status = app.descendants(matching: .any)["walkie-status"].firstMatch
+        let message = app.descendants(matching: .any)["walkie-message"].firstMatch
+        let press = app.descendants(matching: .any)["walkie-press"].firstMatch
+        let selection = app.descendants(matching: .any)["walkie-selection"].firstMatch
+
+        func fail(_ key: String, _ detail: String) -> NSError {
+            let statusText = status.exists ? status.label : "<missing>"
+            let messageText = message.exists ? message.label : "<missing>"
+            print("PAIR FAIL \(key) detail=\(detail) status=\(statusText) message=\(messageText)")
+            print(app.debugDescription)
+            return NSError(domain: "PhysicalWalkieUITest", code: 1,
+                           userInfo: [NSLocalizedDescriptionKey: "\(key): \(detail)"])
+        }
+
+        func verify(_ condition: @autoclosure () -> Bool, _ key: String, _ detail: String) throws {
+            guard condition() else { throw fail(key, detail) }
+        }
+
+        func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(timeout)
+            while Date() < deadline {
+                if condition() { return true }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            return condition()
+        }
+
+        func allowLocalNetworkPromptIfShown() throws {
+            let alert = springboard.alerts.firstMatch
+            guard alert.waitForExistence(timeout: 0.5) else { return }
+            let text = alert.debugDescription.lowercased()
+            guard text.contains("local network") || text.contains("本地网络") || text.contains("本地網路") || text.contains("本地網絡") || text.contains("區域網路") else { return }
+            let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "OK", "好", "允许", "允許"])).firstMatch
+            try verify(allow.waitForExistence(timeout: 2), "local-network", "Allow button was not found")
+            allow.tap()
+        }
+
+        func allowMicrophonePromptIfShown() throws -> Bool {
+            let alert = springboard.alerts.firstMatch
+            guard alert.waitForExistence(timeout: 1.5) else { return false }
+            let text = alert.debugDescription.lowercased()
+            guard text.contains("microphone") || text.contains("麦克风") || text.contains("麥克風") else { return false }
+            let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "OK", "允许", "允許", "好", "While Using App", "使用 App 时允许", "使用 App 時允許"])).firstMatch
+            try verify(allow.waitForExistence(timeout: 2), "microphone-permission", "Allow button was not found")
+            allow.tap()
+            return true
+        }
+
+        func waitForReady(_ timeout: TimeInterval, _ key: String) throws {
+            let ready = waitUntil(timeout) {
+                press.exists && press.isEnabled && press.label.contains("按住讲话")
+            }
+            try verify(ready, key, "Walkie did not return to the enabled ready state")
+        }
+
+        let entry = app.descendants(matching: .any)["capability-voice_effects"].firstMatch
+        if !entry.waitForExistence(timeout: 5) {
+            let tab = app.buttons["语音"]
+            if tab.exists { tab.tap() }
+        }
+        try verify(entry.waitForExistence(timeout: 15), "entry", "Unified voice capability was not found")
+        try verify(reveal(entry, app: app), "entry", "Unified voice capability was not visible")
+        entry.tap()
+
+        let walkie = app.descendants(matching: .any)["voice-mode-walkie"].firstMatch
+        try verify(waitUntil(15) { walkie.exists }, "walkie-entry", "Walkie mode was not found")
+        try verify(reveal(walkie, app: app), "walkie-entry", "Walkie mode was not visible")
+        walkie.tap()
+        try allowLocalNetworkPromptIfShown()
+
+        let accept = app.descendants(matching: .any)["walkie-accept"].firstMatch
+        if ProcessInfo.processInfo.environment["WALKIE_INVITE_PIXEL"] == "1" {
+            let pixelName = ProcessInfo.processInfo.environment["WALKIE_PIXEL_NAME"] ?? ""
+            try verify(!pixelName.isEmpty, "invite", "WALKIE_PIXEL_NAME must identify the target Pixel")
+            let peers = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", pixelName + " · "))
+            try verify(waitUntil(15) { peers.count == 1 }, "invite", "Named Pixel was not found exactly once")
+            let parts = peers.firstMatch.label.components(separatedBy: " · ")
+            try verify(parts.count == 2 && !parts[1].isEmpty, "invite", "Named Pixel label did not contain its short UUID")
+            let connectTags = app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier BEGINSWITH %@", "walkie-connect-" + parts[1]))
+            try verify(connectTags.count == 1, "invite", "Pixel connect tag was not found exactly once")
+            let connect = connectTags.firstMatch
+            try verify(reveal(connect, app: app), "invite", "Pixel connect tag was not visible")
+            print("PAIR INVITE_START target=\(pixelName) id=\(parts[1])")
+            connect.tap()
+        } else {
+            let inviteDeadline = Date().addingTimeInterval(90)
+            while Date() < inviteDeadline && !accept.exists {
+                try allowLocalNetworkPromptIfShown()
+                _ = accept.waitForExistence(timeout: 0.5)
+            }
+            try verify(accept.exists, "invite", "Android invite did not arrive within 90 seconds")
+            try verify(reveal(accept, app: app), "invite", "Android invite acceptance button was not visible")
+            accept.tap()
+        }
+        try verify(waitUntil(30) { status.exists && status.label.contains("已连接") },
+                   "connection", "Walkie did not reach connected state")
+
+        let isLong = ProcessInfo.processInfo.environment["WALKIE_LONG"] == "1"
+        let aiMode = app.descendants(matching: .any)["walkie-mode-ai"].firstMatch
+        let voiceA = app.descendants(matching: .any)["walkie-voice-VOICE_A"].firstMatch
+        let voiceB = app.descendants(matching: .any)["walkie-voice-VOICE_B"].firstMatch
+        let dspMode = app.descendants(matching: .any)["walkie-mode-dsp"].firstMatch
+        let voiceAnnouncer = app.descendants(matching: .any)["walkie-voice-ANNOUNCER"].firstMatch
+        let voiceGirl = app.descendants(matching: .any)["walkie-voice-GIRL"].firstMatch
+
+        func selectVoice(ai: Bool, voice: XCUIElement, expected: String, key: String) throws {
+            let mode = ai ? aiMode : dspMode
+            try verify(reveal(mode, app: app) && mode.exists && mode.isEnabled, key, "Voice mode was unavailable")
+            mode.tap()
+            try verify(reveal(voice, app: app) && voice.exists && voice.isEnabled, key, "Voice choice was unavailable")
+            voice.tap()
+            try verify(reveal(selection, app: app) && selection.exists && selection.label.contains(expected),
+                       key, "Selected voice did not match \(expected)")
+        }
+
+        func receive(_ expected: String, marker: String, observeLongHold: Bool = false) throws {
+            print("PAIR RX_WAIT id=\(marker)")
+            let heard = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "正在收听对端", expected)).firstMatch
+            try verify(waitUntil(70) { heard.exists }, marker, "Did not hear the expected remote voice before sender release")
+            if observeLongHold {
+                print("PAIR RX_OBS id=\(marker) elapsed=0s")
+                Thread.sleep(forTimeInterval: 18.5)
+                try verify(heard.exists, marker, "Remote voice ended before the 18-second hold observation")
+                print("PAIR RX_OBS id=\(marker) elapsed=18.5s")
+            }
+            try waitForReady(30, marker + " receive tail")
+            print("PAIR RX_DONE id=\(marker)")
+        }
+
+        var microphonePreflightPending = true
+
+        func transmit(ai: Bool, voice: XCUIElement, expected: String, marker: String) throws {
+            try selectVoice(ai: ai, voice: voice, expected: expected, key: marker)
+            try verify(reveal(press, app: app) && press.exists,
+                       marker, "PTT was not available after selecting the voice")
+            try waitForReady(ai ? 90 : 30, marker + " voice readiness")
+            let duration: TimeInterval = isLong ? 30 : 7
+            let durationLog = "\(Int(duration))s"
+            if microphonePreflightPending {
+                microphonePreflightPending = false
+                print("PAIR TX_PREFLIGHT id=\(marker) duration=1s")
+                press.press(forDuration: 1)
+                let retryAfterPreflight = try allowMicrophonePromptIfShown()
+                try waitForReady(30, marker + " preflight release")
+                if retryAfterPreflight {
+                    print("PAIR TX_RETRY id=\(marker) duration=\(durationLog)")
+                } else {
+                    print("PAIR TX_START id=\(marker) duration=\(durationLog)")
+                }
+            } else {
+                print("PAIR TX_START id=\(marker) duration=\(durationLog)")
+            }
+            press.press(forDuration: duration)
+            if try allowMicrophonePromptIfShown() {
+                try waitForReady(30, marker + " microphone permission")
+                print("PAIR TX_RETRY id=\(marker) duration=\(durationLog)")
+                press.press(forDuration: duration)
+                _ = try allowMicrophonePromptIfShown()
+            }
+            try waitForReady(30, marker + " release")
+            print("PAIR TX_DONE id=\(marker) duration=\(durationLog)")
+        }
+
+        let setupVoice = isLong ? voiceA : voiceB
+        let setupExpected = isLong ? "音色 A" : "音色 B"
+        let setupKey = isLong ? "setup-ai-voiceA" : "setup-ai-voiceB"
+        try selectVoice(ai: true, voice: setupVoice, expected: setupExpected, key: setupKey)
+        try verify(waitUntil(90) { press.exists && press.isEnabled && press.label.contains("按住讲话") },
+                   setupKey, "AI voice did not become ready")
+
+        if isLong {
+            try receive("大叔", marker: "1/4 RX DSP UNCLE", observeLongHold: true)
+            try transmit(ai: true, voice: voiceA, expected: "音色 A", marker: "2/4 TX AI VOICE_A")
+            try receive("音色 A", marker: "3/4 RX AI VOICE_A", observeLongHold: true)
+            try transmit(ai: false, voice: voiceAnnouncer, expected: "播音员", marker: "4/4 TX DSP ANNOUNCER")
+        } else {
+            try receive("播音员", marker: "1/4 RX DSP ANNOUNCER")
+            try transmit(ai: true, voice: voiceB, expected: "音色 B", marker: "2/4 TX AI VOICE_B")
+            try receive("音色 C", marker: "3/4 RX AI VOICE_C")
+            try transmit(ai: false, voice: voiceGirl, expected: "少女", marker: "4/4 TX DSP GIRL")
+        }
+        #endif
+    }}

@@ -53,7 +53,7 @@ android {
  externalNativeBuild { cmake {
   path = file("CMakeLists.txt"); version = "3.22.1"
  } }
- defaultConfig {applicationId="io.ondeviceai.demo";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0";testInstrumentationRunner=providers.gradleProperty("odaiTestRunner").orNull?:"io.ondeviceai.demo.TtsProbeInstrumentation";buildConfigField("String","ODAI_SDK_COMMIT","\""+(providers.gradleProperty("sdkCommit").orNull?:"working-tree")+"\"")
+ defaultConfig {applicationId=providers.gradleProperty("walkiePreviewApplicationId").orNull?.takeIf{it.isNotBlank()}?:"io.ondeviceai.demo";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0";testInstrumentationRunner=providers.gradleProperty("odaiTestRunner").orNull?:"io.ondeviceai.demo.TtsProbeInstrumentation";buildConfigField("String","ODAI_SDK_COMMIT","\""+(providers.gradleProperty("sdkCommit").orNull?:"working-tree")+"\"")
   externalNativeBuild { cmake {
    if (enableSherpaAsr) arguments += "-DSHERPA_ONNX_JNI_DIR=${layout.buildDirectory.dir("generated/sherpa-onnx/jni").get().asFile}"
   } }
