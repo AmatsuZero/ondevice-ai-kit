@@ -5,4 +5,5 @@
 // only declares the ABI. No ONNX is loaded implicitly by the live path.
 #import "../openvoice/OpenVoice.h"
 #import "RealtimeVoiceAudioUnit.h"
+#import "../realtimevoice/RealtimeVoice.h"
 #endif
