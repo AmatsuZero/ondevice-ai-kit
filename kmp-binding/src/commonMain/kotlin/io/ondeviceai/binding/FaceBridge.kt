@@ -1,6 +1,5 @@
 package io.ondeviceai.binding
 
-data class BridgeAvailability(val available:Boolean,val reason:String?,val backendId:String,val minimumOS:String?)
 data class BridgeBox(val x:Double,val y:Double,val width:Double,val height:Double)
 data class BridgePoint(val x:Double,val y:Double)
 data class BridgeLandmark(val name:String,val points:List<BridgePoint>)
@@ -13,7 +12,6 @@ interface FaceCallback {
     fun onError(message:String)
     fun onCancelled()
 }
-interface BridgeTask {fun cancel()}
 interface FaceBridge {
     fun backendId():String
     fun availability():BridgeAvailability

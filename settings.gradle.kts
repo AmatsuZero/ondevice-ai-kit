@@ -40,6 +40,9 @@ include(":examples:android-litertlm-native")
 include(":probes:android-litertlm")
 
 include(":android:backend-litert-sr")
+if (providers.gradleProperty("videoSdkVersion").isPresent) {
+    include(":android:video-bridge")
+}
 include(":android:backend-sherpa-asr")
 include(":android:backend-opencv-identity")
 if (providers.gradleProperty("enableSrQualityProbe").orNull == "true") include(":probes:android-sr-quality")

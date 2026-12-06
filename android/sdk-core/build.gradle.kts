@@ -12,7 +12,7 @@ dependencies {
 }
 
 group="io.ondeviceai"
-version="0.1.0-SNAPSHOT"
+version=providers.gradleProperty("videoSdkVersion").orElse("0.1.0-SNAPSHOT").get()
 afterEvaluate {
     publishing { publications { create<MavenPublication>("release") { from(components["release"]);artifactId=project.name } } }
 }
