@@ -871,3 +871,9 @@ ORT依赖材料逐归档重核时，mp11的boost-1.82.0归档没有任何独立l
 本机 Python 缺少 `os.listxattr` 和 `st_birthtime_ns`。`ditto --hfsCompression` 在一次复制中保留了修改时间，但创建时间与原件相差约 101 微秒。用 macOS `getattrlist` 读取 `ATTR_CMN_CRTIME`，在候选副本上用 `setattrlist` 回写并回读，随后核对文件内容、修改时间、权限、所有者和扩展属性。只替换逐项相符且占用下降的文件。
 
 同一 Instruments 采样包两次导出 TOC 时，`kernel` 和 Demo 进程的排列顺序可以交换。本次完整解压后 226 个成员的内容和元数据一致。核对 TOC 时将进程表按属性排序并忽略 XML 缩进，保留其它元素的顺序、属性和内容。原始导出和清单保存在本地 `artifacts/verification/foundation-audit-cleanup-20261128/`。
+
+## Android 9 arm64 模拟器的 AVC 黑帧与 AAC 尾包（2026-12-06）
+
+在 PSR1.210301.009.B6/9767327 上，独立 APK 给系统 AVC 编码器送入两帧明暗色条，解码后亮度全为 16。使用 EGL Surface 作为输入会触发系统编码服务崩溃。同一 APK 在 API 37.2 两条路径都保留了 22–220 的亮度范围。内部 Android 视频后端按完整构建指纹在查询和处理入口拒绝该镜像。其他 API 28 设备需要分别验收。
+
+独立复用 47 个 AAC 访问单元时，API 28 的 MediaMuxer 在本夹具上将最后 896 个采样帧写成 1024 个。三种结束标记写法得到相同结果。API 37.2 写入空 EOS 并指定音轨实际结束时间后，解码得到与源相同的 48000 个立体声采样帧。验收文件超分时需逐帧比对 PTS、解码画面与 PCM。

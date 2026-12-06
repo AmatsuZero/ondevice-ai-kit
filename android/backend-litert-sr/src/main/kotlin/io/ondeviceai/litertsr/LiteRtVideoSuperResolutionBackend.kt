@@ -18,12 +18,21 @@ class LiteRtVideoSuperResolutionBackend(private val modelFile: File, private val
     override suspend fun availability(): CapabilityAvailability = withContext(Dispatchers.IO) {
         when {
             closed -> CapabilityAvailability(CapabilityStatus.UNAVAILABLE, UnavailableReason.CLOSED, backendId, "26")
+            hasBrokenAvcEncoder(android.os.Build.FINGERPRINT) -> CapabilityAvailability(
+                CapabilityStatus.UNAVAILABLE,
+                UnavailableReason.UNSUPPORTED_DEVICE,
+                backendId,
+                "26"
+            )
             !LiteRtSrModel.valid(modelFile) -> CapabilityAvailability(CapabilityStatus.REQUIRES_ASSETS, UnavailableReason.MISSING_ASSETS, backendId, "26")
             else -> CapabilityAvailability(CapabilityStatus.AVAILABLE, backendId = backendId, minOS = "26")
         }
     }
     override suspend fun process(request: VideoProcessingRequest, progress: ((VideoProcessingProgress) -> Unit)?): VideoOutputLease = mutex.withLock {
         check(!closed) { "closed" }
+        check(!hasBrokenAvcEncoder(android.os.Build.FINGERPRINT)) {
+            "c2.android.avc.encoder on this emulator image emits all-black frames; video super resolution is unsupported"
+        }
         require(request.scaleFactor == 4)
         var undelivered: VideoOutputLease? = null
         try {
@@ -65,3 +74,8 @@ class LiteRtVideoSuperResolutionBackend(private val modelFile: File, private val
     override suspend fun drain() { mutex.withLock { } }
     override suspend fun close() { closed = true; mutex.withLock { } }
 }
+
+// This single stock-emulator image registers c2.android.avc.encoder that emits all-black frames.
+// Fingerprint pins the exact image (API 28 only); all other devices must stay unaffected.
+internal fun hasBrokenAvcEncoder(fingerprint: String?): Boolean =
+    fingerprint == "Android/sdk_gphone_arm64/generic_arm64:9/PSR1.210301.009.B6/9767327:userdebug/dev-keys"
