@@ -1,7 +1,7 @@
 # Internal VideoBridge consumer build
 
 Use the same SDK checkout to build both platforms. The local evaluation version is
-`0.1.0-video.1`. The host owns its imported files and keeps each output reference
+`0.1.0-video.2`. The host owns its imported files and keeps each output reference
 until an exclusive save succeeds or the user discards it. Cancel through the
 returned `BridgeTask` and wait for its terminal callback before reusing the bridge.
 
@@ -11,7 +11,7 @@ With the repository Android SDK/JDK configured, set `VIDEO_MAVEN` to an empty
 absolute directory outside the checkout, then run from the repository root:
 
 ```sh
-./gradlew --offline -PvideoSdkVersion=0.1.0-video.1 -Dmaven.repo.local="$VIDEO_MAVEN" \
+./gradlew --offline -PvideoSdkVersion=0.1.0-video.2 -Dmaven.repo.local="$VIDEO_MAVEN" \
   :android:sdk-core:publishReleasePublicationToMavenLocal \
   :android:video:publishReleasePublicationToMavenLocal \
   :android:backend-litert-sr:publishReleasePublicationToMavenLocal \
@@ -19,8 +19,8 @@ absolute directory outside the checkout, then run from the repository root:
 ```
 
 Configure that Maven directory for group `io.ondeviceai` and depend on
-`io.ondeviceai:video-bridge:0.1.0-video.1` and
-`io.ondeviceai:backend-litert-sr:0.1.0-video.1`. The video publication uses
+`io.ondeviceai:video-bridge:0.1.0-video.2` and
+`io.ondeviceai:backend-litert-sr:0.1.0-video.2`. The video publication uses
 Kotlin language/API 2.2 and declares its compatible standard library. The
 runtime requires the ESRGAN model separately. Supply a checked local model to
 `LiteRtVideoSuperResolutionBackend`, register it with `VideoProcessingClient`,

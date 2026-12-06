@@ -173,13 +173,25 @@ internal object AndroidSrMedia {
                     require(size <= 1024 * 1024)
                     val buffer = ByteBuffer.allocateDirect(size)
                     val info = MediaCodec.BufferInfo()
+                    val audioDurationUs =
+                        if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) audioFormat.getLong(MediaFormat.KEY_DURATION) else -1L
+                    var firstAudioSampleTimeUs: Long? = null
+                    var lastAudioSampleTimeUs = -1L
                     while (true) {
                         checkpoint(); buffer.clear()
                         val count = audio.readSampleData(buffer, 0)
                         if (count < 0) break
                         require(audio.sampleTime >= 0 && audio.sampleTime <= durationUs) { "audio outside supported clip duration" }
                         info.set(0, count, audio.sampleTime, if (audio.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                        muxer.writeSampleData(audioOutputTracks[audioIndex], buffer, info); audio.advance()
+                        muxer.writeSampleData(audioOutputTracks[audioIndex], buffer, info)
+                        if (firstAudioSampleTimeUs == null) firstAudioSampleTimeUs = audio.sampleTime
+                        lastAudioSampleTimeUs = audio.sampleTime
+                        audio.advance()
+                    }
+                    // MP4 muxers infer the last packet's duration unless the track supplies its end time.
+                    if (firstAudioSampleTimeUs == 0L && audioDurationUs in 1..durationUs && lastAudioSampleTimeUs in 0 until audioDurationUs) {
+                        info.set(0, 0, audioDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        muxer.writeSampleData(audioOutputTracks[audioIndex], buffer, info)
                     }
                 } finally { audio.release() }
             }

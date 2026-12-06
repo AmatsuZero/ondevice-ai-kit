@@ -1,11 +1,11 @@
 Pod::Spec.new do |s|
   s.name = 'ODAIKitCore'
-  s.version = '0.1.0-video.1'
+  s.version = '0.1.0-video.2'
   s.summary = 'Core utilities for the OnDevice AI Kit video bridge.'
   s.homepage = 'https://github.com/AmatsuZero/ondevice-ai-kit'
   s.license = { :type => 'proprietary', :file => 'LICENSE' }
   s.author = 'OnDeviceAIKit'
-  s.source = { :git => 'https://github.com/AmatsuZero/ondevice-ai-kit.git', :tag => '0.1.0-video.1' }
+  s.source = { :git => 'https://github.com/AmatsuZero/ondevice-ai-kit.git', :tag => '0.1.0-video.2' }
   s.ios.deployment_target = '15.0'
   s.swift_version = '5.0'
   s.static_framework = true
