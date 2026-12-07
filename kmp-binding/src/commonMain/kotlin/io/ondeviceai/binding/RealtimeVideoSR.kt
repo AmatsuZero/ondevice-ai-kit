@@ -10,6 +10,10 @@ data class RealtimeSRStatus(
     val preferredBackend: RealtimeSRBackend,
     /** Null before the first presentation after enabling, disabling or switching stream. */
     val presentedBackend: RealtimeSRBackend?,
+    /**
+     * True when an enhancement mode uses original playback. A host can report a known direct
+     * fallback route before display confirmation; only [presentedBackend] confirms the frame.
+     */
     val fellBackToOriginal: Boolean,
 )
 

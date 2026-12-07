@@ -57,7 +57,6 @@ class PresentationPolicy(initialMode: PlaybackMode = PlaybackMode.ORIGINAL) {
         lastOrdinal = ordinal
         presentedBackend = backend
         fellBack = currentMode != PlaybackMode.ORIGINAL &&
-            enhancementRequested &&
             backend == RealtimeSRBackend.ORIGINAL
         true
     }
