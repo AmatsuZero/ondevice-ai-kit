@@ -111,11 +111,15 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
             this,
             onTargetCreated = { view ->
                 googleTextureView = view
+                val previewScale = previewBandHeight.toFloat() / previewHeight
+                view.pivotX = 0f
+                view.pivotY = 0f
+                view.scaleX = previewScale
+                view.scaleY = previewScale
+                view.translationY = previewHeight.toFloat()
                 previewStage.addView(
                     view,
-                    FrameLayout.LayoutParams(-1, previewBandHeight).apply {
-                        topMargin = previewHeight
-                    }
+                    FrameLayout.LayoutParams(-1, previewHeight)
                 )
             },
             onTargetRetired = { view ->
@@ -269,16 +273,18 @@ class GooglePlaybackActivity : Activity(), TextureView.SurfaceTextureListener {
         previewBandHeight: Int
     ) {
         val googleView = googleTextureView ?: return
-        val originalParams = originalTextureView.layoutParams as FrameLayout.LayoutParams
-        val googleParams = googleView.layoutParams as FrameLayout.LayoutParams
+        val previewScale = previewBandHeight.toFloat() / previewHeight
+        originalTextureView.pivotX = 0f
+        originalTextureView.pivotY = 0f
+        originalTextureView.scaleX = if (fullPreview) previewScale else 1f
+        originalTextureView.scaleY = if (fullPreview) previewScale else 1f
+        originalTextureView.translationY = if (fullPreview) previewHeight.toFloat() else 0f
 
-        originalParams.height = if (fullPreview) previewBandHeight else previewHeight
-        originalParams.topMargin = if (fullPreview) previewHeight else 0
-        originalTextureView.layoutParams = originalParams
-
-        googleParams.height = if (fullPreview) previewHeight else previewBandHeight
-        googleParams.topMargin = if (fullPreview) 0 else previewHeight
-        googleView.layoutParams = googleParams
+        googleView.pivotX = 0f
+        googleView.pivotY = 0f
+        googleView.scaleX = if (fullPreview) 1f else previewScale
+        googleView.scaleY = if (fullPreview) 1f else previewScale
+        googleView.translationY = if (fullPreview) 0f else previewHeight.toFloat()
         googleView.alpha = 1f
         googleView.bringToFront()
     }
