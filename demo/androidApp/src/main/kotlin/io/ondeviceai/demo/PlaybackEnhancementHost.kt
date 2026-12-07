@@ -23,7 +23,7 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
     }
     override val playerAvailable = true
     override val controlsAvailable = true
-    override val playerDescription = "本地 H.264/AAC · 540p/1080p BT.709、≤30 fps 可尝试 2× CuNNy/Spatial。其他输入播放原画；增强超时逐帧回退。"
+    override val playerDescription = "默认播放原画。自动、CuNNy 和 Spatial 只对符合条件的片源尝试增强；不符合条件时播放原画。"
     override val hasVideo get() = session.hasVideo
     override val isPlaying get() = session.isPlaying
     override var inputName: String? = null

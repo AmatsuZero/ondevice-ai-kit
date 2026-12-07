@@ -90,4 +90,27 @@ class PresentationPolicyTest {
         policy.presented(generation, 4L, RealtimeSRBackend.SPATIAL, true)
         assertNull(policy.readStatus().presentedBackend)
     }
+
+    @Test
+    fun fallbackTracksPresentedOriginalNotPerFrameRequest() {
+        val policy = PresentationPolicy()
+        policy.presented(policy.generation, 0L, RealtimeSRBackend.ORIGINAL, false)
+        assertFalse(policy.readStatus().fellBackToOriginal)
+
+        val originalGeneration = policy.select(PlaybackMode.ORIGINAL)
+        policy.presented(originalGeneration, 1L, RealtimeSRBackend.ORIGINAL, false)
+        assertFalse(policy.readStatus().fellBackToOriginal)
+
+        val autoGeneration = policy.select(PlaybackMode.AUTO)
+        assertNull(policy.readStatus().presentedBackend)
+        assertFalse(policy.readStatus().fellBackToOriginal)
+
+        assertTrue(policy.presented(autoGeneration, 2L, RealtimeSRBackend.ORIGINAL, false))
+        assertEquals(RealtimeSRBackend.ORIGINAL, policy.readStatus().presentedBackend)
+        assertTrue(policy.readStatus().fellBackToOriginal)
+
+        assertTrue(policy.presented(autoGeneration, 3L, RealtimeSRBackend.CUNNY, true))
+        assertEquals(RealtimeSRBackend.CUNNY, policy.readStatus().presentedBackend)
+        assertFalse(policy.readStatus().fellBackToOriginal)
+    }
 }

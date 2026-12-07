@@ -479,7 +479,7 @@ private fun PlaybackEnhancementPage(
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("增强模式", style = MaterialTheme.typography.titleMedium)
-                            Text("仅显示设备支持的选项", style = MaterialTheme.typography.bodySmall,
+                            Text(player?.playerDescription ?: "当前播放器未提供增强说明", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 state.supportedModes.forEach { mode ->
