@@ -1,0 +1,354 @@
+# OnDevice AI Kit — KMP SDK 接入与使用指南
+
+> 面向 KMP 业务工程（如 `ugreenhome-shared`），提供**零 Swift 胶水**的 Android + iOS 端侧 AI 接入方案。
+
+## 1. 环境要求
+
+- **Kotlin**：2.4.0（推荐 KMP 项目使用同代 Kotlin/Native 工具链）
+- **Android**：`minSdk >= 26`、`compileSdk 36`、JDK 17+
+- **iOS**：`iOS 15.0+`（arm64 真机 `iosArm64` 与 Apple Silicon 模拟器 `iosSimulatorArm64`；`apple.videotoolbox.sr` 系统 4× 超分需 iOS 26+ 真机，其余能力含 CuNNy Metal 2× 超分均支持 iOS 15+）
+
+---
+
+## 2. Maven 仓库配置（UGreen 私有 Nexus，匿名拉取）
+
+业务方拉取构件**无需配置账号密码**，使用匿名 HTTPS 即可：
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        // 1) 快照联调仓（0.2.0-SNAPSHOT）
+        maven {
+            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
+            content { includeGroup("io.ondeviceai") }
+        }
+        // 2) 正式发布仓（0.2.0+，也可直接使用 UgreenHome-Maven-group 聚合仓）
+        maven {
+            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-release/")
+            content { includeGroup("io.ondeviceai") }
+        }
+        google()
+        mavenCentral()
+    }
+}
+```
+
+> 若业务工程已配置聚合仓 `https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/`，该组已聚合上述快照与正式仓，可直接匿名解析 `io.ondeviceai:*`。**注意：`UgreenHome-Maven-group` 为只读聚合组，仅用于消费，禁止用于发布。**
+
+---
+
+## 3. 按需引入依赖（`commonMain`）
+
+核心模块 `kmp-core` 为必选，其余能力与可选后端按需引入：
+
+```kotlin
+// shared/build.gradle.kts
+val odaiVersion = "0.2.0-SNAPSHOT"
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            // 必选核心契约、Context 与 BackendPreference 解析器
+            implementation("io.ondeviceai:kmp-core:$odaiVersion")
+
+            // 离线视频超分（内置 iOS VideoToolbox 4x 系统后端）
+            implementation("io.ondeviceai:kmp-video:$odaiVersion")
+            // 可选：双端 CuNNy 2x 离线视频超分（iOS Metal / Android GLES 3.1，开箱即用零模型）
+            implementation("io.ondeviceai:kmp-video-cunny:$odaiVersion")
+            // 可选：Android LiteRT ESRGAN 4x 模型后端（iOS 自动返回 null）
+            implementation("io.ondeviceai:kmp-video-litert:$odaiVersion")
+
+            // 播放时实时超分控制器与双端着色器能力探测
+            implementation("io.ondeviceai:kmp-realtime-sr:$odaiVersion")
+
+            // 人脸检测（内置 iOS Vision）+ 可选 Android bundled ML Kit 插件
+            implementation("io.ondeviceai:kmp-face:$odaiVersion")
+            implementation("io.ondeviceai:kmp-face-mlkit:$odaiVersion")
+
+            // 语音 TTS & File/Mic ASR（内置 iOS AVSpeech/SFSpeech）+ 可选 Android 系统插件
+            implementation("io.ondeviceai:kmp-speech:$odaiVersion")
+            implementation("io.ondeviceai:kmp-speech-system:$odaiVersion")
+
+            // 离线变声（内置 Android windowed-pitch DSP 与 iOS apple.time-pitch）
+            implementation("io.ondeviceai:kmp-voice-effects:$odaiVersion")
+
+            // 多模态图文/视频问答门面（零重型依赖，支持流式 Flow）
+            implementation("io.ondeviceai:kmp-multimodal:$odaiVersion")
+
+            // 人脸身份与活体门面（默认 UNVERIFIED 安全守卫）
+            implementation("io.ondeviceai:kmp-identity:$odaiVersion")
+        }
+    }
+}
+```
+
+---
+
+## 4. 初始化 `OnDeviceAIContext`
+
+仅需在平台入口创建一次 `OnDeviceAIContext` 传入共享业务层：
+
+```kotlin
+// androidMain
+val aiContext = OnDeviceAIContext(applicationContext)
+
+// iosMain（无需任何 Swift 初始化代码）
+val aiContext = OnDeviceAIContext()
+```
+
+---
+
+## 5. 各能力使用示例（均在 `commonMain` 编写）
+
+### 5.1 离线视频超分：显式切换系统 / CuNNy 着色器 / 端侧模型
+
+```kotlin
+import io.ondeviceai.kmp.core.*
+import io.ondeviceai.kmp.video.*
+import io.ondeviceai.kmp.video.cunny.createCuNNyVideoBackend
+import io.ondeviceai.kmp.video.litert.createLiteRtEsrganVideoBackend
+import kotlinx.coroutines.flow.collect
+
+suspend fun runOfflineVideoSr(
+    context: OnDeviceAIContext,
+    inputVideoPath: String,
+    outputDirPath: String,
+    esrganModelPath: String?,
+) {
+    val client = VideoSuperResolutionClient.create(
+        context = context,
+        extraBackends = listOfNotNull(
+            // 双端均生效：iOS Metal CuNNy 2x / Android GLES 3.1 CuNNy 2x
+            createCuNNyVideoBackend(context, outputDirPath),
+            // 仅 Android 生效（iOS 返回 null）：LiteRT ESRGAN 4x
+            esrganModelPath?.let { createLiteRtEsrganVideoBackend(it, outputDirPath) },
+        ),
+    )
+
+    try {
+        // 1) 查询当前设备所有已挂载后端与可用性
+        val descriptors = client.listBackends()
+        descriptors.forEach { d ->
+            println("${d.info.backendId} [${d.info.kind}] scales=${d.supportedScaleFactors} available=${d.info.available}")
+        }
+
+        // 2) 显式指定 CuNNy 2x 着色器超分（双端开箱即用，不静默回退）
+        val cunnyResult = client.process(
+            request = VideoSuperResolutionRequest(
+                inputPath = inputVideoPath,
+                scaleFactor = 2,
+                audioPolicy = VideoAudioPolicy.PRESERVE,
+            ),
+            preference = BackendPreference.Explicit("cunny"), // 或 BackendPreference.ByKind(CapabilityProviderKind.SHADER)
+            onProgress = { p -> println("progress: ${p.completedFrames}/${p.totalFrames}") },
+        )
+        println("actualBackend=${cunnyResult.actualBackendId}, out=${cunnyResult.output.outputPath}")
+        // 使用完成后必须显式释放输出租约
+        cunnyResult.output.release()
+
+        // 3) 显式指定系统超分（如 iOS 26+ VideoToolbox 4x）
+        // preference = BackendPreference.ByKind(CapabilityProviderKind.SYSTEM)
+
+        // 4) 显式指定端侧模型超分（如 Android LiteRT ESRGAN 4x）
+        // preference = BackendPreference.ByKind(CapabilityProviderKind.MODEL)
+
+        // 5) 使用优先级链 + Flow 订阅进度：优先系统，不可用则自动选 CuNNy
+        client.processAsFlow(
+            request = VideoSuperResolutionRequest(inputPath = inputVideoPath, scaleFactor = 2),
+            preference = BackendPreference.Priority(
+                listOf(
+                    BackendPreference.Explicit("cunny"),
+                    BackendPreference.ByKind(CapabilityProviderKind.SYSTEM),
+                ),
+            ),
+        ).collect { event ->
+            when (event) {
+                is VideoSuperResolutionEvent.Progress -> println("frames=${event.progress.completedFrames}")
+                is VideoSuperResolutionEvent.Completed -> {
+                    println("done by ${event.result.actualBackendId} (fellBack=${event.result.fellBack})")
+                    event.result.output.release()
+                }
+            }
+        }
+    } finally {
+        client.close()
+    }
+}
+```
+
+### 5.2 播放时实时超分（`RealtimeSuperResolutionController`）
+
+```kotlin
+import io.ondeviceai.kmp.core.*
+import io.ondeviceai.kmp.realtimesr.*
+
+fun configureRealtimeSr(context: OnDeviceAIContext, rendererHost: RealtimeSRRendererHost) {
+    // 1) 探测当前设备支持的实时超分能力（iOS Metal/VT、Android GLES 3.1）
+    val probed = probeRealtimeSRCapabilities(context)
+    println("Probed realtime SR backends: $probed")
+
+    // 2) 创建控制器并显式切换后端
+    val controller = RealtimeSuperResolutionController(host = rendererHost)
+
+    // 例：优先系统超分，不支持时回退 CuNNy，仍不可用时允许回退原画
+    val outcome = controller.select(
+        BackendPreference.Priority(
+            order = listOf(
+                BackendPreference.ByKind(CapabilityProviderKind.SYSTEM),
+                BackendPreference.Explicit(RealtimeSRBackends.FAMILY_CUNNY),
+                BackendPreference.Explicit(RealtimeSRBackends.FAMILY_SPATIAL),
+            ),
+            fallback = FallbackPolicy.FALLBACK_ORIGINAL,
+        ),
+    )
+
+    // 3) 播放器每帧确认上屏后上报（带 generation 与 frameOrdinal 防乱序）
+    if (outcome is RealtimeSRSelectionOutcome.Applied) {
+        controller.reportPresented(
+            frameGeneration = outcome.generation,
+            frameOrdinal = 1L,
+            presentedBackendId = outcome.backend.backendId,
+            enhancementRequested = true,
+        )
+    }
+
+    val status = controller.status()
+    println("selected=${status.preferredBackendId}, presented=${status.presentedBackendId}, fallback=${status.fellBackToOriginal}")
+}
+```
+
+### 5.3 人脸检测（`FaceDetectionClient`）
+
+```kotlin
+import io.ondeviceai.kmp.core.*
+import io.ondeviceai.kmp.face.*
+import io.ondeviceai.kmp.face.mlkit.createMlKitFaceBackend
+
+suspend fun detectFaces(context: OnDeviceAIContext, imagePath: String) {
+    val client = FaceDetectionClient.create(
+        context = context,
+        extraBackends = listOfNotNull(createMlKitFaceBackend()),
+    )
+    try {
+        val result = client.detect(
+            request = FaceDetectionRequest(imagePath = imagePath, landmarks = true),
+            preference = BackendPreference.Auto, // iOS: apple.vision.face; Android: android.mlkit.face.bundled
+        )
+        println("backend=${result.actualBackendId}, count=${result.faces.size}")
+    } finally {
+        client.close()
+    }
+}
+```
+
+### 5.4 语音合成（TTS）与语音识别（文件 / 麦克风 ASR）
+
+```kotlin
+import io.ondeviceai.kmp.core.*
+import io.ondeviceai.kmp.speech.*
+import io.ondeviceai.kmp.speech.system.*
+
+suspend fun runSpeech(context: OnDeviceAIContext, wavPath: String) {
+    val client = SpeechClient.create(
+        context = context,
+        defaultAsrLocale = "zh-CN",
+        extraTtsBackends = listOfNotNull(createSystemTtsBackend(context)),
+        extraAsrBackends = listOfNotNull(createSystemAsrBackend(context)),
+    )
+    try {
+        // TTS 朗读
+        val tts = client.speak(
+            request = SpeechTtsRequest(text = "你好，端侧智能", locale = "zh-CN"),
+            preference = BackendPreference.ByKind(CapabilityProviderKind.SYSTEM),
+        )
+        println("TTS backend=${tts.actualBackendId}, voice=${tts.voiceId}")
+
+        // 文件 ASR 转写（宿主需先获取必要权限）
+        val fileAsr = client.recognize(
+            request = SpeechAsrRequest(locale = "zh-CN", audioPath = wavPath),
+        )
+        println("File ASR: ${fileAsr.transcript}")
+
+        // 麦克风 ASR：audioPath = null，外部触发 client.finishMicrophone() 结束录音并返回最终文本
+        // val micAsr = client.recognize(SpeechAsrRequest(locale = "zh-CN", audioPath = null))
+    } finally {
+        client.close()
+    }
+}
+```
+
+### 5.5 离线变声（`VoiceEffectsClient`）
+
+```kotlin
+import io.ondeviceai.kmp.core.*
+import io.ondeviceai.kmp.voiceeffects.*
+
+suspend fun transformVoice(context: OnDeviceAIContext, inputWavPath: String, outputDir: String) {
+    val client = VoiceEffectsClient.create(context = context, outputDirPath = outputDir)
+    try {
+        val res = client.process(
+            request = VoiceEffectsRequest(inputPath = inputWavPath, preset = VoiceEffectsPreset.HIGH),
+            preference = BackendPreference.Auto, // iOS: apple.time-pitch (SYSTEM); Android: android.windowed-pitch (SHADER)
+        )
+        println("output=${res.output.outputPath}, duration=${res.output.durationSeconds}s")
+        res.output.release()
+    } finally {
+        client.close()
+    }
+}
+```
+
+### 5.6 多模态问答与身份验证（可插拔重型模型门面）
+
+- **多模态（`MultimodalClient`）**：默认核心包零重型依赖；宿主将模型后端实现为 `MultimodalBackendProvider` 后传入 `MultimodalClient.create(context, extraBackends = listOf(provider))`，调用 `generateImage(...)` / `generateImageAsFlow(...)` / `generateVideo(...)`。
+- **身份与活体（`IdentityClient`）**：默认保持 `calibrationState == IdentityCalibrationState.UNVERIFIED`；仅在显式注册已校准的 `IdentityBackendProvider`（`calibrationState == CALIBRATED`）后才允许 `verify(...)`，未校准后端会被严格拒绝，绝不伪造分数。
+
+---
+
+## 6. 仓库维护者：本地构建、验证与 Nexus 发布
+
+### 6.1 全量本地验证（含双架构 CBridge + 12 模块单测 + 独立零 Swift 消费者）
+
+```sh
+bash scripts/verify-kmp-sdk.sh
+```
+
+### 6.2 私有 Nexus 发布前演练（Dry-Run）
+
+```sh
+# 统一版本号打包全部 24 模块（60 坐标）到 build/nexus-staging/<ver>，
+# 校验正式版零 -SNAPSHOT 泄漏并用 examples/kmp-consumer 离线消费验证
+bash scripts/publish-kmp-nexus.sh --version 0.2.0 --dry-run
+```
+
+### 6.3 上传至 UGreen 私有 Nexus
+
+```sh
+export NEXUS_USERNAME="your-nexus-user"
+export NEXUS_PASSWORD="your-nexus-password"
+
+# 快照版本自动路由至 maven-ugreenhome-snapshot
+bash scripts/publish-kmp-nexus.sh --version 0.2.0-SNAPSHOT --upload
+
+# 正式版本自动路由至 maven-ugreenhome-release（不可覆盖已发布版本，无删除权限）
+bash scripts/publish-kmp-nexus.sh --version 0.2.0 --upload
+```
+
+### 6.4 远端匿名消费验证
+
+```sh
+./gradlew -p examples/kmp-consumer \
+  :testAndroidHostTest :iosSimulatorArm64Test \
+  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
+  -PuseNexusRepo=true -PodaiSdkVersion=0.2.0-SNAPSHOT --refresh-dependencies
+```
+
+---
+
+## 7. 常见注意事项
+
+1. **iOS 禁止混用 SwiftPM 同名包**：接入 `io.ondeviceai:kmp-*` 后，不要在 Xcode 中再添加本地 SwiftPM `ODAIKitCore` 等同名产品，避免重复符号链接冲突。
+2. **输出租约必须释放**：`VideoSuperResolutionResult.output` 与 `VoiceEffectsResult.output` 持有临时文件租约，展示/分享/复制完成后需调用 `output.release()`，否则临时文件会持续占用磁盘。
+3. **权限与模型资产**：相机、麦克风、Speech 权限由业务 App 自行申请；`LiteRT ESRGAN` / `VLM` / `Identity` 模型文件由业务层下载校验后传入路径。
+4. **完整零 Swift 消费者样例**：参考仓库内 [examples/kmp-consumer](../../examples/kmp-consumer)（0 个 `.swift` 文件）与已迁移的统一 Demo [demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/kmp](../../demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/kmp)。

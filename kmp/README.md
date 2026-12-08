@@ -2,6 +2,10 @@
 
 面向 **KMP 业务工程** 的零 Swift 胶水多平台 SDK 门面与发布工程。
 
+- 详细架构设计见 [docs/sdk/architecture.md](../docs/sdk/architecture.md)
+- 接入与完整使用示例见 [docs/sdk/usage-guide.md](../docs/sdk/usage-guide.md)
+- 完整 API 参考手册见 [docs/sdk/api-reference.md](../docs/sdk/api-reference.md)
+
 ## 架构要点
 
 - **零 Swift 消费接入**：业务工程只需在 `commonMain` 引入 `io.ondeviceai:kmp-*` Maven 依赖即可在 Android 与 iOS 编译链接运行，无需复制任何 `.swift` 胶水文件或手写 iOS 注册代码。
@@ -20,7 +24,7 @@
 | `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.2.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController`（支持 `SYSTEM` / `SHADER(cunny, spatial)` / `MODEL(litert)` 动态注册与代次帧序守卫）；Android 内置 GLES `GlesCuNNyShaderEngine` + `.comp`，iOS 内置 Metal CuNNy/Spatial 着色器与探测 |
 | `:kmp:kmp-face` | `io.ondeviceai:kmp-face:0.2.0-SNAPSHOT` | 人脸检测门面 `FaceDetectionClient`，iOS 内置 `apple.vision.face` 系统后端 |
 | `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit:0.2.0-SNAPSHOT` | 可选 Android bundled ML Kit 人脸检测插件（`kind = MODEL`，iOS 返回 `null`） |
-| `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech:0.2.0-SNAPSHOT` | 语音 TTS / ASR 门面 `SpeechClient`，iOS 内置 `apple.avspeech` 与 `apple.speech.recognizer` 系统后端 |
+| `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech:0.2.0-SNAPSHOT` | 语音 TTS / ASR（文件 + 实时麦克风）门面 `SpeechClient`（支持 `finishMicrophone()`），iOS 内置 `apple.avspeech` 与 `apple.speech.recognizer` 系统后端 |
 | `:kmp:kmp-speech-system` | `io.ondeviceai:kmp-speech-system:0.2.0-SNAPSHOT` | 可选 Android 系统 TTS / 离线 ASR 后端插件（`kind = SYSTEM`，iOS 返回 `null`） |
 | `:kmp:kmp-voice-effects` | `io.ondeviceai:kmp-voice-effects:0.2.0-SNAPSHOT` | 多后端离线变声门面 `VoiceEffectsClient`，Android 内置 `android.windowed-pitch`（DSP），iOS 内置 `apple.time-pitch`（SYSTEM），支持按 `BackendPreference` 挂载 AI 变声模型 |
 | `:kmp:kmp-multimodal` | `io.ondeviceai:kmp-multimodal:0.2.0-SNAPSHOT` | 图文/视频多模态问答门面 `MultimodalClient`（流式 `Flow` + 显式后端选择），核心包零重型模型依赖 |

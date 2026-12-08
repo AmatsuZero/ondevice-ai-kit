@@ -1,6 +1,37 @@
 # OnDevice AI Kit
 
-面向多 App 复用的端侧 AI SDK。原生 SDK 独立分发，KMP 只承载桥接协议和 Demo 业务/UI。
+面向多 App 复用的跨平台端侧 AI SDK（Android API 26+ / iOS 15+）。现已提供**零 Swift 胶水的 Kotlin Multiplatform（KMP）统一门面 SDK（`io.ondeviceai:kmp-*`）**，通过私有 Nexus Maven 分发；同时保留底层 Android / Apple 原生独立模块以兼容原生工程。
+
+## SDK 文档导航
+
+- **[SDK 架构设计](docs/sdk/architecture.md)** — 四层架构、12 个 KMP 模块拓扑、iOS 内嵌静态 CBridge 原理、统一 `BackendPreference` 路由与 Lease 生命周期
+- **[KMP SDK 接入与使用指南](docs/sdk/usage-guide.md)** — 私有 Nexus 匿名配置、`commonMain` 依赖按需裁剪、各能力完整示例与本地/远端发布命令
+- **[KMP SDK API 参考手册](docs/sdk/api-reference.md)** — 全部 12 个模块公开 API 签名、错误模型与内置 `backendId` / `engineFamily` / `kind` 速查表
+- **[KMP 模块速览](kmp/README.md)** · **[独立零 Swift 消费样例](examples/kmp-consumer)**
+
+## KMP SDK 快速接入（推荐，零 Swift 胶水）
+
+业务 KMP 工程只需在 `settings.gradle.kts` 配置 UGreen 内部 Nexus（匿名 HTTPS，无需凭据），即可在 `commonMain` 直接依赖 `io.ondeviceai:kmp-*:0.2.0-SNAPSHOT`（当前已发布至 `maven-ugreenhome-snapshot`，共 24 模块 / 60 坐标）：
+
+```kotlin
+// settings.gradle.kts
+maven {
+    url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
+    content { includeGroup("io.ondeviceai") }
+}
+
+// commonMain dependencies（按需裁剪）
+implementation("io.ondeviceai:kmp-core:0.2.0-SNAPSHOT")
+implementation("io.ondeviceai:kmp-video:0.2.0-SNAPSHOT")
+implementation("io.ondeviceai:kmp-video-cunny:0.2.0-SNAPSHOT")  // 双端 CuNNy 2x（Metal / GLES 3.1，零模型）
+implementation("io.ondeviceai:kmp-video-litert:0.2.0-SNAPSHOT") // 可选：Android LiteRT ESRGAN 4x
+```
+
+所有能力支持通过 `BackendPreference` 显式指定 **系统（`SYSTEM`） / 着色器（`SHADER`） / 端侧模型（`MODEL`） / 精确 ID / 优先级链**，默认严格模式不静默回退；详见 [使用指南](docs/sdk/usage-guide.md)。
+
+---
+
+## 许可与项目状态
 
 项目自身代码采用[内部使用许可](LICENSE)，允许获授权组织内部使用、修改及分发，不授予公开发布或对外分发许可。
 第三方依赖、模型和素材继续遵循各自许可；本许可不代表生产验收或发布批准。
@@ -24,16 +55,18 @@ Android 模块为 `android/{sdk-core,model-store,face,backend-mlkit,speech,backe
 需要 Xcode、完整 JDK 17+、Android SDK platform 36；Gradle 9.4.1、Kotlin 2.4.0、AGP 9.1.0、Compose Multiplatform 1.11.1 已固定。设置 `ANDROID_HOME`/`local.properties` 与 `JAVA_HOME`。`scripts/gradle-local.py` 复用现有代理环境，不写全局配置；可用 `ODAI_GRADLE_BIN` 指向已缓存的固定 Gradle。普通入口也可使用 `./gradlew`。
 
 ```sh
+./scripts/verify-kmp-sdk.sh       # 零 Swift KMP SDK 全量验证（8×2 Apple CBridge + 12 模块单测 + 独立消费者）
+./scripts/publish-kmp-nexus.sh --version 0.2.0 --dry-run  # Nexus 发布前闭包与消费者演练
 ./scripts/verify-apple.sh
 ./scripts/verify-android.sh
-make test-offline          # 离线测试子集（tools/ci-pure-tests.txt，本地与两端 CI 共用入口）
+make test-offline                 # 离线测试子集（tools/ci-pure-tests.txt，本地与两端 CI 共用入口）
 ```
 
 `make test-offline` 是 CI 守门入口，跑 51 个模块 / 574 tests 的离线纯 Python 测试，需要 `make` + Python 3.12（镜像已自带）。默认用 `python3`；若要走 uv 锁定解释器，用 `make test-offline PYTHON="uv run python"`。跑本机全量测试（含依赖 ffmpeg/ruby/Xcode 的用例）仍用 `python3 -m unittest discover -s tools/tests -v`。
 
 `make test-kotlin` 跑 Android JVM 单测（15 个模块，清单在 `tools/ci-kotlin-modules.txt`），需 JDK 17+ 与 Android SDK platform 36；GitHub Actions 的 ubuntu-latest 已预装这些，作为独立 CI job 运行。其中 `backend-sherpa-asr` 依赖不在公共 Maven 仓库的 sherpa-onnx AAR：CI 用 `python3 tools/prepare_sherpa_asr.py --aar-only --output /tmp/sherpa-aar` 从公网 GitHub release 下载并校验，再 `make test-kotlin SHERPA_REPO=/tmp/sherpa-aar/m2` 传入（AAR 按 sha256 缓存，仅首次下载）。本地跑全量需同样先准备 AAR 并传 `SHERPA_REPO`，否则该模块会因找不到 AAR 而编译失败。Kotlin/Native 的 iOS 测试（`kmp-binding` + `demo/shared` 的 `iosSimulatorArm64Test`）已作为正式 CI job `ios-native-tests` 在 GitLab 的 macOS runner #9 上随 push main / MR 自动运行（脚本 `tools/probe/ios-native-probe.sh`，带 NAS 缓存与 per-job 进程清理）。真机/听感/通知关联/复审/签名及依赖 xcodegen 的 Apple 工具测试仍需人工或本机验收，不在流水线内。
 
-Xcode 工程已提交。需要重新生成时，使用已有 Ruby xcodeproj gem 执行 `ruby scripts/generate-xcode-projects.rb`。iOS Demo 构建前先执行 `./gradlew :demo:shared:linkDebugFrameworkIosSimulatorArm64`（真机改为 `IosArm64`），再打开 `demo/iosApp/OnDeviceAIDemo.xcodeproj`。Demo 支持 Apple Silicon 模拟器与 arm64 真机；SDK 本身不依赖 KMP。Demo 和 UI 测试默认使用 UGREEN GROUP LIMITED（`4X996UV8LC`）自动签名，真机运行需本机已有对应开发证书和匹配设备的描述文件；重新生成时可用 `ODAI_DEVELOPMENT_TEAM` 覆盖团队。
+Xcode 工程已提交。`demo/iosApp` 现已迁移至零 SwiftPM 方案，不再直接链接本地 SwiftPM `ODAIKit*` 包与旧 `IOS*Bridge.swift`，仅链接单一 `ODAIKitDemo.framework`（内嵌全部 Apple CBridge 静态库）。需要重新生成时执行 `ruby scripts/generate-xcode-projects.rb`。iOS Demo 构建前先执行 `./gradlew :demo:shared:linkDebugFrameworkIosSimulatorArm64`（真机改为 `IosArm64`），再打开 `demo/iosApp/OnDeviceAIDemo.xcodeproj`。Demo 支持 Apple Silicon 模拟器与 arm64 真机；纯原生接入工程仍可独立消费 `apple/` SwiftPM 包而不依赖 KMP。Demo 和 UI 测试默认使用 UGREEN GROUP LIMITED（`4X996UV8LC`）自动签名，真机运行需本机已有对应开发证书和匹配设备的描述文件；重新生成时可用 `ODAI_DEVELOPMENT_TEAM` 覆盖团队。
 
 Android Demo：`./gradlew :demo:androidApp:assembleDebug`。照片、相机和 benchmark 入口均调用真实原生后端。系统权限由 Demo 管理；SDK 不主动弹权限。benchmark 使用 5 次预热、30 次采样，记录实际后端和测量方法；未测内存/能耗为 null。
 
@@ -49,7 +82,7 @@ open artifacts/SpeechDemo-new/SpeechDemo.xcodeproj
 
 视频 Demo：“视频 → 播放时增强”在 Android/iOS 使用同一个 CMP 页面，统一选片、播放/暂停、后端选择与状态。Android 嵌入复用的 MediaCodec/GLES 会话，支持原画、AUTO、CuNNy、Spatial；iOS 使用独立 AVPlayer/NV12/Metal 链路，按设备能力提供 System、Spatial、CuNNy，不链接整套 UHPlayerSDK。540p/1080p、≤30 fps、BT.709 SDR 的合适输入可尝试 2× 超分；不满足条件、增强超时或渲染失败时播放原画。页面分别展示用户选择、确认上屏的后端和原画回退；模拟器不提供上屏时间时保留“等待播放器确认上屏”。双端模拟器与构建证据、真机及性能缺口见[实时超分 Demo 验证](docs/validation/unified-realtime-sr-demo-20261121.md)。
 
-“视频文件超分”已接入默认 iOS CMP Demo，复用 VideoBridge 与现有 Apple VideoToolbox 文件后端：支持该系统能力的 iOS 26+ 真机、320×180/24fps/1–48 帧/BT.709 SDR 输入，4× 输出；模拟器或不支持的设备显示真实不可用原因。取消等待 native drain，输出由显式清理或离页释放，播放/分享有独立副本；该入口与实时播放后端分别验收，默认入口回归见[接入修复验证](docs/validation/unified-ios-file-sr-20261122.md)，既有文件链路见[视频文件 Demo 验证](docs/validation/video-bridge-demo.md)。
+“视频文件超分”已迁移至 KMP SDK（`VideoSuperResolutionClient`），在统一 CMP 页面主路径直接提供 **`BackendPreference` 能力选择（自动 / 系统超分 / CuNNy 2× 着色器 / 端侧模型 / 显式后端）与 `2×` / `4×` 倍率切换**，并在结果卡片展示实际执行后端。iOS 同时挂载 `apple.videotoolbox.sr`（系统 4×，iOS 26+ 真机）与 `cunny.x2`（Metal 2×，iOS 15+ 开箱即用）；Android 同时挂载 `cunny.x2`（GLES 3.1 2×，开箱即用零模型）与可选 `litert.esrgan.x4`（需导入 `ESRGAN.tflite`）。取消等待 native drain，输出由显式清理或离页释放，播放/分享有独立副本；历史验收记录见[接入修复验证](docs/validation/unified-ios-file-sr-20261122.md)与[视频文件 Demo 验证](docs/validation/video-bridge-demo.md)。
 
 ### W6 统一 Demo 视频理解（iOS）
 
