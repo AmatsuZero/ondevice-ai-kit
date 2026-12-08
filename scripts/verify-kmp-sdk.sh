@@ -14,25 +14,41 @@ fi
 
 GRADLE_FLAGS="${ODAI_GRADLE_FLAGS:---no-daemon --console=plain}"
 
+KMP_MODULES=(
+  :kmp:kmp-core
+  :kmp:kmp-video
+  :kmp:kmp-video-litert
+  :kmp:kmp-realtime-sr
+  :kmp:kmp-face
+  :kmp:kmp-speech
+  :kmp:kmp-voice-effects
+  :kmp:kmp-multimodal
+)
+
 echo "=== 1) Build Apple CBridge static archives (iphoneos + iphonesimulator) ==="
 bash scripts/build-kmp-apple-cbridge.sh
 
-echo "=== 2) Test KMP SDK modules (Android JVM + iOS Simulator) ==="
-python3 scripts/gradle-local.py \
-  :kmp:kmp-core:testAndroidHostTest :kmp:kmp-core:iosSimulatorArm64Test \
-  :kmp:kmp-video:testAndroidHostTest :kmp:kmp-video:iosSimulatorArm64Test \
-  :kmp:kmp-video-litert:testAndroidHostTest :kmp:kmp-video-litert:iosSimulatorArm64Test \
-  $GRADLE_FLAGS
+echo "=== 2) Test all KMP SDK modules (Android JVM + iOS Simulator) ==="
+TEST_TASKS=()
+for m in "${KMP_MODULES[@]}"; do
+  TEST_TASKS+=("${m}:testAndroidHostTest" "${m}:iosSimulatorArm64Test")
+done
+python3 scripts/gradle-local.py "${TEST_TASKS[@]}" $GRADLE_FLAGS
 
-echo "=== 3) Publish native Android deps + KMP SDK modules to mavenLocal ==="
-python3 scripts/gradle-local.py \
-  :android:sdk-core:publishToMavenLocal \
-  :android:video:publishToMavenLocal \
-  :android:backend-litert-sr:publishToMavenLocal \
-  :kmp:kmp-core:publishToMavenLocal \
-  :kmp:kmp-video:publishToMavenLocal \
-  :kmp:kmp-video-litert:publishToMavenLocal \
-  $GRADLE_FLAGS
+echo "=== 3) Publish native Android deps + all KMP SDK modules to mavenLocal ==="
+PUBLISH_TASKS=(
+  :android:sdk-core:publishToMavenLocal
+  :android:video:publishToMavenLocal
+  :android:backend-litert-sr:publishToMavenLocal
+  :android:face:publishToMavenLocal
+  :android:speech:publishToMavenLocal
+  :android:voice-effects:publishToMavenLocal
+  :android:multimodal:publishToMavenLocal
+)
+for m in "${KMP_MODULES[@]}"; do
+  PUBLISH_TASKS+=("${m}:publishToMavenLocal")
+done
+python3 scripts/gradle-local.py "${PUBLISH_TASKS[@]}" $GRADLE_FLAGS
 
 echo "=== 4) Verify standalone zero-Swift KMP consumer from mavenLocal ==="
 if [ -n "$(find examples/kmp-consumer -name '*.swift' -print -quit)" ]; then

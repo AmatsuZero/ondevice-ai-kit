@@ -1,0 +1,4 @@
+module ODAIFaceCBridgeHeader {
+    header "odai_face_cbridge.h"
+    export *
+}

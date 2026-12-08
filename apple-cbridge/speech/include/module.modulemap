@@ -1,0 +1,4 @@
+module ODAISpeechCBridgeHeader {
+    header "odai_speech_cbridge.h"
+    export *
+}

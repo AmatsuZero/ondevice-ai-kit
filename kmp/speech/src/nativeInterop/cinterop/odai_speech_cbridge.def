@@ -1,0 +1,5 @@
+package = io.ondeviceai.kmp.speech.cbridge
+headers = odai_speech_cbridge.h
+staticLibraries = libODAIKitSpeechCBridge.a
+linkerOpts.ios_arm64 = -framework Foundation -framework AVFoundation -framework Speech
+linkerOpts.ios_simulator_arm64 = -framework Foundation -framework AVFoundation -framework Speech

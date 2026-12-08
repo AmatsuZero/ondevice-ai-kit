@@ -1,0 +1,5 @@
+package = io.ondeviceai.kmp.realtimesr.cbridge
+headers = odai_realtime_sr_cbridge.h
+staticLibraries = libODAIKitRealtimeSRCBridge.a
+linkerOpts.ios_arm64 = -framework Foundation -framework Metal -framework VideoToolbox
+linkerOpts.ios_simulator_arm64 = -framework Foundation -framework Metal -framework VideoToolbox

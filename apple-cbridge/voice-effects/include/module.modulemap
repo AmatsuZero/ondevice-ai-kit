@@ -1,0 +1,4 @@
+module ODAIVoiceEffectsCBridgeHeader {
+    header "odai_voice_effects_cbridge.h"
+    export *
+}

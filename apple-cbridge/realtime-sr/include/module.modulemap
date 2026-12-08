@@ -1,0 +1,4 @@
+module ODAIRealtimeSRCBridgeHeader {
+    header "odai_realtime_sr_cbridge.h"
+    export *
+}
