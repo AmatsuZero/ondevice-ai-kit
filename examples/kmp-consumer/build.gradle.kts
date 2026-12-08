@@ -3,7 +3,10 @@ plugins {
     id("com.android.kotlin.multiplatform.library") version "9.1.0"
 }
 
-val odaiKmpVersion = providers.gradleProperty("odaiKmpVersion").orElse("0.2.0-SNAPSHOT").get()
+val odaiKmpVersion = providers.gradleProperty("odaiSdkVersion")
+    .orElse(providers.gradleProperty("odaiKmpVersion"))
+    .orElse("0.2.0-SNAPSHOT")
+    .get()
 
 kotlin {
     android {

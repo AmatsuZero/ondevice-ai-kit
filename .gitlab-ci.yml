@@ -2,6 +2,7 @@
 # 不跑真机/听感/通知关联/复审/签名——那些保持人工，在清单里如实标 open。
 stages:
   - test
+  - publish
 
 offline-tests:
   stage: test
@@ -45,5 +46,36 @@ ios-native-tests:
       - .ci-konan/
   script:
     - bash tools/probe/ios-native-probe.sh
+  after_script:
+    - bash tools/probe/ios-native-cleanup.sh || echo "cleanup failed (non-fatal)"
+
+# 手动触发：构建全部 8 个 Apple CBridge 静态库、跑 12 个 KMP 模块双端单测、校验依赖闭包并发布至私有 Nexus。
+# 触发时在 GitLab 手动传入 ODAI_SDK_VERSION（如 0.2.0），凭据通过受保护 CI 变量 NEXUS_USERNAME / NEXUS_PASSWORD 注入。
+publish-kmp-nexus:
+  stage: publish
+  tags:
+    - macos
+    - xcode-cas-consumer-9
+  resource_group: macos-shared
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: false
+    - when: never
+  variables:
+    GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.ci-gradle"
+  cache:
+    key:
+      files:
+        - gradle/wrapper/gradle-wrapper.properties
+        - gradle/libs.versions.toml
+      prefix: ios-native-tests-v1
+    paths:
+      - .ci-gradle/caches/
+      - .ci-gradle/wrapper/
+      - .ci-konan/
+  script:
+    - test -n "${ODAI_SDK_VERSION:-}" || (echo "Set ODAI_SDK_VERSION (e.g. 0.2.0) when running manual publish" >&2; exit 1)
+    - bash scripts/publish-kmp-nexus.sh --version "${ODAI_SDK_VERSION}" --upload
   after_script:
     - bash tools/probe/ios-native-cleanup.sh || echo "cleanup failed (non-fatal)"

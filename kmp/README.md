@@ -59,9 +59,55 @@ val modelRes = videoClient.process(
 
 完整独立消费者样例见 [examples/kmp-consumer](../examples/kmp-consumer)。
 
-## 本地构建、发布与验证
+## 本地验证与私有 Nexus 远端发布
+
+仓库已统一接入 UGreen 内部 Nexus 发布配置（[gradle/nexus-publish.gradle.kts](../gradle/nexus-publish.gradle.kts)）：
+- **发布仓库（Maven hosted）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/`
+- **消费仓库（匿名 HTTPS，无需鉴权）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/` 或聚合组 `https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/`
+
+### 1. 业务方接入（零 Swift，匿名拉取）
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-release/")
+            content { includeGroup("io.ondeviceai") }
+        }
+        google()
+        mavenCentral()
+    }
+}
+```
+
+### 2. 本地全量验证与 Nexus Dry-Run 演练
 
 ```sh
-# 一键：构建 8 个 Apple CBridge -> 跑 12 个 KMP 模块双端单测 -> 发布 mavenLocal -> 验证零 Swift 独立消费者
+# 本地 mavenLocal 验证（0.2.0-SNAPSHOT）
 bash scripts/verify-kmp-sdk.sh
+
+# Nexus 发布前 Dry-Run：统一版本号（含 12 个 Android 依赖 + 12 个 KMP 模块共 60 个坐标），
+# 校验发布包内零 -SNAPSHOT 泄漏，并用独立消费者直接从 staging 目录验证消费
+bash scripts/publish-kmp-nexus.sh --version 0.2.0 --dry-run
+```
+
+### 3. 正式上传至私有 Nexus（本地或 GitLab CI 手动任务 `publish-kmp-nexus`）
+
+```sh
+# 凭据仅通过环境变量注入，绝不写入仓库或命令参数历史
+export NEXUS_USERNAME="your-nexus-user"
+export NEXUS_PASSWORD="your-nexus-password"
+
+bash scripts/publish-kmp-nexus.sh --version 0.2.0 --upload
+```
+
+> 禁止覆盖已发布的正式版本；修复必须递增版本号。如需发布 `-SNAPSHOT` 到独立快照仓库，额外设置 `ODAI_NEXUS_SNAPSHOT_URL`。
+
+远端消费验证（匿名拉取已发布版本）：
+
+```sh
+./gradlew -p examples/kmp-consumer :testAndroidHostTest :iosSimulatorArm64Test \
+  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
+  -PuseNexusRepo=true -PodaiSdkVersion=0.2.0
 ```
