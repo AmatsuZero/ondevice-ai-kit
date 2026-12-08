@@ -7,8 +7,11 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.face.FaceDetectionClient
+import io.ondeviceai.kmp.face.mlkit.createMlKitFaceBackend
+import io.ondeviceai.kmp.identity.IdentityCalibrationState
+import io.ondeviceai.kmp.identity.IdentityClient
+import io.ondeviceai.kmp.identity.appleIdentityBridgeAbiVersion
 import io.ondeviceai.kmp.multimodal.MultimodalClient
-import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
 import io.ondeviceai.kmp.realtimesr.RealtimeSRRendererHost
 import io.ondeviceai.kmp.realtimesr.RealtimeSRSelectionOutcome
 import io.ondeviceai.kmp.realtimesr.RealtimeSuperResolutionController
@@ -23,10 +26,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Verifies that a standalone KMP consumer with ZERO Swift code links ALL 6 embedded Apple CBridge
+ * Verifies that a standalone KMP consumer with ZERO Swift code links ALL 8 embedded Apple CBridge
  * static libraries together without duplicate symbols and executes every capability on iOS Simulator.
  */
 class ConsumerIosZeroSwiftTest {
@@ -34,14 +38,16 @@ class ConsumerIosZeroSwiftTest {
     fun zeroSwiftConsumerInvokesAllEmbeddedAppleCapabilities() = runTest {
         val context = OnDeviceAIContext()
 
-        // 1) Offline Video SR (Apple VideoToolbox)
-        val useCase = SuperResolutionUseCase(context)
+        // 1) Offline Video SR: Apple VideoToolbox (SYSTEM) + CuNNy 2x Metal (SHADER)
+        val useCase = SuperResolutionUseCase(context, includeCuNNy = true)
         try {
             val backends = useCase.availableBackends()
-            assertEquals(1, backends.size)
-            assertEquals("apple.videotoolbox.sr", backends.single().info.backendId)
-            assertEquals(CapabilityProviderKind.SYSTEM, backends.single().info.kind)
-            assertEquals(CapabilityStatus.UNAVAILABLE, backends.single().info.status)
+            assertEquals(2, backends.size)
+            val byId = backends.associateBy { it.info.backendId }
+            assertEquals(CapabilityProviderKind.SYSTEM, byId.getValue("apple.videotoolbox.sr").info.kind)
+            assertEquals(CapabilityStatus.UNAVAILABLE, byId.getValue("apple.videotoolbox.sr").info.status)
+            assertEquals(CapabilityProviderKind.SHADER, byId.getValue("cunny.x2").info.kind)
+            assertEquals("cunny", byId.getValue("cunny.x2").info.engineFamily)
 
             val systemError = assertFailsWith<OnDeviceAIError.BackendUnavailable> {
                 useCase.enhanceWithSystem("/tmp/input.mov", scaleFactor = 4)
@@ -53,6 +59,12 @@ class ConsumerIosZeroSwiftTest {
                 useCase.enhanceWithModel("/tmp/input.mov", scaleFactor = 4)
             }
             assertEquals("kind:model", modelError.backendId)
+
+            if (byId.getValue("cunny.x2").info.status == CapabilityStatus.AVAILABLE) {
+                assertFailsWith<OnDeviceAIError.InvalidInput> {
+                    useCase.enhanceWithExplicitBackend("/tmp/nonexistent-consumer.mov", "cunny", scaleFactor = 2)
+                }
+            }
         } finally {
             useCase.close()
         }
@@ -67,12 +79,12 @@ class ConsumerIosZeroSwiftTest {
             override fun applyBackend(backendId: String?, generation: Long) = true
         }
         val controller = RealtimeSuperResolutionController(rtHost)
-        // Strict SYSTEM on Simulator is rejected without silent switch
         assertIs<RealtimeSRSelectionOutcome.Rejected>(
             controller.select(BackendPreference.ByKind(CapabilityProviderKind.SYSTEM)),
         )
 
-        // 3) Face Detection (Apple Vision)
+        // 3) Face Detection (Apple Vision) + ML Kit plugin cleanly null on iOS
+        assertNull(createMlKitFaceBackend())
         val faceClient = FaceDetectionClient.create(context)
         try {
             val faceBackends = faceClient.listBackends()
@@ -99,12 +111,21 @@ class ConsumerIosZeroSwiftTest {
             voiceClient.close()
         }
 
-        // 6) Multimodal facade (pure contract, zero heavy runtime forced)
+        // 6) Multimodal facade
         val mmClient = MultimodalClient.create(context)
         try {
             assertTrue(mmClient.listBackends().isEmpty())
         } finally {
             mmClient.close()
+        }
+
+        // 7) Identity facade (Apple ODAIKitIdentity linked, defaults to UNVERIFIED)
+        assertEquals(1, appleIdentityBridgeAbiVersion())
+        val idClient = IdentityClient.create(context)
+        try {
+            assertEquals(IdentityCalibrationState.UNVERIFIED, idClient.calibrationState)
+        } finally {
+            idClient.close()
         }
     }
 }

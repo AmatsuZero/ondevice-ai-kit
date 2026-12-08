@@ -1,0 +1,4 @@
+module ODAIVideoCuNNyCBridgeHeader {
+    header "odai_video_cunny_cbridge.h"
+    export *
+}

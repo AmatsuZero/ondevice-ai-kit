@@ -18,11 +18,15 @@ KMP_MODULES=(
   :kmp:kmp-core
   :kmp:kmp-video
   :kmp:kmp-video-litert
+  :kmp:kmp-video-cunny
   :kmp:kmp-realtime-sr
   :kmp:kmp-face
+  :kmp:kmp-face-mlkit
   :kmp:kmp-speech
+  :kmp:kmp-speech-system
   :kmp:kmp-voice-effects
   :kmp:kmp-multimodal
+  :kmp:kmp-identity
 )
 
 echo "=== 1) Build Apple CBridge static archives (iphoneos + iphonesimulator) ==="
@@ -38,12 +42,17 @@ python3 scripts/gradle-local.py "${TEST_TASKS[@]}" $GRADLE_FLAGS
 echo "=== 3) Publish native Android deps + all KMP SDK modules to mavenLocal ==="
 PUBLISH_TASKS=(
   :android:sdk-core:publishToMavenLocal
+  :android:model-store:publishToMavenLocal
   :android:video:publishToMavenLocal
   :android:backend-litert-sr:publishToMavenLocal
   :android:face:publishToMavenLocal
+  :android:backend-mlkit:publishToMavenLocal
   :android:speech:publishToMavenLocal
+  :android:backend-system-tts:publishToMavenLocal
+  :android:backend-system-asr:publishToMavenLocal
   :android:voice-effects:publishToMavenLocal
   :android:multimodal:publishToMavenLocal
+  :android:identity:publishToMavenLocal
 )
 for m in "${KMP_MODULES[@]}"; do
   PUBLISH_TASKS+=("${m}:publishToMavenLocal")

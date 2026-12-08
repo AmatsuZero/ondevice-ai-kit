@@ -28,20 +28,28 @@ include(
     ":kmp:kmp-core",
     ":kmp:kmp-video",
     ":kmp:kmp-video-litert",
+    ":kmp:kmp-video-cunny",
     ":kmp:kmp-realtime-sr",
     ":kmp:kmp-face",
+    ":kmp:kmp-face-mlkit",
     ":kmp:kmp-speech",
+    ":kmp:kmp-speech-system",
     ":kmp:kmp-voice-effects",
     ":kmp:kmp-multimodal",
+    ":kmp:kmp-identity",
 )
 project(":kmp:kmp-core").projectDir = file("kmp/core")
 project(":kmp:kmp-video").projectDir = file("kmp/video")
 project(":kmp:kmp-video-litert").projectDir = file("kmp/video-litert")
+project(":kmp:kmp-video-cunny").projectDir = file("kmp/video-cunny")
 project(":kmp:kmp-realtime-sr").projectDir = file("kmp/realtime-sr")
 project(":kmp:kmp-face").projectDir = file("kmp/face")
+project(":kmp:kmp-face-mlkit").projectDir = file("kmp/face-mlkit")
 project(":kmp:kmp-speech").projectDir = file("kmp/speech")
+project(":kmp:kmp-speech-system").projectDir = file("kmp/speech-system")
 project(":kmp:kmp-voice-effects").projectDir = file("kmp/voice-effects")
 project(":kmp:kmp-multimodal").projectDir = file("kmp/multimodal")
+project(":kmp:kmp-identity").projectDir = file("kmp/identity")
 include(":android:sdk-core", ":android:identity")
 include(":android:video", ":android:multimodal")
 include(":android:voice-effects")

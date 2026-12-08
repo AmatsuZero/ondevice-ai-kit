@@ -7,6 +7,7 @@ import io.ondeviceai.kmp.video.VideoBackendDescriptor
 import io.ondeviceai.kmp.video.VideoSuperResolutionClient
 import io.ondeviceai.kmp.video.VideoSuperResolutionRequest
 import io.ondeviceai.kmp.video.VideoSuperResolutionResult
+import io.ondeviceai.kmp.video.cunny.createCuNNyVideoBackend
 import io.ondeviceai.kmp.video.litert.createLiteRtEsrganVideoBackend
 
 /**
@@ -17,16 +18,16 @@ class SuperResolutionUseCase(
     context: OnDeviceAIContext,
     liteRtModelPath: String? = null,
     liteRtOutputDir: String? = null,
+    includeCuNNy: Boolean = true,
 ) {
     private val client = VideoSuperResolutionClient.create(
         context = context,
-        extraBackends = listOfNotNull(
+        extraBackends = buildList {
+            if (includeCuNNy) add(createCuNNyVideoBackend(context, liteRtOutputDir))
             if (liteRtModelPath != null && liteRtOutputDir != null) {
-                createLiteRtEsrganVideoBackend(liteRtModelPath, liteRtOutputDir)
-            } else {
-                null
-            },
-        ),
+                createLiteRtEsrganVideoBackend(liteRtModelPath, liteRtOutputDir)?.let(::add)
+            }
+        },
     )
 
     suspend fun availableBackends(): List<VideoBackendDescriptor> = client.listBackends()

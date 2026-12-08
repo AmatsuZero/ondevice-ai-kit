@@ -1,0 +1,4 @@
+module ODAIIdentityCBridgeHeader {
+    header "odai_identity_cbridge.h"
+    export *
+}

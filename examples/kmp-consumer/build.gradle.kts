@@ -31,11 +31,15 @@ kotlin {
             implementation("io.ondeviceai:kmp-core:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-video:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-video-litert:$odaiKmpVersion")
+            implementation("io.ondeviceai:kmp-video-cunny:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-realtime-sr:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-face:$odaiKmpVersion")
+            implementation("io.ondeviceai:kmp-face-mlkit:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-speech:$odaiKmpVersion")
+            implementation("io.ondeviceai:kmp-speech-system:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-voice-effects:$odaiKmpVersion")
             implementation("io.ondeviceai:kmp-multimodal:$odaiKmpVersion")
+            implementation("io.ondeviceai:kmp-identity:$odaiKmpVersion")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

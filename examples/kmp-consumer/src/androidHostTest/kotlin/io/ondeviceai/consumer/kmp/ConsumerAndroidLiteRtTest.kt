@@ -5,6 +5,10 @@ import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
+import io.ondeviceai.kmp.face.FaceDetectionClient
+import io.ondeviceai.kmp.face.mlkit.createMlKitFaceBackend
+import io.ondeviceai.kmp.identity.IdentityCalibrationState
+import io.ondeviceai.kmp.identity.IdentityClient
 import io.ondeviceai.kmp.video.VideoSuperResolutionClient
 import io.ondeviceai.kmp.video.VideoSuperResolutionRequest
 import io.ondeviceai.kmp.video.litert.createLiteRtEsrganVideoBackend
@@ -16,7 +20,7 @@ import kotlin.test.assertNotNull
 
 class ConsumerAndroidLiteRtTest {
     @Test
-    fun androidConsumerCanSelectModelBackendExplicitlyFromPublishedArtifacts() = runTest {
+    fun androidConsumerExercisesPublishedLiteRtMlKitAndIdentityArtifacts() = runTest {
         val backend = assertNotNull(
             createLiteRtEsrganVideoBackend(
                 modelPath = "/tmp/nonexistent-esrgan.tflite",
@@ -41,6 +45,21 @@ class ConsumerAndroidLiteRtTest {
             assertEquals(UnavailableReason.MISSING_ASSETS, error.reason)
         } finally {
             client.close()
+        }
+
+        val mlkit = assertNotNull(createMlKitFaceBackend())
+        val faceClient = FaceDetectionClient(listOf(mlkit))
+        try {
+            assertEquals("android.mlkit.face.bundled", faceClient.listBackends().single().backendId)
+        } finally {
+            faceClient.close()
+        }
+
+        val idClient = IdentityClient()
+        try {
+            assertEquals(IdentityCalibrationState.UNVERIFIED, idClient.calibrationState)
+        } finally {
+            idClient.close()
         }
     }
 }

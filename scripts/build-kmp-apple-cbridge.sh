@@ -194,6 +194,45 @@ build_slice() {
     "$obj_dir/ODAIKitAppleVoiceEffects.o" \
     "$obj_dir/ODAIKitVoiceEffectsCBridge.o"
 
+  # 7) ODAIKitVideoCuNNyCBridge -> libODAIKitVideoCuNNyCBridge.a
+  # Note: ODAIKitCore, ODAIKitVideo, and embedded CuNNy Metal shader are provided by dependencies (no duplicate symbols).
+  xcrun swiftc "${common_flags[@]}" \
+    -module-name ODAIKitVideoCuNNyCBridge \
+    -I "$mod_dir" \
+    -I "$ROOT/apple-cbridge/video-cunny/include" \
+    -emit-object -o "$obj_dir/ODAIKitVideoCuNNyCBridge.o" \
+    "$ROOT/apple-cbridge/video-cunny/ODAIKitVideoCuNNyCBridge.swift"
+
+  xcrun libtool -static -o "$slice_dir/libODAIKitVideoCuNNyCBridge.a" \
+    "$obj_dir/ODAIKitVideoCuNNyCBridge.o"
+
+  # 8) ODAIKitModelStore + ODAIKitIdentity + ODAIKitIdentityCBridge -> libODAIKitIdentityCBridge.a
+  xcrun swiftc "${common_flags[@]}" \
+    -module-name ODAIKitModelStore \
+    -I "$mod_dir" \
+    -emit-module -emit-module-path "$mod_dir/ODAIKitModelStore.swiftmodule" \
+    -emit-object -o "$obj_dir/ODAIKitModelStore.o" \
+    "$ROOT"/apple/Sources/ODAIKitModelStore/*.swift
+
+  xcrun swiftc "${common_flags[@]}" \
+    -module-name ODAIKitIdentity \
+    -I "$mod_dir" \
+    -emit-module -emit-module-path "$mod_dir/ODAIKitIdentity.swiftmodule" \
+    -emit-object -o "$obj_dir/ODAIKitIdentity.o" \
+    "$ROOT"/apple/Sources/ODAIKitIdentity/*.swift
+
+  xcrun swiftc "${common_flags[@]}" \
+    -module-name ODAIKitIdentityCBridge \
+    -I "$mod_dir" \
+    -I "$ROOT/apple-cbridge/identity/include" \
+    -emit-object -o "$obj_dir/ODAIKitIdentityCBridge.o" \
+    "$ROOT/apple-cbridge/identity/ODAIKitIdentityCBridge.swift"
+
+  xcrun libtool -static -o "$slice_dir/libODAIKitIdentityCBridge.a" \
+    "$obj_dir/ODAIKitModelStore.o" \
+    "$obj_dir/ODAIKitIdentity.o" \
+    "$obj_dir/ODAIKitIdentityCBridge.o"
+
   echo "Built:"
   ls -lh "$slice_dir"/libODAIKit*CBridge.a
 }
