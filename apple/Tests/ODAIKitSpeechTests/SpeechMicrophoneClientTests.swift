@@ -178,7 +178,12 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         await fulfillment(of: [draining], timeout: 1)
         let returned = expectation(description: "terminal must wait for drain")
         returned.isInverted = true
-        let result = Task { let value = await Result { try await task.result() }; returned.fulfill(); return value }
+        let result = Task<Result<SpeechRecognitionResult, Error>, Never> {
+            let value: Result<SpeechRecognitionResult, Error>
+            do { value = .success(try await task.result()) } catch { value = .failure(error) }
+            returned.fulfill()
+            return value
+        }
         await fulfillment(of: [returned], timeout: 0.05)
         await backend.releaseDrain()
         let outcome = await result.value

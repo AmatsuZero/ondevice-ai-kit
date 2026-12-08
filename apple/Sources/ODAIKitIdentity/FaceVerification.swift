@@ -144,9 +144,12 @@ public actor FaceVerification {
         let clock = monotonicClock
         let started = clock.nowNanos
         task.start { [self] in
-            let result = await Result { () async throws -> VerificationResult in
-                try await self.execute(task, ticket: ticket, probe: probe, template: templateRef,
-                    grant: grant, options: options, backend: selected, binding: binding, started: started)
+            let result: Result<VerificationResult, Error>
+            do {
+                result = .success(try await self.execute(task, ticket: ticket, probe: probe, template: templateRef,
+                    grant: grant, options: options, backend: selected, binding: binding, started: started))
+            } catch {
+                result = .failure(error)
             }
             await ticket.stopSignal.drain()
             await task.drainStopDelivery()

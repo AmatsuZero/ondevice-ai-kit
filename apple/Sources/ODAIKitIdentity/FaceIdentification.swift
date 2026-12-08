@@ -186,9 +186,12 @@ public actor FaceIdentification {
             active = task
             let started = clock.nowNanos
             task.start { [self] in
-                let result = await Result { () async throws -> IdentificationResult in
-                    try await self.execute(task, lease: lease, snapshot: snapshot, probe: probe,
-                        options: options, backend: selected, binding: binding, started: started)
+                let result: Result<IdentificationResult, Error>
+                do {
+                    result = .success(try await self.execute(task, lease: lease, snapshot: snapshot, probe: probe,
+                        options: options, backend: selected, binding: binding, started: started))
+                } catch {
+                    result = .failure(error)
                 }
                 await lease.operationSignal.drain()
                 await task.drainStopDelivery()
