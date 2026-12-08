@@ -119,36 +119,41 @@ flowchart LR
 ```mermaid
 flowchart TD
     Req["调用方传入 BackendPreference"]
-    Auto{"Auto?"}
-    Kind{"ByKind(kind)?"}
-    Exp{"Explicit(id)?"}
-    Prio{"Priority(order)?"}
+    Auto{"Auto 模式"}
+    Kind{"ByKind 按类型"}
+    Exp{"Explicit 指定 ID 或家族"}
+    Prio{"Priority 优先级链"}
 
-    AutoYes["若配置 defaultBackendId 则严格校验该后端;\n否则选取首个 available 后端"]
-    KindYes["按 CapabilityProviderKind 过滤\n(SYSTEM / SHADER / MODEL)\n取首个 available"]
-    ExpYes["先精确匹配 backendId,\n再忽略大小写匹配 engineFamily\n(如 cunny / system / esrgan)"]
-    PrioYes["按顺序以 STRICT 模式逐个尝试,\n命中首个 available 时标记 fellBack=(index > 0)"]
+    AutoYes["若配置 defaultBackendId 则严格校验该后端\n否则选取首个 available 后端"]
+    KindYes["按 CapabilityProviderKind 过滤\nSYSTEM / SHADER / MODEL\n取首个 available"]
+    ExpYes["先精确匹配 backendId\n再忽略大小写匹配 engineFamily\n如 cunny / system / esrgan"]
+    PrioYes["按顺序以 STRICT 模式逐个尝试\n命中首个 available 时标记 fellBack"]
 
-    Fallback{"未命中且 fallback ==\nFALLBACK_ORIGINAL?"}
-    Sel["Selected(backend, fellBack)"]
-    Orig["FallbackOriginal\n(仅实时播放增强等可降级管线使用)"]
-    Rej["Rejected(OnDeviceAIError:\nBackendNotRegistered / BackendUnavailable)"]
+    Fallback{"未命中且允许\nFALLBACK_ORIGINAL"}
+    Sel["Selected：返回实际后端与 fellBack 标记"]
+    Orig["FallbackOriginal\n仅实时播放增强等可降级管线使用"]
+    Rej["Rejected：抛出 OnDeviceAIError\nBackendNotRegistered 或 BackendUnavailable"]
 
     Req --> Auto
-    Auto -->|是| AutoYes --> Sel
+    Auto -->|是| AutoYes
     Auto -->|否| Kind
-    Kind -->|是| KindYes --> Fallback
+    Kind -->|是| KindYes
     Kind -->|否| Exp
-    Exp -->|是| ExpYes --> Fallback
+    Exp -->|是| ExpYes
     Exp -->|否| Prio
-    Prio -->|是| PrioYes --> Fallback
+    Prio -->|是| PrioYes
 
+    AutoYes -->|命中| Sel
+    AutoYes -->|不可用| Rej
     KindYes -->|命中| Sel
+    KindYes -->|未命中| Fallback
     ExpYes -->|命中| Sel
+    ExpYes -->|未命中| Fallback
     PrioYes -->|命中| Sel
+    PrioYes -->|未命中| Fallback
 
     Fallback -->|是| Orig
-    Fallback -->|否 (默认 STRICT)| Rej
+    Fallback -->|否，默认 STRICT| Rej
 ```
 
 **关键保证**：
