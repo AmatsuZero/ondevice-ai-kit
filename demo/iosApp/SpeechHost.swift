@@ -1,14 +1,9 @@
 import Foundation
 import ODAIKitDemo
-#if ODAI_SPEECH_DEMO || ODAI_DEMO_BINDING
-import ODAIKitCore
-import ODAIKitSpeech
-#endif
 #if ODAI_SPEECH_DEMO
 import UIKit
 import Speech
 import AVFAudio
-import ODAIKitAppleSpeech
 #endif
 
 @MainActor
@@ -39,43 +34,35 @@ final class SpeechHost: NSObject, @preconcurrency SpeechBridge, @preconcurrency 
     #if ODAI_SPEECH_DEMO
     static func make() throws -> SpeechHost {
         let inputs = try SpeechInputStore()
-        do {
-            let ttsBackend = AppleAVSpeechBackend()
-            let audioSessionProvider = DemoSpeechAudioSessionProvider()
-            let asrBackend = SpeechLocaleRoutingBackend(isAuthorized: {
-                SFSpeechRecognizer.authorizationStatus() == .authorized
-            }) { locale in
-                try AppleSpeechRecognizerBackend(locale: locale, audioSessionProvider: audioSessionProvider)
-            }
-            let bridge = IOSSpeechBridge(
-                tts: try SpeechSynthesisClient(defaultBackendId: ttsBackend.backendId, backends: [ttsBackend]),
-                asr: try SpeechRecognitionClient(defaultBackendId: asrBackend.backendId, backends: [asrBackend]), inputs: inputs)
-            let picker = SpeechFilePicker()
-            return SpeechHost(inputs: inputs, bridge: bridge, requestAuthorization: { reply in
-                if SFSpeechRecognizer.authorizationStatus() == .authorized { reply(true) }
-                else if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-                    SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { reply(status == .authorized) } }
-                } else { reply(false) }
-            }, requestRecordAuthorization: { reply in
-                let deliver: (Bool) -> Void = { granted in DispatchQueue.main.async { reply(granted) } }
-                if #available(iOS 17, *) {
-                    switch AVAudioApplication.shared.recordPermission {
-                    case .granted: reply(true)
-                    case .undetermined: AVAudioApplication.requestRecordPermission(completionHandler: deliver)
-                    default: reply(false)
-                    }
-                } else {
-                    let session = AVAudioSession.sharedInstance()
-                    switch session.recordPermission {
-                    case .granted: reply(true)
-                    case .undetermined: session.requestRecordPermission(deliver)
-                    default: reply(false)
-                    }
+        let bridge = IosKmpDemoFactoriesKt.createIosKmpSpeechBridge(
+            defaultAsrLocale: "zh-CN",
+            resolveAudioPath: { ref in inputs.path(for: ref) }
+        )
+        let picker = SpeechFilePicker()
+        return SpeechHost(inputs: inputs, bridge: bridge, requestAuthorization: { reply in
+            if SFSpeechRecognizer.authorizationStatus() == .authorized { reply(true) }
+            else if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+                SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { reply(status == .authorized) } }
+            } else { reply(false) }
+        }, requestRecordAuthorization: { reply in
+            let deliver: (Bool) -> Void = { granted in DispatchQueue.main.async { reply(granted) } }
+            if #available(iOS 17, *) {
+                switch AVAudioApplication.shared.recordPermission {
+                case .granted: reply(true)
+                case .undetermined: AVAudioApplication.requestRecordPermission(completionHandler: deliver)
+                default: reply(false)
                 }
-            }, presentPicker: { picker.present(reply: $0) }, openSettings: {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            })
-        } catch { inputs.close(); throw error }
+            } else {
+                let session = AVAudioSession.sharedInstance()
+                switch session.recordPermission {
+                case .granted: reply(true)
+                case .undetermined: session.requestRecordPermission(deliver)
+                default: reply(false)
+                }
+            }
+        }, presentPicker: { picker.present(reply: $0) }, openSettings: {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        })
     }
     #endif
 
@@ -164,63 +151,6 @@ final class SpeechHost: NSObject, @preconcurrency SpeechBridge, @preconcurrency 
         SpeechBridgeFailure(code: code, reason: reason, domain: nil, platformCode: nil)
     }
 }
-
-/// One stable Apple backend ID with request-scoped recognizer languages. The bridge
-/// keeps the shared audio slot; this owner keeps every locale backend until close.
-#if ODAI_SPEECH_DEMO || ODAI_DEMO_BINDING
-@MainActor
-final class SpeechLocaleRoutingBackend: SpeechMicrophoneRecognitionBackend {
-    nonisolated let backendId = "apple.speech.recognizer"
-    nonisolated let capability: SpeechCapability = .asr
-    nonisolated let supportedInputs: [SpeechRecognitionInputKind] = [.audioFile, .microphone]
-
-    private let isAuthorized: @MainActor () -> Bool
-    private let makeBackend: @MainActor (String) throws -> any SpeechMicrophoneRecognitionBackend
-    private var backends: [String: any SpeechMicrophoneRecognitionBackend] = [:]
-    private var closed = false
-
-    init(isAuthorized: @escaping @MainActor () -> Bool,
-         makeBackend: @escaping @MainActor (String) throws -> any SpeechMicrophoneRecognitionBackend) {
-        self.isAuthorized = isAuthorized
-        self.makeBackend = makeBackend
-    }
-
-    func availability() async -> CapabilityAvailability {
-        // The registry asks without a request locale. Report the shared permission
-        // gate here; the requested backend checks its own on-device readiness.
-        let reason: UnavailableReason? = closed ? .closed : (isAuthorized() ? nil : .permissionDenied)
-        return .init(status: reason == nil ? .available : .unavailable,
-            reason: reason, backendId: backendId, minOS: "15.0", offline: true)
-    }
-
-    func recognize(_ request: SpeechRecognitionRequest) async throws -> SpeechRecognitionResult {
-        try await backend(for: request.locale).recognize(request)
-    }
-
-    func startMicrophone(_ request: SpeechMicrophoneRecognitionRequest) async throws
-        -> any SpeechMicrophoneRecognitionTask {
-        try await backend(for: request.locale).startMicrophone(request)
-    }
-
-    func drain() async {
-        for backend in backends.values { await backend.drain() }
-    }
-
-    func close() async {
-        guard !closed else { return }
-        closed = true
-        for backend in backends.values { await backend.close() }
-    }
-
-    private func backend(for locale: String) throws -> any SpeechMicrophoneRecognitionBackend {
-        guard !closed else { throw KitError.closed }
-        if let backend = backends[locale] { return backend }
-        let backend = try makeBackend(locale)
-        backends[locale] = backend
-        return backend
-    }
-}
-#endif
 
 /// The controller owns the host; the Kotlin model must not retain its Swift owner.
 @MainActor

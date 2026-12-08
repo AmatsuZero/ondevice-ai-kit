@@ -76,5 +76,6 @@ interface SpeechAsrBackendProvider {
 
     suspend fun availability(): CapabilityBackendInfo
     suspend fun recognize(request: SpeechAsrRequest): SpeechAsrPayload
+    suspend fun finishMicrophone() {}
     suspend fun close()
 }

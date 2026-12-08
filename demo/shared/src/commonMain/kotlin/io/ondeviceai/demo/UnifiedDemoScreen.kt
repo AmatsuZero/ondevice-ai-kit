@@ -485,7 +485,18 @@ private fun PlaybackEnhancementPage(
                                 state.supportedModes.forEach { mode ->
                                     FilterChip(selected = mode == state.selectedMode,
                                         onClick = { it.selectMode(mode); state = PlaybackDemoState.read(player, actions) },
-                                        label = { Text(if (mode == RealtimeSRMode.ORIGINAL) "原画" else if (mode == RealtimeSRMode.AUTO) "自动" else mode.name) },
+                                        label = {
+                                            Text(
+                                                when (mode) {
+                                                    RealtimeSRMode.ORIGINAL -> "原画"
+                                                    RealtimeSRMode.AUTO -> "自动"
+                                                    RealtimeSRMode.SYSTEM -> "系统 (System)"
+                                                    RealtimeSRMode.CUNNY -> "CuNNy 着色器"
+                                                    RealtimeSRMode.SPATIAL -> "Spatial 着色器"
+                                                    RealtimeSRMode.LITERT -> "LiteRT 端侧模型"
+                                                },
+                                            )
+                                        },
                                         modifier = Modifier.testTag("playback-mode-${mode.name.lowercase()}"))
                                 }
                             }

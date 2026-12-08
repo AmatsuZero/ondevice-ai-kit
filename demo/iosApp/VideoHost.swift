@@ -1,7 +1,5 @@
 import Foundation
 import ODAIKitDemo
-import ODAIKitVideo
-import ODAIKitAppleVideo
 
 @MainActor
 final class VideoHost: NSObject, VideoDemoActions {
@@ -25,11 +23,13 @@ final class VideoHost: NSObject, VideoDemoActions {
     }
     static func make() throws -> VideoHost {
         let store = try VideoInputStore()
-        let backend = AppleVideoToolboxBackend()
-        let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
-        let bridge = IOSVideoBridge(client: client, inputs: store)
+        let bridge = IosKmpDemoFactoriesKt.createIosKmpVideoBridge(
+            outputDirPath: nil,
+            resolveInputPath: { ref in store.path(for: ref) }
+        )
         let picker = VideoFilePicker()
-        return VideoHost(bridge: bridge, store: store, resolveOutput: { bridge.outputURL(reference: $0) },
+        return VideoHost(bridge: bridge, store: store,
+            resolveOutput: { ref in bridge.outputPath(reference: ref).map { URL(fileURLWithPath: $0) } },
             picker: { picker.present(reply: $0) }, presentVideo: VideoFilePicker.play, shareVideo: VideoFilePicker.share)
     }
     func selectVideoFile() {

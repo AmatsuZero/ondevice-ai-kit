@@ -5,8 +5,6 @@ import UniformTypeIdentifiers
 import AVFoundation
 import CryptoKit
 import ODAIKitDemo
-import ODAIKitCore
-import ODAIKitFace
 
 #if ODAI_MULTIMODAL_MLX_DEMO
 extension DemoController {
@@ -52,14 +50,14 @@ final class DemoController: NSObject, ObservableObject, @MainActor DemoActions, 
     private var latestIdentityCameraFrame: CameraFrame?
     private var livenessCapture: Task<Void, Never>?
     private let camera = CameraSource()
-    private var frames = LatestFrameQueue<CameraFrame>()
+    private var frames = DemoLatestFrameQueue<CameraFrame>()
     private var running = false
     private var cameraLifecycle = CameraLifecycle(foreground: UIApplication.shared.applicationState == .active)
     private var cameraStart: Task<Void, Never>?
     private var benchmark: Task<Void, Never>?
     private let photoSubmission = PhotoSubmission()
     @Published var image: UIImage?
-    @Published var faces: [FaceObservation] = []
+    @Published var faces: [BridgeFace] = []
     @Published var report: String?
     @Published var message: String?
     @Published var cameraFrameCount = 0
@@ -123,7 +121,7 @@ final class DemoController: NSObject, ObservableObject, @MainActor DemoActions, 
             #if DEBUG
             if self?.orientationProbePending == true {
                 self?.orientationProbePending = false
-                self?.orientationProbeSize = "\(result.orientedWidth)×\(result.orientedHeight)"
+                self?.orientationProbeSize = "\(result.width)×\(result.height)"
                 self?.orientationProbeStatus = "success"
             }
             #endif
@@ -325,7 +323,7 @@ final class DemoController: NSObject, ObservableObject, @MainActor DemoActions, 
         }
     }
     private func replaceFrameQueue() {
-        let queue = LatestFrameQueue<CameraFrame>()
+        let queue = DemoLatestFrameQueue<CameraFrame>()
         frames = queue
         camera.onFrame = { @Sendable [weak self] image in
             // Each callback captures its generation's queue; only its owner changes frames.
@@ -338,12 +336,12 @@ final class DemoController: NSObject, ObservableObject, @MainActor DemoActions, 
             }
         }
     }
-    private func consume(_ frame: CameraFrame, queue: LatestFrameQueue<CameraFrame>) {
+    private func consume(_ frame: CameraFrame, queue: DemoLatestFrameQueue<CameraFrame>) {
         guard running, queue === frames else { queue.complete(); return }
         latestIdentityCameraFrame = frame
         image = UIImage(cgImage: frame.image); let id = UUID().uuidString; bridge.inputs[id] = IOSFaceBridge.InputEntry(image: frame.image, finished: { [weak self] in self?.finishFrame(queue: queue) }); model.detectFrame(inputId: id, selection: BridgeBackendSelection(backendId: nil))
     }
-    private func finishFrame(queue: LatestFrameQueue<CameraFrame>) {
+    private func finishFrame(queue: DemoLatestFrameQueue<CameraFrame>) {
         queue.complete()
         if running, queue === frames, let next = queue.next() { consume(next, queue: queue) }
     }
@@ -382,7 +380,7 @@ final class DemoController: NSObject, ObservableObject, @MainActor DemoActions, 
                 var warm: [Double] = []; var inference: [Double] = []
                 for index in 0..<35 {
                     try Task.checkCancellation(); let start = DispatchTime.now().uptimeNanoseconds
-                    _ = try await bridge.detector.detect(input: ImageInput(image: cg), options: FaceOptions())
+                    _ = try await bridge.detectOnce(image: cg)
                     let elapsed = Double(DispatchTime.now().uptimeNanoseconds-start)/1_000_000
                     if index < 5 { warm.append(elapsed) } else { inference.append(elapsed) }
                 }

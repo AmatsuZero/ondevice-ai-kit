@@ -1,15 +1,62 @@
 import Foundation
 import AVFoundation
+import AVFAudio
 import Speech
 import ODAIKitCore
 import ODAIKitSpeech
 import ODAIKitAppleSpeech
 import ODAISpeechCBridgeHeader
 
+@MainActor
+private final class CBridgeSpeechAudioSessionProvider: AppleSpeechAudioSessionProvider {
+    private var leased = false
+
+    func acquire() async throws -> any AppleSpeechAudioSessionLease {
+        guard !leased else { throw KitError.busy }
+        leased = true
+        let session = AVAudioSession.sharedInstance()
+        let prevCategory = session.category
+        let prevMode = session.mode
+        let prevOptions = session.categoryOptions
+        var activationAttempted = false
+        do {
+            try session.setCategory(.record, mode: .measurement, options: [])
+            activationAttempted = true
+            try session.setActive(true)
+        } catch {
+            if activationAttempted { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
+            try? session.setCategory(prevCategory, mode: prevMode, options: prevOptions)
+            leased = false
+            throw error
+        }
+        return CBridgeSpeechAudioSessionLease { [weak self] in
+            defer { self?.leased = false }
+            var failure: Error?
+            do { try session.setActive(false, options: [.notifyOthersOnDeactivation]) } catch { failure = error }
+            do { try session.setCategory(prevCategory, mode: prevMode, options: prevOptions) } catch { if failure == nil { failure = error } }
+            if let failure { throw failure }
+        }
+    }
+}
+
+@MainActor
+private final class CBridgeSpeechAudioSessionLease: AppleSpeechAudioSessionLease {
+    private var releaseOp: (() throws -> Void)?
+    init(releaseOp: @escaping () throws -> Void) { self.releaseOp = releaseOp }
+    func release() async throws {
+        let op = releaseOp
+        releaseOp = nil
+        try op?()
+    }
+}
+
 private actor SpeechHandleBox {
     private let defaultLocale: String
     private var ttsBackend: AppleAVSpeechBackend?
-    private var asrBackend: AppleSpeechRecognizerBackend?
+    private var audioSessionProvider: CBridgeSpeechAudioSessionProvider?
+    private var asrBackends: [String: AppleSpeechRecognizerBackend] = [:]
+    private var activeMicTask: (any SpeechMicrophoneRecognitionTask)?
+    private var activeOperationTask: Task<Void, Never>?
     private var closed = false
 
     init(defaultLocale: String) {
@@ -23,11 +70,20 @@ private actor SpeechHandleBox {
         return created
     }
 
-    private func ensureAsr() async -> AppleSpeechRecognizerBackend? {
-        if let existing = asrBackend { return existing }
-        let locale = defaultLocale
-        let created = await MainActor.run { try? AppleSpeechRecognizerBackend(locale: locale) }
-        asrBackend = created
+    private func ensureAudioSessionProvider() async -> CBridgeSpeechAudioSessionProvider {
+        if let existing = audioSessionProvider { return existing }
+        let created = await MainActor.run { CBridgeSpeechAudioSessionProvider() }
+        audioSessionProvider = created
+        return created
+    }
+
+    private func ensureAsr(locale: String) async -> AppleSpeechRecognizerBackend? {
+        let canonical = Locale.canonicalIdentifier(from: locale.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "-", with: "_"))
+        let key = canonical.isEmpty ? defaultLocale : canonical
+        if let existing = asrBackends[key] { return existing }
+        let provider = await ensureAudioSessionProvider()
+        let created = await MainActor.run { try? AppleSpeechRecognizerBackend(locale: key, audioSessionProvider: provider) }
+        if let created { asrBackends[key] = created }
         return created
     }
 
@@ -52,9 +108,6 @@ private actor SpeechHandleBox {
         if closed {
             return CapabilityAvailability(status: .unavailable, reason: .closed, backendId: "apple.speech.recognizer", minOS: "15.0", offline: true)
         }
-        if let existing = asrBackend {
-            return await existing.availability()
-        }
         switch SFSpeechRecognizer.authorizationStatus() {
         case .denied, .restricted:
             return CapabilityAvailability(status: .unavailable, reason: .permissionDenied, backendId: "apple.speech.recognizer", minOS: "15.0", offline: true)
@@ -68,6 +121,10 @@ private actor SpeechHandleBox {
         return CapabilityAvailability(status: .available, backendId: "apple.speech.recognizer", minOS: "15.0", offline: true)
     }
 
+    func setActiveOperationTask(_ task: Task<Void, Never>?) {
+        activeOperationTask = task
+    }
+
     func speak(text: String, locale: String, voiceId: String?) async throws -> SpeechSynthesisResult {
         if closed { throw SpeechClientError.closed }
         let backend = await ensureTts()
@@ -76,17 +133,47 @@ private actor SpeechHandleBox {
 
     func recognize(audioPath: String, locale: String) async throws -> SpeechRecognitionResult {
         if closed { throw SpeechClientError.closed }
-        guard let backend = await ensureAsr() else {
+        guard let backend = await ensureAsr(locale: locale) else {
             throw SpeechClientError.backendUnavailable(capability: .asr, backendId: "apple.speech.recognizer", reason: .unsupportedDevice)
         }
         let request = try SpeechRecognitionRequest(locale: locale, audioFile: URL(fileURLWithPath: audioPath))
         return try await backend.recognize(request)
     }
 
+    func recognizeMicrophone(locale: String) async throws -> SpeechRecognitionResult {
+        if closed { throw SpeechClientError.closed }
+        guard let backend = await ensureAsr(locale: locale) else {
+            throw SpeechClientError.backendUnavailable(capability: .asr, backendId: "apple.speech.recognizer", reason: .unsupportedDevice)
+        }
+        let request = try SpeechMicrophoneRecognitionRequest(locale: locale)
+        let micTask = try await backend.startMicrophone(request)
+        activeMicTask = micTask
+        defer {
+            activeMicTask = nil
+        }
+        return try await micTask.result()
+    }
+
+    func finishMicrophone() async {
+        await activeMicTask?.finishInput()
+    }
+
+    func cancelActive() async {
+        activeOperationTask?.cancel()
+        await activeMicTask?.cancel()
+    }
+
     func close() async {
         closed = true
+        activeOperationTask?.cancel()
+        activeOperationTask = nil
+        if let mic = activeMicTask {
+            activeMicTask = nil
+            await mic.cancel()
+        }
         if let ttsBackend { await ttsBackend.close() }
-        if let asrBackend { await asrBackend.close() }
+        for backend in asrBackends.values { await backend.close() }
+        asrBackends.removeAll()
     }
 }
 
@@ -215,7 +302,7 @@ public func odai_speech_speak(
     let voiceStr = voiceId.map { String(cString: $0) }.flatMap { $0.isEmpty ? nil : $0 }
     let box = Unmanaged<SpeechHandleBox>.fromOpaque(handle).takeUnretainedValue()
     let ctxBits = ctx.map { UInt(bitPattern: $0) } ?? 0
-    Task {
+    let task = Task {
         let rawCtx = ctxBits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: ctxBits)
         do {
             let res = try await box.speak(text: textStr, locale: localeStr, voiceId: voiceStr)
@@ -231,6 +318,7 @@ public func odai_speech_speak(
             mapped.detail.withCString { cb(rawCtx, nil, nil, mapped.code, mapped.reason, $0) }
         }
     }
+    Task { await box.setActiveOperationTask(task) }
 }
 
 @_cdecl("odai_speech_recognize_file")
@@ -250,7 +338,7 @@ public func odai_speech_recognize_file(
     let localeStr = String(cString: locale)
     let box = Unmanaged<SpeechHandleBox>.fromOpaque(handle).takeUnretainedValue()
     let ctxBits = ctx.map { UInt(bitPattern: $0) } ?? 0
-    Task {
+    let task = Task {
         let rawCtx = ctxBits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: ctxBits)
         do {
             let res = try await box.recognize(audioPath: pathStr, locale: localeStr)
@@ -264,6 +352,53 @@ public func odai_speech_recognize_file(
             mapped.detail.withCString { cb(rawCtx, nil, nil, 0, 0, mapped.code, mapped.reason, $0) }
         }
     }
+    Task { await box.setActiveOperationTask(task) }
+}
+
+@_cdecl("odai_speech_recognize_microphone")
+public func odai_speech_recognize_microphone(
+    _ handle: UnsafeMutableRawPointer?,
+    _ locale: UnsafePointer<CChar>?,
+    _ ctx: UnsafeMutableRawPointer?,
+    _ cb: odai_speech_asr_cb?
+) {
+    guard let cb else { return }
+    guard let handle, let locale else {
+        "invalid microphone asr arguments".withCString { cb(ctx, nil, nil, 0, 0, 4, -1, $0) }
+        return
+    }
+    let localeStr = String(cString: locale)
+    let box = Unmanaged<SpeechHandleBox>.fromOpaque(handle).takeUnretainedValue()
+    let ctxBits = ctx.map { UInt(bitPattern: $0) } ?? 0
+    let task = Task {
+        let rawCtx = ctxBits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: ctxBits)
+        do {
+            let res = try await box.recognizeMicrophone(locale: localeStr)
+            res.backendId.withCString { idC in
+                res.transcript.withCString { textC in
+                    cb(rawCtx, idC, textC, res.confidence != nil ? 1 : 0, res.confidence ?? 0, 0, -1, nil)
+                }
+            }
+        } catch {
+            let mapped = mapError(error)
+            mapped.detail.withCString { cb(rawCtx, nil, nil, 0, 0, mapped.code, mapped.reason, $0) }
+        }
+    }
+    Task { await box.setActiveOperationTask(task) }
+}
+
+@_cdecl("odai_speech_finish_microphone")
+public func odai_speech_finish_microphone(_ handle: UnsafeMutableRawPointer?) {
+    guard let handle else { return }
+    let box = Unmanaged<SpeechHandleBox>.fromOpaque(handle).takeUnretainedValue()
+    Task { await box.finishMicrophone() }
+}
+
+@_cdecl("odai_speech_cancel_active")
+public func odai_speech_cancel_active(_ handle: UnsafeMutableRawPointer?) {
+    guard let handle else { return }
+    let box = Unmanaged<SpeechHandleBox>.fromOpaque(handle).takeUnretainedValue()
+    Task { await box.cancelActive() }
 }
 
 @_cdecl("odai_speech_close")

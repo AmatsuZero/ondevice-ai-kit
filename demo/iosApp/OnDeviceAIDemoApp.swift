@@ -1,6 +1,5 @@
 import SwiftUI
 import ODAIKitDemo
-import ODAIKitFace
 @MainActor
 struct SharedControls: UIViewControllerRepresentable {
     let controller: DemoController
@@ -32,10 +31,10 @@ private struct UnifiedFacePreview: View {
                 if let image = controller.image, let cg = image.cgImage {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                    if let transform = try? ImageGeometry.preview(imageWidth: cg.width, imageHeight: cg.height,
+                    if let transform = DemoPreviewTransform.preview(imageWidth: cg.width, imageHeight: cg.height,
                         viewWidth: geometry.size.width, viewHeight: geometry.size.height, mirrored: false) {
                         ForEach(Array(controller.faces.enumerated()), id: \.offset) { _, face in
-                            let point = transform.apply(FacePoint(x: face.box.x, y: face.box.y))
+                            let point = transform.apply(x: face.box.x, y: face.box.y)
                             Rectangle().stroke(Color.green, lineWidth: 2)
                                 .frame(width: face.box.width * abs(transform.scaleX), height: face.box.height * transform.scaleY)
                                 .position(x: point.x + face.box.width * abs(transform.scaleX) / 2,

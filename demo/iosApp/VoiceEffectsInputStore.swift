@@ -1,6 +1,12 @@
 import Foundation
 
-@MainActor final class VoiceEffectsInputStore: IOSVoiceEffectsInputProvider {
+@MainActor
+protocol DemoVoiceEffectsInputLease: AnyObject {
+    var url: URL { get }
+    func release() async
+}
+
+@MainActor final class VoiceEffectsInputStore {
     private final class Entry {
         let url: URL; var readers = 0; var retired = false
         init(_ url: URL) { self.url = url }
@@ -10,7 +16,7 @@ import Foundation
         let reference = "input-\(UUID().uuidString)"; entries[reference] = Entry(url); return reference
     }
     func url(_ reference: String?) -> URL? { reference.flatMap { entries[$0]?.url } }
-    func acquire(reference: String) throws -> any IOSVoiceEffectsInputLease {
+    func acquire(reference: String) throws -> any DemoVoiceEffectsInputLease {
         guard let entry = entries[reference], !entry.retired else { throw VoiceEffectsWave.Failure.unsupportedOrInvalidWAV }
         entry.readers += 1
         return Lease(url: entry.url) { [self] in
@@ -31,7 +37,7 @@ import Foundation
         }.value
         if removed, entries[reference] === entry { entries.removeValue(forKey: reference) }
     }
-    private final class Lease: IOSVoiceEffectsInputLease {
+    private final class Lease: DemoVoiceEffectsInputLease {
         let url: URL
         var done: (() async -> Void)?
         init(url: URL, done: @escaping () async -> Void) { self.url = url; self.done = done }

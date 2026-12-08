@@ -2,15 +2,23 @@ package io.ondeviceai.demo
 
 import androidx.compose.runtime.*
 import io.ondeviceai.binding.*
+import io.ondeviceai.demo.kmp.PreferenceAwareVideoBridge
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.video.VideoBackendDescriptor
 
 enum class VideoPhase { IDLE, RUNNING, CANCELLING, SUCCEEDED, FAILED, CANCELLED }
 data class VideoState(
     val phase: VideoPhase = VideoPhase.IDLE,
     val backends: List<VideoBridgeBackend> = emptyList(),
+    val descriptors: List<VideoBackendDescriptor> = emptyList(),
     val refreshing: Boolean = false,
     val importing: Boolean = false,
     val queryFailure: VideoBridgeFailure? = null,
     val selection: VideoBridgeSelection = VideoBridgeSelection.Default,
+    val preference: BackendPreference = BackendPreference.Auto,
+    val scaleFactor: Int = 4,
     val audioPolicy: VideoBridgeAudioPolicy = VideoBridgeAudioPolicy.PRESERVE,
     val inputReference: String? = null,
     val inputDisplayName: String? = null,
@@ -49,6 +57,7 @@ class VideoViewModel(private val bridge: VideoBridge) {
     private var query: BridgeTask? = null
     private val retired = mutableSetOf<String>()
     private val releasing = mutableSetOf<String>()
+    private var userCustomizedScale = false
 
     fun refreshBackends() {
         if (state.closed) return
@@ -59,7 +68,19 @@ class VideoViewModel(private val bridge: VideoBridge) {
         fun terminal(backends: List<VideoBridgeBackend> = state.backends, failure: VideoBridgeFailure? = null) {
             if (completed || state.closed || ticket != queryGeneration) return
             completed = true; query = null
-            state = state.copy(backends = backends, refreshing = false, queryFailure = failure)
+            val descriptors = (bridge as? PreferenceAwareVideoBridge)?.lastDescriptors ?: state.descriptors
+            val nextScale = if (!userCustomizedScale && state.preference == BackendPreference.Auto) {
+                recommendedScale(state.preference, descriptors, state.scaleFactor)
+            } else {
+                state.scaleFactor
+            }
+            state = state.copy(
+                backends = backends,
+                descriptors = descriptors,
+                scaleFactor = nextScale,
+                refreshing = false,
+                queryFailure = failure,
+            )
         }
         val handle = bridge.queryBackends(object : VideoBridgeBackendsCallback {
             override fun onResult(backends: List<VideoBridgeBackend>) = terminal(backends)
@@ -71,8 +92,40 @@ class VideoViewModel(private val bridge: VideoBridge) {
 
     fun selectBackend(selection: VideoBridgeSelection) {
         if (state.closed || selection == state.selection) return
-        cancel(); clearOutput(); state = state.copy(selection = selection)
+        val pref = when (selection) {
+            VideoBridgeSelection.Default -> BackendPreference.Auto
+            is VideoBridgeSelection.Explicit -> BackendPreference.Explicit(selection.backendId)
+        }
+        cancel(); clearOutput()
+        state = state.copy(
+            selection = selection,
+            preference = pref,
+            scaleFactor = if (userCustomizedScale) state.scaleFactor else recommendedScale(pref, state.descriptors, state.scaleFactor),
+        )
     }
+
+    fun selectPreference(preference: BackendPreference) {
+        if (state.closed || preference == state.preference) return
+        val syncedSelection = when (preference) {
+            is BackendPreference.Explicit -> VideoBridgeSelection.Explicit(preference.id)
+            else -> VideoBridgeSelection.Default
+        }
+        cancel(); clearOutput()
+        userCustomizedScale = false
+        state = state.copy(
+            preference = preference,
+            selection = syncedSelection,
+            scaleFactor = recommendedScale(preference, state.descriptors, state.scaleFactor),
+        )
+    }
+
+    fun selectScaleFactor(scaleFactor: Int) {
+        if (state.closed || scaleFactor < 2 || scaleFactor == state.scaleFactor) return
+        cancel(); clearOutput()
+        userCustomizedScale = true
+        state = state.copy(scaleFactor = scaleFactor)
+    }
+
     fun selectAudioPolicy(policy: VideoBridgeAudioPolicy) {
         if (state.closed || policy == state.audioPolicy) return
         cancel(); clearOutput(); state = state.copy(audioPolicy = policy)
@@ -99,25 +152,61 @@ class VideoViewModel(private val bridge: VideoBridge) {
         val ticket = ++generation
         pending = true; active = null
         state = state.copy(phase = VideoPhase.RUNNING, progress = null, failure = null)
-        val handle = bridge.process(VideoBridgeRequest(input, 4, state.audioPolicy), state.selection,
-            object : VideoBridgeProcessCallback {
-                override fun onProgress(progress: VideoBridgeProgress) {
-                    if (pending && ticket == generation && state.phase == VideoPhase.RUNNING && !state.closed &&
-                        progress.completedFrames >= (state.progress?.completedFrames ?: -1)) state = state.copy(progress = progress)
+        val request = VideoBridgeRequest(input, state.scaleFactor, state.audioPolicy)
+        val callback = object : VideoBridgeProcessCallback {
+            override fun onProgress(progress: VideoBridgeProgress) {
+                if (pending && ticket == generation && state.phase == VideoPhase.RUNNING && !state.closed &&
+                    progress.completedFrames >= (state.progress?.completedFrames ?: -1)) state = state.copy(progress = progress)
+            }
+            override fun onResult(output: VideoBridgeOutput) {
+                if (!pending || ticket != generation) {
+                    if (state.output?.reference != output.reference) retire(output.reference)
+                    return
                 }
-                override fun onResult(output: VideoBridgeOutput) {
-                    if (!pending || ticket != generation) {
-                        if (state.output?.reference != output.reference) retire(output.reference)
-                        return
-                    }
-                    if (state.closed || state.phase == VideoPhase.CANCELLING) {
-                        retire(output.reference); terminal(ticket, VideoPhase.CANCELLED)
-                    } else terminal(ticket, VideoPhase.SUCCEEDED, output = output)
-                }
-                override fun onFailure(failure: VideoBridgeFailure) = terminal(ticket, VideoPhase.FAILED, failure = failure)
-                override fun onCancelled() = terminal(ticket, VideoPhase.CANCELLED)
-            })
+                if (state.closed || state.phase == VideoPhase.CANCELLING) {
+                    retire(output.reference); terminal(ticket, VideoPhase.CANCELLED)
+                } else terminal(ticket, VideoPhase.SUCCEEDED, output = output)
+            }
+            override fun onFailure(failure: VideoBridgeFailure) = terminal(ticket, VideoPhase.FAILED, failure = failure)
+            override fun onCancelled() = terminal(ticket, VideoPhase.CANCELLED)
+        }
+        val handle = if (bridge is PreferenceAwareVideoBridge) {
+            bridge.processWithPreference(request, state.preference, callback)
+        } else {
+            bridge.process(request, state.selection, callback)
+        }
         if (pending && generation == ticket) { active = handle; if (state.phase == VideoPhase.CANCELLING || state.closed) handle.cancel() }
+    }
+
+    private fun recommendedScale(
+        preference: BackendPreference,
+        descriptors: List<VideoBackendDescriptor>,
+        fallback: Int,
+    ): Int = when (preference) {
+        is BackendPreference.ByKind -> {
+            descriptors.firstOrNull { it.info.kind == preference.kind }?.supportedScaleFactors?.firstOrNull()
+                ?: when (preference.kind) {
+                    CapabilityProviderKind.SHADER -> 2
+                    CapabilityProviderKind.SYSTEM, CapabilityProviderKind.MODEL -> 4
+                }
+        }
+        is BackendPreference.Explicit -> {
+            descriptors.firstOrNull {
+                it.info.backendId.equals(preference.id, ignoreCase = true) ||
+                    it.info.engineFamily.equals(preference.id, ignoreCase = true)
+            }?.supportedScaleFactors?.firstOrNull()
+                ?: if (preference.id.contains("cunny", ignoreCase = true)) 2 else fallback
+        }
+        BackendPreference.Auto -> {
+            descriptors.firstOrNull { it.info.status == CapabilityStatus.AVAILABLE }
+                ?.supportedScaleFactors?.firstOrNull()
+                ?: fallback
+        }
+        is BackendPreference.Priority -> {
+            descriptors.firstOrNull { it.info.status == CapabilityStatus.AVAILABLE }
+                ?.supportedScaleFactors?.firstOrNull()
+                ?: fallback
+        }
     }
 
     fun cancel() {

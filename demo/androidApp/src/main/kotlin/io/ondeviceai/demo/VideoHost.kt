@@ -14,8 +14,8 @@ class VideoHost(
 ) : VideoDemoActions, VideoModelSetupDemoActions {
     override val canImportVideoModel get() = importModel != null
     override val videoProfileDescription get() = if (canImportVideoModel)
-        "Android CPU 逐帧 4×：H.264、BT.709 SDR、偶数尺寸 16×16 至 320×180、最多 2 秒/48 帧。可保留单条 AAC。逐帧 ESRGAN 不提供时域增强，CPU 处理可能较慢。"
-        else "Android 视频超分后端未接入。"
+        "Android 支持 CuNNy 2× 着色器（GLES 3.1，开箱即用）与 LiteRT ESRGAN 4× 模型（需导入 ESRGAN.tflite）；可在上方显式选择能力类型与倍率。"
+        else "Android 支持 CuNNy 2× 着色器（GLES 3.1，开箱即用）。"
     override fun importVideoModel() { if (!closed && foreground && model.state.controlsEnabled) importModel?.invoke() }
 
     val model = VideoViewModel(bridge)

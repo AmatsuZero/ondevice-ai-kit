@@ -3,8 +3,6 @@ import UIKit
 import UniformTypeIdentifiers
 import AVFAudio
 import AVFoundation
-import ODAIKitVoiceEffects
-import ODAIKitAppleVoiceEffects
 @preconcurrency import ODAIKitDemo
 
 struct VoiceEffectsDemoSheet: UIViewControllerRepresentable {
@@ -44,7 +42,7 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
     private let walkieLink: IOSWalkieLink
     private let walkieAudio: IOSWalkieAudio
     let walkieController: WalkieController
-    private var bridge: IOSVoiceEffectsBridge?
+    private var bridge: KmpVoiceEffectsBridge?
     private(set) var model: VoiceEffectsViewModel?
     private(set) var preparationState = DemoHostState.preparing
     var recordSink: ((DemoCapabilityId, DemoRecordOutcome, String) -> Void)? {
@@ -66,7 +64,7 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
     private var playingReference: String?
     private var playbackID: UUID?
     private var preparingPlayback = Set<UUID>()
-    private var playbackHolds: [UUID: (String?, (any IOSVoiceEffectsInputLease)?)] = [:]
+    private var playbackHolds: [UUID: (String?, (any DemoVoiceEffectsInputLease)?)] = [:]
     private var exportReference: String?
     private var pickerIsExport = false
     private weak var activePicker: UIDocumentPickerViewController?
@@ -113,8 +111,10 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
                 let directory = root.appendingPathComponent("outputs", isDirectory: true)
                 try await Task.detached { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }.value
                 guard !closed else { return }
-                let client = try VoiceEffectsClient(backend: AppleVoiceEffectsBackend(), outputDirectory: directory)
-                let bridge = IOSVoiceEffectsBridge(client: client, inputs: inputs); self.bridge = bridge
+                let bridge = IosKmpDemoFactoriesKt.createIosKmpVoiceEffectsBridge(
+                    outputDirPath: directory.path,
+                    resolveInputPath: { [weak self] ref in self?.inputs.url(ref)?.path }
+                ); self.bridge = bridge
                 #if ODAI_OPENVOICE_DEMO
                 let assets = Bundle.main.resourceURL!.appendingPathComponent("OpenVoice", isDirectory: true)
                 let renderer = OpenVoiceTimbres(assets: assets, directory: directory, inputs: inputs)
@@ -448,7 +448,7 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
     func readVoiceWave(reference: String, reply: any VoiceWaveReply) {
         guard let model, !closed else { reply.ready(wave: nil); return }
         var heldOutput = false
-        var lease: (any IOSVoiceEffectsInputLease)?
+        var lease: (any DemoVoiceEffectsInputLease)?
         let url: URL?
         if let output = outputURL(reference), model.holdOutput(reference: reference) {
             heldOutput = true; url = output
@@ -473,13 +473,13 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
         #if ODAI_OPENVOICE_DEMO
         if let url = (timbres as? OpenVoiceTimbres)?.outputURL(reference) { return url }
         #endif
-        return bridge?.outputURL(reference: reference)
+        return bridge?.outputPath(reference: reference).map { URL(fileURLWithPath: $0) }
     }
     func playResult(reference: String) {
         guard let url = outputURL(reference), model?.holdOutput(reference: reference) == true else { return }
         play(url, reference: reference, input: nil)
     }
-    private func play(_ url: URL, reference: String?, input: (any IOSVoiceEffectsInputLease)?,
+    private func play(_ url: URL, reference: String?, input: (any DemoVoiceEffectsInputLease)?,
                       fraction: Float = 0, track: String? = nil) {
         stopPlayback()
         guard let model, model.state.controlsEnabled, !closed, UIApplication.shared.applicationState == .active else {

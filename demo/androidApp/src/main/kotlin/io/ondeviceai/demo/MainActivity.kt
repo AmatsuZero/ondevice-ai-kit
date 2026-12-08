@@ -39,6 +39,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.ondeviceai.binding.*
+import io.ondeviceai.demo.kmp.KmpVideoBridge
+import io.ondeviceai.demo.kmp.createAndroidKmpVideoBridge
 import io.ondeviceai.face.*
 import io.ondeviceai.mlkit.MLKitFaceDetector
 import io.ondeviceai.systemtts.AndroidTextToSpeechBackend
@@ -130,7 +132,7 @@ class MainActivity:ComponentActivity(),DemoActions,IdentityDemoActions {
         }
     }
     private var videoInputs: VideoInputStore? = null
-    private var videoBridge: AndroidVideoBridge? = null
+    private var videoBridge: KmpVideoBridge? = null
     private var videoImport: Job? = null
     private val videoModelPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && ::videoHost.isInitialized && videoHost.model.state.controlsEnabled) {
@@ -210,13 +212,17 @@ class MainActivity:ComponentActivity(),DemoActions,IdentityDemoActions {
             identityModel = IdentityViewModel(UnavailableIdentityBridge())
             identityProbeFactory = null
         }
-        if (DemoVideoBackendFactory.enabled) {
-            val store = VideoInputStore(File(cacheDir, "video-input-${UUID.randomUUID()}"))
-            videoInputs = store
-            videoBridge = AndroidVideoBridge(DemoVideoBackendFactory.create(
-                File(noBackupFilesDir, "video-sr/ESRGAN.tflite"), File(cacheDir, "video-output")), store, lifecycleScope)
-        }
-        videoHost = VideoHost(bridge = videoBridge ?: UnavailableVideoBridge(),
+        val store = VideoInputStore(File(cacheDir, "video-input-${UUID.randomUUID()}"))
+        videoInputs = store
+        val kmpVideo = createAndroidKmpVideoBridge(
+            context = applicationContext,
+            outputDirPath = File(cacheDir, "video-output").absolutePath,
+            modelFilePath = File(noBackupFilesDir, "video-sr/ESRGAN.tflite").absolutePath,
+            enableLiteRtSr = DemoVideoBackendFactory.enabled,
+            resolveInputPath = store::filePath,
+        )
+        videoBridge = kmpVideo
+        videoHost = VideoHost(bridge = kmpVideo,
             selectFile = { reply ->
                 if (videoPickerReply != null || videoImport?.isActive == true) reply(null, null)
                 else { videoPickerReply = reply; videoPicker.launch("video/*") }
@@ -444,7 +450,6 @@ class MainActivity:ComponentActivity(),DemoActions,IdentityDemoActions {
     }
 
     private fun videoStatus(): DemoCapabilityStatus = when {
-        !DemoVideoBackendFactory.enabled -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_HOST, "视频 Host 未接入")
         videoHost.model.state.backends.any { it.availability.available } -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.READY)
         videoHost.model.state.backends.isEmpty() && videoHost.model.state.queryFailure == null -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.NOT_QUERIED)
         else -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_BACKEND, videoHost.model.state.queryFailure?.reason)
@@ -538,7 +543,7 @@ class MainActivity:ComponentActivity(),DemoActions,IdentityDemoActions {
     }
     override fun exportReport(json:String){report=json;reportPicker.launch("odai-benchmark.json")}
     private fun exportVideo(reference: String, share: Boolean) {
-        val source = videoBridge?.outputFile(reference) ?: return
+        val source = videoBridge?.outputPath(reference)?.let(::File) ?: return
         val reader = try { source.inputStream() } catch (_: Exception) { message = "无法读取视频结果"; return }
         // Opening the descriptor while the UI owns the lease keeps bytes readable after unlink.
         @OptIn(ExperimentalCoroutinesApi::class)

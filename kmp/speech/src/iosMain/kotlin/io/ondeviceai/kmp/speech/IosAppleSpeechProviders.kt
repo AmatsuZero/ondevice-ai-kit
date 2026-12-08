@@ -9,11 +9,14 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_asr_availability
+import io.ondeviceai.kmp.speech.cbridge.odai_speech_cancel_active
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_close
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_create_default
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_destroy
+import io.ondeviceai.kmp.speech.cbridge.odai_speech_finish_microphone
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_handle_t
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_recognize_file
+import io.ondeviceai.kmp.speech.cbridge.odai_speech_recognize_microphone
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_speak
 import io.ondeviceai.kmp.speech.cbridge.odai_speech_tts_availability
 import kotlinx.cinterop.ByteVar
@@ -65,6 +68,7 @@ private class IosAppleTtsProvider(handle: odai_speech_handle_t) : SpeechTtsBacke
         val current = currentHandle() ?: throw OnDeviceAIError.Closed()
         return suspendCancellableCoroutine { cont ->
             val ref = StableRef.create(cont)
+            cont.invokeOnCancellation { odai_speech_cancel_active(current) }
             odai_speech_speak(current, request.text, request.locale, request.voiceId, ref.asCPointer(), staticCFunction(::onSpeechTts))
         }
     }
@@ -93,11 +97,20 @@ private class IosAppleAsrProvider(handle: odai_speech_handle_t) : SpeechAsrBacke
 
     override suspend fun recognize(request: SpeechAsrRequest): SpeechAsrPayload {
         val current = currentHandle() ?: throw OnDeviceAIError.Closed()
-        val path = request.audioPath ?: throw OnDeviceAIError.InvalidInput("audioPath is required for Apple file ASR")
+        val path = request.audioPath
         return suspendCancellableCoroutine { cont ->
             val ref = StableRef.create(cont)
-            odai_speech_recognize_file(current, path, request.locale, ref.asCPointer(), staticCFunction(::onSpeechAsr))
+            cont.invokeOnCancellation { odai_speech_cancel_active(current) }
+            if (path != null) {
+                odai_speech_recognize_file(current, path, request.locale, ref.asCPointer(), staticCFunction(::onSpeechAsr))
+            } else {
+                odai_speech_recognize_microphone(current, request.locale, ref.asCPointer(), staticCFunction(::onSpeechAsr))
+            }
         }
+    }
+
+    override suspend fun finishMicrophone() {
+        currentHandle()?.let { odai_speech_finish_microphone(it) }
     }
 
     override suspend fun close() = closeHandle(lock, { closed }, { closed = true }, { handle }, { handle = null })

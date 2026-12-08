@@ -6,7 +6,8 @@ import android.media.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import io.ondeviceai.binding.*
-import io.ondeviceai.voiceeffects.*
+import io.ondeviceai.demo.kmp.KmpVoiceEffectsBridge
+import io.ondeviceai.demo.kmp.createAndroidKmpVoiceEffectsBridge
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -54,7 +55,7 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) : Voice
         // Permission callbacks never auto-start a live session; the user presses again.
         if (!granted && foreground && !destroyed) liveSession.refresh()
     }
-    private lateinit var bridge: AndroidVoiceEffectsBridge
+    private lateinit var bridge: KmpVoiceEffectsBridge
     lateinit var model: VoiceEffectsViewModel
         private set
     private val inputs = mutableMapOf<String, File>()
@@ -168,8 +169,11 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) : Voice
             }
         }
         inputProvider = provider
-        bridge = AndroidVoiceEffectsBridge(VoiceEffectsClient(WindowedPitchVoiceEffectsBackend(),
-            File(activity.cacheDir, "voice-output-${UUID.randomUUID()}")), provider, scope)
+        bridge = createAndroidKmpVoiceEffectsBridge(
+            context = activity.applicationContext,
+            outputDirPath = File(activity.cacheDir, "voice-output-${UUID.randomUUID()}").absolutePath,
+            resolveInputPath = { ref -> inputs[ref]?.absolutePath },
+        )
         timbres = AndroidOpenVoiceTimbres(activity.applicationContext, provider, scope)
         model = VoiceEffectsViewModel(bridge, timbres)
         scope.launch {
@@ -424,7 +428,7 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) : Voice
         val position = try { current.currentPosition } catch (_: Exception) { return -1f }
         return (position.toFloat() / duration).coerceIn(0f, 1f)
     }
-    private fun outputFile(reference: String) = timbres.outputFile(reference) ?: bridge.outputFile(reference)
+    private fun outputFile(reference: String) = timbres.outputFile(reference) ?: bridge.outputPath(reference)?.let(::File)
     override fun playResult(reference: String) {
         val file = outputFile(reference) ?: return
         if (model.holdOutput(reference)) play(file,reference)

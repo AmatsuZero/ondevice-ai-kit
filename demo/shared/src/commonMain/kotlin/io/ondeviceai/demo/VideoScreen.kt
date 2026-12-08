@@ -7,6 +7,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.ondeviceai.binding.*
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+
+private fun CapabilityProviderKind.displayLabel(): String = when (this) {
+    CapabilityProviderKind.SYSTEM -> "系统"
+    CapabilityProviderKind.SHADER -> "着色器"
+    CapabilityProviderKind.MODEL -> "端侧模型"
+}
+
+private fun BackendPreference.displaySummary(): String = when (this) {
+    BackendPreference.Auto -> "自动选择（按当前可用后端）"
+    is BackendPreference.ByKind -> "按类型：${kind.displayLabel()}（严格不静默回退）"
+    is BackendPreference.Explicit -> "指定后端：$id（严格）"
+    is BackendPreference.Priority -> "优先级：${order.joinToString(" → ")}"
+}
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -40,7 +56,7 @@ fun VideoScreen(
             val profileDescription = setup?.videoProfileDescription
             Text(
                 if (profileDescription != null) "当前要求：$profileDescription"
-                else "当前要求：Apple 视频超分后端限 iOS 26+ 支持的物理设备；320×180 · 24 fps · 1–48 帧 · BT.709 SDR，4× 输出；音轨保留需单条等长 AAC。",
+                else "当前支持：CuNNy 2× 着色器（iOS Metal / Android GLES，开箱即用）；Apple VideoToolbox 4× 系统后端（iOS 26+ 物理设备）；Android LiteRT ESRGAN 4× 模型后端。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (setup?.canImportVideoModel == true) {
                 OutlinedButton(onClick = setup::importVideoModel, enabled = state.controlsEnabled) { Text("导入超分模型") }
@@ -51,11 +67,85 @@ fun VideoScreen(
 
     Spacer(Modifier.height(12.dp))
 
-    // 2. Processing settings: 4x output dimensions read-only, audio policy selectable.
+    // 2. Explicit KMP SDK BackendPreference selection on the main path.
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("超分能力选择（KMP SDK）", style = MaterialTheme.typography.titleMedium)
+            Text(
+                state.preference.displaySummary(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("video-preference-summary"),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.preference == BackendPreference.Auto,
+                    onClick = { model.selectPreference(BackendPreference.Auto) },
+                    enabled = state.controlsEnabled,
+                    label = { Text("自动") },
+                    modifier = Modifier.testTag("video-pref-auto"),
+                )
+                FilterChip(
+                    selected = state.preference == BackendPreference.ByKind(CapabilityProviderKind.SYSTEM),
+                    onClick = { model.selectPreference(BackendPreference.ByKind(CapabilityProviderKind.SYSTEM)) },
+                    enabled = state.controlsEnabled,
+                    label = { Text("系统超分") },
+                    modifier = Modifier.testTag("video-pref-system"),
+                )
+                FilterChip(
+                    selected = state.preference == BackendPreference.ByKind(CapabilityProviderKind.SHADER),
+                    onClick = { model.selectPreference(BackendPreference.ByKind(CapabilityProviderKind.SHADER)) },
+                    enabled = state.controlsEnabled,
+                    label = { Text("CuNNy 2× 着色器") },
+                    modifier = Modifier.testTag("video-pref-shader"),
+                )
+                FilterChip(
+                    selected = state.preference == BackendPreference.ByKind(CapabilityProviderKind.MODEL),
+                    onClick = { model.selectPreference(BackendPreference.ByKind(CapabilityProviderKind.MODEL)) },
+                    enabled = state.controlsEnabled,
+                    label = { Text("端侧模型") },
+                    modifier = Modifier.testTag("video-pref-model"),
+                )
+            }
+            if (state.descriptors.isNotEmpty()) {
+                Text("已挂载后端（点击可严格指定）：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.descriptors.forEach { desc ->
+                        val info = desc.info
+                        val scales = desc.supportedScaleFactors.joinToString("/") { "${it}×" }
+                        val statusTag = if (info.status == CapabilityStatus.AVAILABLE) "可用" else (info.unavailableReason?.name ?: "不可用")
+                        FilterChip(
+                            selected = state.preference == BackendPreference.Explicit(info.backendId),
+                            onClick = { model.selectPreference(BackendPreference.Explicit(info.backendId)) },
+                            enabled = state.controlsEnabled,
+                            label = { Text("${info.backendId} · ${info.kind.displayLabel()} · $scales ($statusTag)") },
+                            modifier = Modifier.testTag("video-backend-chip-${info.backendId}"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    // 3. Processing settings: scale factor (2x / 4x) & audio policy selectable.
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("处理设置", style = MaterialTheme.typography.titleMedium)
-            Text("输出尺寸（4×，只读）：${state.output?.let { "${it.width}×${it.height}" } ?: "由后端按实际输入回报"}",
+            Text("输出倍率", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(2, 4).forEach { factor ->
+                    FilterChip(
+                        selected = state.scaleFactor == factor,
+                        onClick = { model.selectScaleFactor(factor) },
+                        enabled = state.controlsEnabled,
+                        label = { Text("${factor}× 超分") },
+                        modifier = Modifier.testTag("video-scale-${factor}x"),
+                    )
+                }
+            }
+            Text("输出尺寸（${state.scaleFactor}×）：${state.output?.let { "${it.width}×${it.height}" } ?: "由后端按实际输入回报"}",
                 style = MaterialTheme.typography.bodyMedium)
             Text("音轨", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -71,13 +161,13 @@ fun VideoScreen(
 
     Spacer(Modifier.height(12.dp))
 
-    // 3. Run / progress / cancel, raw phase and the actual error. Never gated by an
+    // 4. Run / progress / cancel, raw phase and the actual error. Never gated by an
     //    invented availability flag; enabling follows the ViewModel's controlsEnabled.
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = model::process, enabled = state.controlsEnabled && state.inputReference != null,
                 modifier = Modifier.testTag("video-process")) {
-                Text(if (state.output != null) "重新 4× 超分" else "开始 4× 超分")
+                Text(if (state.output != null) "重新 ${state.scaleFactor}× 超分" else "开始 ${state.scaleFactor}× 超分")
             }
             if ((state.phase == VideoPhase.RUNNING || state.phase == VideoPhase.CANCELLING) && !state.closed) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -145,11 +235,19 @@ fun VideoScreen(
         Spacer(Modifier.height(12.dp))
     }
 
-    // 4. Result output: playback / share / save / explicit cleanup, only with a real output.
+    // 5. Result output: playback / share / save / explicit cleanup, only with a real output.
     state.output?.let { output ->
+        val kindLabel = state.descriptors.firstOrNull { it.info.backendId == output.backendId }
+            ?.info?.kind?.displayLabel()
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("处理结果", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "实际执行后端：${output.backendId}${kindLabel?.let { "（$it）" } ?: ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("video-output-backend"),
+                )
                 Text("${output.width}×${output.height} · ${output.frameCount} 帧 · ${output.durationSeconds} 秒 · 音轨 ${output.audioTrackCount}",
                     Modifier.testTag("video-output"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

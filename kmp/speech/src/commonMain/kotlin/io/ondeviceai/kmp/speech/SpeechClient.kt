@@ -89,6 +89,12 @@ class SpeechClient(
         )
     }
 
+    suspend fun finishMicrophone() {
+        for (backend in orderedAsr) {
+            backend.finishMicrophone()
+        }
+    }
+
     suspend fun close() {
         val shouldClose = stateMutex.withLock {
             if (closed) return@withLock false

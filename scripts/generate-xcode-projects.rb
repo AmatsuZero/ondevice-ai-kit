@@ -16,20 +16,22 @@ def create_project(root, relative, name, products, package_path, source)
       'TARGETED_DEVICE_FAMILY' => '1,2', 'CODE_SIGN_STYLE' => 'Manual'
     })
   end
-  package = project.root_object.package_references.find { |ref| ref.respond_to?(:relative_path) && ref.relative_path == package_path }
-  unless package
-    package = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
-    package.relative_path = package_path
-    project.root_object.package_references << package
-  end
-  products.each do |name|
-    next if target.package_product_dependencies.any? { |dep| dep.product_name == name }
-    dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
-    dependency.product_name = name; dependency.package = package
-    target.package_product_dependencies << dependency
-    build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
-    build_file.product_ref = dependency
-    target.frameworks_build_phase.files << build_file
+  if package_path && !products.empty?
+    package = project.root_object.package_references.find { |ref| ref.respond_to?(:relative_path) && ref.relative_path == package_path }
+    unless package
+      package = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
+      package.relative_path = package_path
+      project.root_object.package_references << package
+    end
+    products.each do |name|
+      next if target.package_product_dependencies.any? { |dep| dep.product_name == name }
+      dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+      dependency.product_name = name; dependency.package = package
+      target.package_product_dependencies << dependency
+      build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+      build_file.product_ref = dependency
+      target.frameworks_build_phase.files << build_file
+    end
   end
   source.each do |source_name|
     next if target.source_build_phase.files_references.any? { |ref| ref&.path == source_name }
@@ -71,13 +73,10 @@ end
 create_project(root, 'examples/ios-native', 'NativeConsumer', ['ODAIKitCore', 'ODAIKitFace', 'ODAIKitAppleVision'], '../../apple', ['NativeConsumerApp.swift'])
 voice_sources = %w[RealtimeVoiceAudio.swift RealtimeVoiceAudioUnit.cpp ../realtimevoice/RealtimeVoice.cpp WalkieLink.swift WalkieAudio.swift]
 create_project(root, 'demo/iosApp', 'OnDeviceAIDemo',
-  %w[ODAIKitCore ODAIKitFace ODAIKitAppleVision ODAIKitSpeech ODAIKitAppleSpeech ODAIKitVoiceEffects ODAIKitAppleVoiceEffects ODAIKitVideo ODAIKitAppleVideo], '../../apple',
+  [], nil,
   %w[OnDeviceAIDemoApp.swift DemoController.swift IOSFaceBridge.swift CameraSource.swift CameraLifecycle.swift PhotoSubmission.swift
      PlaybackEnhancementHost.swift PlaybackEnhancementMetalRenderer.swift PlaybackEnhancementSR.swift PlaybackEnhancementSystemSR.swift PlaybackFrameChoice.swift
-     PlaybackEnhancementShaders.metal PlaybackEnhancementCuNNy.metal PlaybackEnhancementSpatial.metal SpeechHost.swift SpeechFilePicker.swift SpeechInputStore.swift SpeechAudioSession.swift
+     PlaybackEnhancementShaders.metal PlaybackEnhancementCuNNy.metal PlaybackEnhancementSpatial.metal SpeechHost.swift SpeechFilePicker.swift SpeechInputStore.swift
      VoiceEffectsHost.swift VoiceEffectsInputStore.swift VoiceEffectsWave.swift
-     VideoHost.swift VideoInputStore.swift VideoFilePicker.swift
-     ../../kmp-binding/apple/IOSSpeechBridge.swift ../../kmp-binding/apple/IOSSpeechAudioInput.swift
-     ../../kmp-binding/apple/IOSVideoBridge.swift ../../kmp-binding/apple/IOSVideoInput.swift
-     ../../kmp-binding/apple/IOSVoiceEffectsBridge.swift] + voice_sources)
+     VideoHost.swift VideoInputStore.swift VideoFilePicker.swift] + voice_sources)
 load File.join(__dir__, 'configure-ios-ui-tests.rb')

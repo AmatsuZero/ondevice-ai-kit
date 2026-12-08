@@ -50,6 +50,9 @@ class VideoInputStore(private val root: File, private val maxBytes: Long = 256L 
             }
         }
     }
+    @Synchronized fun filePath(reference: String): String? =
+        if (closed) null else entries[reference]?.takeUnless { it.retired }?.file?.absolutePath
+
     @Synchronized override fun acquire(reference: String): AndroidVideoInputLease {
         check(!closed)
         val entry = checkNotNull(entries[reference]?.takeUnless { it.retired }) { "unknown video input" }

@@ -21,11 +21,47 @@ configurations.configureEach {
 }
 
 kotlin {
-    androidLibrary { namespace="io.ondeviceai.demo.shared";compileSdk=36;minSdk=26 }
-    iosArm64 { binaries.framework { baseName="ODAIKitDemo";isStatic=true;export(project(":kmp-binding")) } }
-    iosSimulatorArm64 { binaries.framework { baseName="ODAIKitDemo";isStatic=true;export(project(":kmp-binding")) } }
+    androidLibrary {
+        namespace = "io.ondeviceai.demo.shared"
+        compileSdk = 36
+        minSdk = 26
+        withHostTest {}
+    }
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "ODAIKitDemo"
+            isStatic = true
+            export(project(":kmp-binding"))
+            export(project(":kmp:kmp-core"))
+            export(project(":kmp:kmp-video"))
+            export(project(":kmp:kmp-video-cunny"))
+            export(project(":kmp:kmp-realtime-sr"))
+            export(project(":kmp:kmp-face"))
+            export(project(":kmp:kmp-speech"))
+            export(project(":kmp:kmp-voice-effects"))
+        }
+    }
     sourceSets {
-        commonMain.dependencies { api(project(":kmp-binding"));implementation(compose.runtime);implementation(compose.foundation);implementation(compose.material3);implementation(compose.ui) }
-        commonTest.dependencies {implementation(kotlin("test"))}
+        commonMain.dependencies {
+            api(project(":kmp-binding"))
+            api(project(":kmp:kmp-core"))
+            api(project(":kmp:kmp-video"))
+            api(project(":kmp:kmp-video-cunny"))
+            api(project(":kmp:kmp-video-litert"))
+            api(project(":kmp:kmp-realtime-sr"))
+            api(project(":kmp:kmp-face"))
+            api(project(":kmp:kmp-face-mlkit"))
+            api(project(":kmp:kmp-speech"))
+            api(project(":kmp:kmp-speech-system"))
+            api(project(":kmp:kmp-voice-effects"))
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.ui)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+        }
     }
 }

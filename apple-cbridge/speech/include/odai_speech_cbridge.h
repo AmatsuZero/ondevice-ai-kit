@@ -59,6 +59,14 @@ void odai_speech_recognize_file(
     void *ctx,
     odai_speech_asr_cb cb
 );
+void odai_speech_recognize_microphone(
+    odai_speech_handle_t handle,
+    const char *locale,
+    void *ctx,
+    odai_speech_asr_cb cb
+);
+void odai_speech_finish_microphone(odai_speech_handle_t handle);
+void odai_speech_cancel_active(odai_speech_handle_t handle);
 void odai_speech_close(odai_speech_handle_t handle, void *ctx, odai_speech_void_cb cb);
 
 #ifdef __cplusplus
