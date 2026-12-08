@@ -62,8 +62,9 @@ val modelRes = videoClient.process(
 ## 本地验证与私有 Nexus 远端发布
 
 仓库已统一接入 UGreen 内部 Nexus 发布配置（[gradle/nexus-publish.gradle.kts](../gradle/nexus-publish.gradle.kts)）：
-- **发布仓库（Maven hosted）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/`
-- **消费仓库（匿名 HTTPS，无需鉴权）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/` 或聚合组 `https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/`
+- **Snapshot 发布仓（Maven hosted）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/`（`-SNAPSHOT` 版本自动路由至此）
+- **Release 发布仓（Maven hosted）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/`（正式版本自动路由至此）
+- **消费仓库（匿名 HTTPS，无需鉴权）**：`https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/`（只读聚合组，脚本与 Gradle 均禁止直接向 `*-group` 推送）或直连对应 hosted 仓。
 
 ### 1. 业务方接入（零 Swift，匿名拉取）
 
@@ -102,7 +103,7 @@ export NEXUS_PASSWORD="your-nexus-password"
 bash scripts/publish-kmp-nexus.sh --version 0.2.0 --upload
 ```
 
-> 禁止覆盖已发布的正式版本；修复必须递增版本号。如需发布 `-SNAPSHOT` 到独立快照仓库，额外设置 `ODAI_NEXUS_SNAPSHOT_URL`。
+> 禁止覆盖已发布的正式版本；修复必须递增版本号。`-SNAPSHOT` 版本默认路由至 `maven-ugreenhome-snapshot`，如需指定其他 hosted 仓库可设置 `ODAI_NEXUS_SNAPSHOT_URL` / `ODAI_NEXUS_RELEASE_URL`（禁止指向 `*-group` 聚合仓）。
 
 远端消费验证（匿名拉取已发布版本）：
 

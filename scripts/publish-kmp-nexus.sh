@@ -20,16 +20,17 @@ Options:
                     verify POM/module dependency closure (zero -SNAPSHOT leaks for release versions),
                     and verify standalone zero-Swift consumer directly from the staged repository.
   --upload          Perform dry-run checks, then publish all 24 modules (12 Android + 12 KMP)
-                    to UGreen Nexus (default: https://nexus.ugaiot.com/repository/maven-ugreenhome-release/).
+                    to UGreen Nexus (default: maven-ugreenhome-release for releases,
+                    maven-ugreenhome-snapshot for -SNAPSHOT versions).
   --skip-tests      Skip module unit tests before staging/uploading (not recommended for releases).
 
 Credentials (required for --upload, never committed to repo):
-  NEXUS_USERNAME / ODAI_NEXUS_USER
-  NEXUS_PASSWORD / ODAI_NEXUS_PASSWORD
+  NEXUS_USERNAME / NEXUS_PUBLISHER_USER / ODAI_NEXUS_USER
+  NEXUS_PASSWORD / NEXUS_PUBLISHER_PASSWORD / ODAI_NEXUS_PASSWORD
 
-Optional repository overrides:
+Optional repository overrides (read-only *-group URLs are rejected):
   ODAI_NEXUS_RELEASE_URL   (default: https://nexus.ugaiot.com/repository/maven-ugreenhome-release/)
-  ODAI_NEXUS_SNAPSHOT_URL  (required when uploading a -SNAPSHOT version)
+  ODAI_NEXUS_SNAPSHOT_URL  (default: https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/)
 EOF
 }
 
@@ -83,16 +84,23 @@ if [[ "$VERSION" == *-SNAPSHOT ]]; then
 fi
 
 if [ "$MODE" = "upload" ]; then
-  NEXUS_USER_VAL="${ODAI_NEXUS_USER:-${NEXUS_USERNAME:-}}"
-  NEXUS_PASS_VAL="${ODAI_NEXUS_PASSWORD:-${NEXUS_PASSWORD:-}}"
+  NEXUS_USER_VAL="${ODAI_NEXUS_USER:-${NEXUS_USERNAME:-${NEXUS_PUBLISHER_USER:-}}}"
+  NEXUS_PASS_VAL="${ODAI_NEXUS_PASSWORD:-${NEXUS_PASSWORD:-${NEXUS_PUBLISHER_PASSWORD:-}}}"
   if [ -z "$NEXUS_USER_VAL" ] || [ -z "$NEXUS_PASS_VAL" ]; then
-    echo "ERROR: --upload requires NEXUS_USERNAME/ODAI_NEXUS_USER and NEXUS_PASSWORD/ODAI_NEXUS_PASSWORD." >&2
+    echo "ERROR: --upload requires NEXUS_USERNAME/NEXUS_PUBLISHER_USER/ODAI_NEXUS_USER and matching password." >&2
     exit 1
   fi
-  if [ "$IS_SNAPSHOT" -eq 1 ] && [ -z "${ODAI_NEXUS_SNAPSHOT_URL:-}" ]; then
-    echo "ERROR: Refusing to upload -SNAPSHOT version ($VERSION) to release repository without ODAI_NEXUS_SNAPSHOT_URL." >&2
-    exit 1
+  TARGET_URL="${ODAI_NEXUS_RELEASE_URL:-https://nexus.ugaiot.com/repository/maven-ugreenhome-release/}"
+  if [ "$IS_SNAPSHOT" -eq 1 ]; then
+    TARGET_URL="${ODAI_NEXUS_SNAPSHOT_URL:-https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/}"
   fi
+  case "$(printf '%s' "$TARGET_URL" | tr '[:upper:]' '[:lower:]')" in
+    *-group*)
+      echo "ERROR: Refusing to upload to a Maven group repository: $TARGET_URL" >&2
+      exit 1
+      ;;
+  esac
+  echo "Target Nexus hosted repository: $TARGET_URL"
 fi
 
 ANDROID_MODULES=(

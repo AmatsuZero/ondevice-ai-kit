@@ -6,6 +6,7 @@ val unifiedVersion = providers.gradleProperty("odaiSdkVersion")
     .orNull
 
 val defaultNexusReleaseUrl = "https://nexus.ugaiot.com/repository/maven-ugreenhome-release/"
+val defaultNexusSnapshotUrl = "https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/"
 
 afterEvaluate {
     if (!unifiedVersion.isNullOrBlank()) {
@@ -24,11 +25,18 @@ afterEvaluate {
 
     val snapshotUrl = providers.gradleProperty("odaiNexusSnapshotUrl")
         .orElse(providers.environmentVariable("ODAI_NEXUS_SNAPSHOT_URL"))
-        .orNull
+        .orElse(defaultNexusSnapshotUrl)
+        .get()
+
+    val targetUrl = if (isSnapshot) snapshotUrl else releaseUrl
+    require(!targetUrl.lowercase().contains("-group")) {
+        "Refusing to configure Nexus publish target against a read-only group repository: $targetUrl"
+    }
 
     val nexusUser = providers.gradleProperty("odaiNexusUser")
         .orElse(providers.environmentVariable("ODAI_NEXUS_USER"))
         .orElse(providers.environmentVariable("NEXUS_USERNAME"))
+        .orElse(providers.environmentVariable("NEXUS_PUBLISHER_USER"))
         .orElse(providers.gradleProperty("odaiPublishRepoUser"))
         .orElse(providers.environmentVariable("ODAI_PUBLISH_REPO_USER"))
         .orNull
@@ -36,6 +44,7 @@ afterEvaluate {
     val nexusPassword = providers.gradleProperty("odaiNexusPassword")
         .orElse(providers.environmentVariable("ODAI_NEXUS_PASSWORD"))
         .orElse(providers.environmentVariable("NEXUS_PASSWORD"))
+        .orElse(providers.environmentVariable("NEXUS_PUBLISHER_PASSWORD"))
         .orElse(providers.gradleProperty("odaiPublishRepoPassword"))
         .orElse(providers.environmentVariable("ODAI_PUBLISH_REPO_PASSWORD"))
         .orNull
@@ -67,9 +76,7 @@ afterEvaluate {
             if (findByName("ugreenNexus") == null) {
                 maven {
                     name = "ugreenNexus"
-                    url = uri(
-                        if (isSnapshot && !snapshotUrl.isNullOrBlank()) snapshotUrl else releaseUrl,
-                    )
+                    url = uri(targetUrl)
                     if (!nexusUser.isNullOrBlank() && !nexusPassword.isNullOrBlank()) {
                         credentials {
                             username = nexusUser
