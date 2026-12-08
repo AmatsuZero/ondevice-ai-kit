@@ -52,8 +52,9 @@ struct VideoToolboxSREngine: AppleVideoProcessingEngine {
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard tracks.count == 1, let track = tracks.first else { throw AppleVideoError.unsupportedInput("one video track required") }
         let (size, transform, rate) = try await (track.load(.naturalSize), track.load(.preferredTransform), track.load(.nominalFrameRate))
-        guard size == CGSize(width: 320, height: 180), transform == .identity, abs(rate - 24) < 0.001 else {
-            throw AppleVideoError.unsupportedInput("unrotated 320x180 24fps track required")
+        let outputTransform = try AppleVideoProfile.validatedDisplayTransform(transform)
+        guard size == CGSize(width: 320, height: 180), abs(rate - 24) < 0.001 else {
+            throw AppleVideoError.unsupportedInput("320x180 24fps track required")
         }
         let duration = try await track.load(.timeRange).duration
         guard duration.isNumeric, duration.seconds > 0, duration.seconds <= 2.001 else {
@@ -92,6 +93,7 @@ struct VideoToolboxSREngine: AppleVideoProcessingEngine {
                                              AVVideoMaxKeyFrameIntervalKey: 48,
                                              AVVideoAllowFrameReorderingKey: false]
         ])
+        sink.transform = outputTransform
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: sink, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]

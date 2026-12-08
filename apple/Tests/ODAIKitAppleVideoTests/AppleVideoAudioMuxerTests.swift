@@ -29,6 +29,34 @@ final class AppleVideoAudioMuxerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), before)
     }
 
+    func testPreservesRotatedVideoTransformDuringAudioMux() async throws {
+        let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let rotatedVideo = root.appendingPathComponent("rotated-video-only.mov")
+        let ninetyDegrees = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)
+        let sourceVideo = AVURLAsset(url: fixture("video-only.mov"))
+        let sourceTrack = try await sourceVideo.loadTracks(withMediaType: .video)[0]
+        let sourceRange = try await sourceTrack.load(.timeRange)
+        let composition = AVMutableComposition()
+        let composed = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        composed.naturalTimeScale = try await sourceTrack.load(.naturalTimeScale)
+        composed.preferredTransform = ninetyDegrees
+        try composed.insertTimeRange(sourceRange, of: sourceTrack, at: .zero)
+        let exporter = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        try await exporter.export(to: rotatedVideo, as: .mov)
+
+        let output = root.appendingPathComponent("rotated-output.mov")
+        let count = try await AppleVideoAudioMuxer.preserve(
+            source: fixture("aac.mp4"),
+            processedVideo: rotatedVideo,
+            output: output,
+            videoDuration: 2
+        )
+        XCTAssertEqual(count, 1)
+        let outputTrack = try await AVURLAsset(url: output).loadTracks(withMediaType: .video)[0]
+        let actualTransform = try await outputTrack.load(.preferredTransform)
+        XCTAssertTrue(AppleVideoProfile.matchesDisplayOrientation(actualTransform, ninetyDegrees))
+    }
+
     func testRejectsOffsetEditsBeforeCreatingOutput() async throws {
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let source = fixture("offset-aac.mov"), output = root.appendingPathComponent("offset.mov")

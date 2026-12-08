@@ -42,7 +42,9 @@ enum AppleVideoAudioMuxer {
                   let composedAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                 throw AppleVideoError.processingFailed
             }
+            let videoTransform = try await video.load(.preferredTransform)
             composedVideo.naturalTimeScale = try await video.load(.naturalTimeScale)
+            composedVideo.preferredTransform = videoTransform
             composedAudio.naturalTimeScale = try await audio.track.load(.naturalTimeScale)
             try composedVideo.insertTimeRange(videoRange, of: video, at: .zero)
             try composedAudio.insertTimeRange(audioRange, of: audio.track, at: audioRange.start)
@@ -55,7 +57,7 @@ enum AppleVideoAudioMuxer {
             // The SDK overlay cancels the session and awaits its terminal completion callback.
             try await exporter.export(to: output, as: .mov)
             try Task.checkCancellation()
-            try await validateMuxedVideo(output: output, videoDuration: videoDuration)
+            try await validateMuxedVideo(output: output, videoDuration: videoDuration, expectedTransform: videoTransform)
             let resultAudio = try await audioTrack(source: output, videoDuration: videoDuration)
             guard let resultAudio else { throw AppleVideoError.processingFailed }
             let resultRange = try await resultAudio.track.load(.timeRange)
@@ -73,17 +75,25 @@ enum AppleVideoAudioMuxer {
         }
     }
 
-    static func validateMuxedVideo(output: URL, videoDuration: Double) async throws {
+    static func validateMuxedVideo(output: URL, videoDuration: Double, expectedTransform: CGAffineTransform? = nil) async throws {
         try Task.checkCancellation()
         let asset = AVURLAsset(url: output)
         defer { withExtendedLifetime(asset) {} }
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard tracks.count == 1, let track = tracks.first else { throw AppleVideoError.invalidFrame }
-        let (range, size, formats) = try await (track.load(.timeRange), track.load(.naturalSize), track.load(.formatDescriptions))
+        let (range, size, formats, actualTransform) = try await (
+            track.load(.timeRange),
+            track.load(.naturalSize),
+            track.load(.formatDescriptions),
+            track.load(.preferredTransform)
+        )
         guard videoDuration.isFinite, videoDuration > 0, range.start.isNumeric, range.duration.isNumeric,
               abs(range.start.seconds) < 0.000002, abs(range.duration.seconds - videoDuration) < 0.000002,
               size == CGSize(width: 1280, height: 720), formats.count == 1,
               CMFormatDescriptionGetMediaSubType(formats[0]) == kCMVideoCodecType_HEVC else {
+            throw AppleVideoError.invalidFrame
+        }
+        if let expectedTransform, !AppleVideoProfile.matchesDisplayOrientation(actualTransform, expectedTransform) {
             throw AppleVideoError.invalidFrame
         }
     }

@@ -196,7 +196,7 @@ public final class IOSVideoBridge: NSObject, @preconcurrency VideoBridge {
         switch error {
         case VideoClientError.closed: return fail(.closed)
         case VideoClientError.busy: return fail(.busy)
-        case VideoClientError.invalidInput: return fail(.invalidInput)
+        case VideoClientError.invalidInput(let reason): return fail(.invalidInput, reason.isEmpty ? nil : reason)
         case VideoClientError.backendNotRegistered: return fail(.backendNotRegistered)
         case VideoClientError.backendUnavailable(_, let reason): return fail(.backendUnavailable, reason.rawValue)
         case VideoClientError.unsupportedScaleFactor: return fail(.unsupportedScaleFactor)

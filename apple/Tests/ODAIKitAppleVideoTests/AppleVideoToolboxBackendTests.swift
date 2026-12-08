@@ -93,6 +93,22 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
         XCTAssertEqual(starts, 1)
     }
 
+    func testUnsupportedInputMapsToInvalidInputWithReasonAndCleansWorkspace() async throws {
+        let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let backend = AppleVideoToolboxBackend(
+            root: root,
+            engine: ControlledVideoEngine(customError: AppleVideoError.unsupportedInput("unsupported display transform; only 0/90/180/270 degree rotation is supported"))
+        )
+        do {
+            _ = try await backend.process(request, progress: nil)
+            XCTFail("unsupported input must throw VideoClientError.invalidInput")
+        } catch {
+            XCTAssertEqual(error as? VideoClientError, .invalidInput("unsupported display transform; only 0/90/180/270 degree rotation is supported"))
+        }
+        await backend.close()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
     func testProcessingFailureCleansWorkspaceAndPreservesInput() async throws {
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let input = root.appendingPathComponent("keep.mp4")
@@ -142,10 +158,11 @@ private actor ControlledVideoEngine: AppleVideoProcessingEngine {
     let gate: BackendVideoBarrier
     let status: CapabilityStatus
     let fail: Bool
+    let customError: Error?
     var starts = 0
     var lastAudioPolicy: VideoAudioPolicy?
-    init(block: Bool = false, status: CapabilityStatus = .available, fail: Bool = false) {
-        gate = BackendVideoBarrier(open: !block); self.status = status; self.fail = fail
+    init(block: Bool = false, status: CapabilityStatus = .available, fail: Bool = false, customError: Error? = nil) {
+        gate = BackendVideoBarrier(open: !block); self.status = status; self.fail = fail; self.customError = customError
     }
     func availability() -> CapabilityAvailability {
         .init(status: status, reason: status == .available ? nil : .missingAssets, backendId: "apple.videotoolbox.sr", minOS: "iOS26", offline: true)
@@ -156,6 +173,7 @@ private actor ControlledVideoEngine: AppleVideoProcessingEngine {
         lastAudioPolicy = request.audioPolicy
         await gate.wait()
         try Data([1, 2, 3]).write(to: output)
+        if let customError { throw customError }
         if fail { throw EngineFailure.processing }
         return try .init(width: 1280, height: 720, frameCount: 48, durationSeconds: 2, audioTrackCount: request.audioPolicy == .preserve ? 1 : 0)
     }

@@ -130,6 +130,18 @@ final class IOSVideoBridgeTests: XCTestCase {
         await f.close(self)
     }
 
+    func testInvalidInputSurfacesExplicitReasonToHost() async throws {
+        let reason = "unsupported display transform; only 0/90/180/270 degree rotation is supported"
+        let f = try Fixture(customError: VideoClientError.invalidInput(reason))
+        let capture = ProcessCapture()
+        _ = f.bridge.process(request: request, selection: selection, callback: capture)
+        await fulfillment(of: [capture.done], timeout: 3)
+        XCTAssertEqual(capture.failure?.code, .invalidInput)
+        XCTAssertEqual(capture.failure?.reason, reason)
+        XCTAssertEqual(f.inputs.releases, 1)
+        await f.close(self)
+    }
+
     private var request: VideoBridgeRequest { .init(inputReference: "input", scaleFactor: 4, audioPolicy: .preserve) }
     private var selection: any VideoBridgeSelection { VideoBridgeSelectionDefault.shared }
 }
@@ -140,9 +152,9 @@ private final class Fixture {
     let inputs = Inputs()
     let bridge: IOSVideoBridge
     init(blockProcess: Bool = false, blockDrain: Bool = false, blockQuery: Bool = false,
-         releaseFailures: Int = 0, throwPrivateError: Bool = false) throws {
+         releaseFailures: Int = 0, throwPrivateError: Bool = false, customError: Error? = nil) throws {
         backend = Backend(blockProcess: blockProcess, blockDrain: blockDrain, blockQuery: blockQuery,
-                          releaseFailures: releaseFailures, throwPrivateError: throwPrivateError)
+                          releaseFailures: releaseFailures, throwPrivateError: throwPrivateError, customError: customError)
         bridge = IOSVideoBridge(client: try VideoProcessingClient(defaultBackendId: "fixture", backends: [backend]), inputs: inputs)
     }
     func close(_ test: XCTestCase) async {
@@ -170,9 +182,10 @@ private actor Backend: VideoSuperResolutionBackend {
     let output: Output
     var starts = 0; var closes = 0
     private let throwPrivateError: Bool
-    init(blockProcess: Bool, blockDrain: Bool, blockQuery: Bool, releaseFailures: Int, throwPrivateError: Bool) {
+    private let customError: Error?
+    init(blockProcess: Bool, blockDrain: Bool, blockQuery: Bool, releaseFailures: Int, throwPrivateError: Bool, customError: Error? = nil) {
         processGate = Gate(open: !blockProcess); drainGate = Gate(open: !blockDrain); queryGate = Gate(open: !blockQuery)
-        output = Output(failures: releaseFailures); self.throwPrivateError = throwPrivateError
+        output = Output(failures: releaseFailures); self.throwPrivateError = throwPrivateError; self.customError = customError
     }
     func availability() async -> CapabilityAvailability {
         queryStarted.fulfill(); await queryGate.wait()
@@ -181,6 +194,7 @@ private actor Backend: VideoSuperResolutionBackend {
     func process(_ request: VideoProcessingRequest, progress: (@Sendable (VideoProcessingProgress) -> Void)?) async throws -> any VideoOutputLease {
         starts += 1; started.fulfill(); progress?(try .init(completedFrames: 1, totalFrames: 48))
         await processGate.wait()
+        if let customError { throw customError }
         if throwPrivateError { throw NSError(domain: "/private/media.mov", code: 7, userInfo: [NSLocalizedDescriptionKey: "private path"]) }
         return output
     }

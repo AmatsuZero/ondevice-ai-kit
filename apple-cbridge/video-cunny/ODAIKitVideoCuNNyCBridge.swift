@@ -115,6 +115,7 @@ private actor MetalCuNNyOfflineEngine {
                 throw VideoClientError.invalidInput("input has no video track")
             }
             let naturalSize = try await videoTrack.load(.naturalSize)
+            let preferredTransform = try await videoTrack.load(.preferredTransform)
             let inW = Int(abs(naturalSize.width))
             let inH = Int(abs(naturalSize.height))
             guard inW > 0, inH > 0 else {
@@ -156,6 +157,7 @@ private actor MetalCuNNyOfflineEngine {
                 ]
             )
             videoWriterInput.expectsMediaDataInRealTime = false
+            videoWriterInput.transform = preferredTransform
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(
                 assetWriterInput: videoWriterInput,
                 sourcePixelBufferAttributes: [

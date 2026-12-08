@@ -88,6 +88,9 @@ private func mapError(_ error: Error) -> (code: Int32, reason: Int32, detail: St
             return (Int32(ODAI_VIDEO_ERR_UNSUPPORTED_AUDIO_POLICY), Int32(ODAI_VIDEO_REASON_NONE), "unsupported audio policy: \(policy.rawValue)")
         }
     }
+    if let appleError = error as? AppleVideoError, case .unsupportedInput(let msg) = appleError {
+        return (Int32(ODAI_VIDEO_ERR_INVALID_INPUT), Int32(ODAI_VIDEO_REASON_NONE), msg)
+    }
     return (Int32(ODAI_VIDEO_ERR_PLATFORM), Int32(ODAI_VIDEO_REASON_NONE), String(describing: error))
 }
 

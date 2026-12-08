@@ -1,8 +1,41 @@
+import CoreGraphics
 import Foundation
 import XCTest
 @testable import ODAIKitAppleVideo
 
 final class AppleVideoProfileTests: XCTestCase {
+    func testAcceptsRightAngleDisplayTransformsAndRejectsNonRightAngleOrMirrored() throws {
+        let validTransforms: [(CGAffineTransform, CGAffineTransform)] = [
+            (.identity, .identity),
+            (CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 180, ty: 0), CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)),
+            (CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0), CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)),
+            (CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 320, ty: 180), CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)),
+            (CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 320), CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)),
+        ]
+        for (input, expected) in validTransforms {
+            let resolved = try AppleVideoProfile.validatedDisplayTransform(input)
+            XCTAssertTrue(AppleVideoProfile.matchesDisplayOrientation(resolved, expected))
+            XCTAssertEqual(resolved.tx, 0)
+            XCTAssertEqual(resolved.ty, 0)
+        }
+
+        let invalidTransforms: [CGAffineTransform] = [
+            CGAffineTransform(scaleX: -1, y: 1),
+            CGAffineTransform(scaleX: 2, y: 2),
+            CGAffineTransform(rotationAngle: .pi / 4),
+            CGAffineTransform(a: 1, b: 0.5, c: 0, d: 1, tx: 0, ty: 0),
+            CGAffineTransform(a: .nan, b: 0, c: 0, d: 1, tx: 0, ty: 0),
+        ]
+        for invalid in invalidTransforms {
+            XCTAssertThrowsError(try AppleVideoProfile.validatedDisplayTransform(invalid)) { error in
+                guard case AppleVideoError.unsupportedInput(let reason) = error else {
+                    return XCTFail("expected unsupportedInput, got \(error)")
+                }
+                XCTAssertTrue(reason.contains("0/90/180/270"))
+            }
+        }
+    }
+
     func testAcceptsSequentialBT709FramesAndRejectsWrongTimingOrFrameLimit() throws {
         for index in 0..<48 {
             XCTAssertNoThrow(try AppleVideoProfile.validate(frameIndex: index, timestampSeconds: Double(index) / 24,

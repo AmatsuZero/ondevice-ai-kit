@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public enum AppleVideoError: Error, Equatable, Sendable {
@@ -9,6 +10,33 @@ public enum AppleVideoError: Error, Equatable, Sendable {
 }
 
 enum AppleVideoProfile {
+    private static let transformEpsilon: CGFloat = 1e-4
+
+    private static let rightAngleTransforms: [CGAffineTransform] = [
+        .identity,
+        CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0),
+        CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0),
+        CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0),
+    ]
+
+    static func validatedDisplayTransform(_ transform: CGAffineTransform) throws -> CGAffineTransform {
+        guard transform.a.isFinite, transform.b.isFinite, transform.c.isFinite, transform.d.isFinite,
+              transform.tx.isFinite, transform.ty.isFinite else {
+            throw AppleVideoError.unsupportedInput("unsupported display transform; only 0/90/180/270 degree rotation is supported")
+        }
+        for canonical in rightAngleTransforms where matchesDisplayOrientation(transform, canonical) {
+            return canonical
+        }
+        throw AppleVideoError.unsupportedInput("unsupported display transform; only 0/90/180/270 degree rotation is supported")
+    }
+
+    static func matchesDisplayOrientation(_ lhs: CGAffineTransform, _ rhs: CGAffineTransform) -> Bool {
+        abs(lhs.a - rhs.a) <= transformEpsilon &&
+            abs(lhs.b - rhs.b) <= transformEpsilon &&
+            abs(lhs.c - rhs.c) <= transformEpsilon &&
+            abs(lhs.d - rhs.d) <= transformEpsilon
+    }
+
     static func validateFile(_ input: URL) throws {
         guard input.isFileURL else { throw AppleVideoError.unsupportedInput("local input required") }
         let attributes: [FileAttributeKey: Any]

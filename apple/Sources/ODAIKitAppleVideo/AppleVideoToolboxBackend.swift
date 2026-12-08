@@ -84,6 +84,9 @@ public actor AppleVideoToolboxBackend: VideoSuperResolutionBackend {
             // Removal is synchronous and remains mandatory on the cancelled worker.
             try workspace.remove()
             try Task.checkCancellation()
+            if case let AppleVideoError.unsupportedInput(reason) = error {
+                throw VideoClientError.invalidInput(reason)
+            }
             throw error
         }
     }
