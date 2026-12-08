@@ -10,7 +10,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** One store owns one app-private root. Leases must outlive all backend file reads. */
-class ModelStore(private val root:File,private val compatibility:ModelCompatibility) {
+class ModelStore internal constructor(private val root:File,private val compatibility:ModelCompatibility,private val ioDispatcher:CoroutineDispatcher) {
+    constructor(root:File,compatibility:ModelCompatibility):this(root,compatibility,Dispatchers.IO)
     private val mutex=Mutex()
     private val leases=mutableMapOf<ModelRef,MutableSet<String>>()
     init {
@@ -72,10 +73,10 @@ class ModelStore(private val root:File,private val compatibility:ModelCompatibil
             }
         } catch(_:Exception){ModelStatus.INVALID}
     }
-    suspend fun status(ref:ModelRef)=withContext(Dispatchers.IO){mutex.withLock { statusLocked(ref) }}
+    suspend fun status(ref:ModelRef)=withContext(ioDispatcher){mutex.withLock { statusLocked(ref) }}
     suspend fun install(manifest:ModelManifest,source:File) {
         val snapshot=manifest.snapshot()
-        withContext(Dispatchers.IO) { val manifest=snapshot;mutex.withLock {
+        withContext(ioDispatcher) { val manifest=snapshot;mutex.withLock {
         validate(manifest);verify(manifest,source);ensureActive()
         val target=directory(manifest.ref)
         if(target.exists()) {
@@ -94,7 +95,7 @@ class ModelStore(private val root:File,private val compatibility:ModelCompatibil
     suspend fun acquire(ref:ModelRef):ModelLease {
         var acquired:ModelLease?=null
         try {
-            return withContext(Dispatchers.IO) { mutex.withLock {
+            return withContext(ioDispatcher) { mutex.withLock {
                 check(statusLocked(ref)==ModelStatus.INSTALLED){"absent"}
                 val manifest=ModelManifest.parse(File(directory(ref),".odai-manifest.json").readText())
                 val token=UUID.randomUUID().toString();leases.getOrPut(ref){mutableSetOf()}.add(token)
@@ -108,7 +109,7 @@ class ModelStore(private val root:File,private val compatibility:ModelCompatibil
             throw cancelled
         }
     }
-    suspend fun remove(ref:ModelRef)=withContext(Dispatchers.IO) {mutex.withLock {
+    suspend fun remove(ref:ModelRef)=withContext(ioDispatcher) {mutex.withLock {
         validateRef(ref);if(!leases[ref].isNullOrEmpty())throw ModelInUseException()
         val dir=directory(ref);if(dir.exists() && !dir.deleteRecursively())throw java.io.IOException("remove failed")
     }}

@@ -8,7 +8,7 @@ offline-tests:
   stage: test
   image: nexus.ugaiot.com/docker-ugreenhome-release/build-performance-python@sha256:3dc01f342e31ad8de39338d14ab12de0090c9102b34f75ca9774ff1f4f5e904e
   tags:
-    - aiot-fe-runner
+    - python
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'

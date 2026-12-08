@@ -83,7 +83,10 @@ echo "跑前相关进程数: $(wc -l < .ci-probe-state/pids-before.txt)"
 # 且本机 Python 3.15 vs runner Xcode 内置 3.9，环境不等价——probe 阶段先跳过，单独决策要不要装工具/换解释器。
 # echo "=== (skipped) Apple 工具 Python 测试：runner 缺 xcodegen ==="
 
-echo "=== 2) KMP iOS Native 测试（kmp-binding + demo/shared 的 commonTest）==="
+echo "=== 2) 构建 Apple CBridge iphonesimulator 静态库（供 :kmp:kmp-* cinterop）==="
+timeout 300 bash scripts/build-kmp-apple-cbridge.sh --simulator-only
+
+echo "=== 3) KMP iOS Native 测试（kmp-binding + demo/shared 的 commonTest）==="
 timeout 900 python3 scripts/gradle-local.py :kmp-binding:iosSimulatorArm64Test :demo:shared:iosSimulatorArm64Test \
   --no-daemon --console=plain
 

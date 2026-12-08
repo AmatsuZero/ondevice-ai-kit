@@ -13,6 +13,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 
@@ -33,13 +34,17 @@ class ModelLeaseCancellationTest {
                 .joinToString("") { "%02x".format(it) }
             val manifest = fixture(ModelFile("weights.bin", "https://models.example/weights.bin",
                 bytes.size.toLong(), hash))
-            val store = ModelStore(File(root, "store"), ModelCompatibility("fixture", "1.0.0", "26", "arm64"))
+            val io = ControllableIoDispatcher()
+            val store = ModelStore(File(root, "store"), ModelCompatibility("fixture", "1.0.0", "26", "arm64"), io)
             store.install(manifest, source)
             val existing = if (withExistingLease) store.acquire(manifest.ref) else null
 
             val caller = QueuedCallerDispatcher()
+            io.paused = true
             val acquisition = async(caller) { store.acquire(manifest.ref) }
-            caller.next().run() // Start acquire; verification and lease registration run on IO.
+            caller.next().run() // Start acquire; guarantees withContext(io) suspends before IO runs.
+            io.paused = false
+            io.next().run() // Run IO verification & lease registration; guarantees delivery queues on caller.
             val delivery = caller.next() // IO completed, but the caller has not received the lease.
             try {
                 assertFailsWith<ModelInUseException> { store.remove(manifest.ref) }
@@ -65,5 +70,14 @@ class ModelLeaseCancellationTest {
         private val tasks = LinkedBlockingQueue<Runnable>()
         override fun dispatch(context: CoroutineContext, block: Runnable) { tasks.add(block) }
         fun next(): Runnable = assertNotNull(tasks.poll(10, TimeUnit.SECONDS), "caller continuation not queued")
+    }
+
+    private class ControllableIoDispatcher : CoroutineDispatcher() {
+        @Volatile var paused = false
+        private val tasks = LinkedBlockingQueue<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (paused) tasks.add(block) else Dispatchers.IO.dispatch(context, block)
+        }
+        fun next(): Runnable = assertNotNull(tasks.poll(10, TimeUnit.SECONDS), "IO task not queued")
     }
 }

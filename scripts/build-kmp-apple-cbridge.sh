@@ -237,6 +237,21 @@ build_slice() {
   ls -lh "$slice_dir"/libODAIKit*CBridge.a
 }
 
-build_slice iphoneos arm64-apple-ios15.0
-build_slice iphonesimulator arm64-apple-ios15.0-simulator
+SLICE_MODE="${1:-all}"
+case "$SLICE_MODE" in
+  all)
+    build_slice iphoneos arm64-apple-ios15.0
+    build_slice iphonesimulator arm64-apple-ios15.0-simulator
+    ;;
+  --simulator-only|iphonesimulator)
+    build_slice iphonesimulator arm64-apple-ios15.0-simulator
+    ;;
+  --device-only|iphoneos)
+    build_slice iphoneos arm64-apple-ios15.0
+    ;;
+  *)
+    echo "Usage: $0 [all|--simulator-only|--device-only]" >&2
+    exit 2
+    ;;
+esac
 echo "APPLE_CBRIDGE_BUILD_OK"
