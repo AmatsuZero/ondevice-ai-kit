@@ -14,6 +14,9 @@ kotlin {
         namespace = "io.ondeviceai.kmp.realtimesr"
         compileSdk = 36
         minSdk = 26
+        androidResources {
+            enable = true
+        }
         withHostTest {}
     }
 

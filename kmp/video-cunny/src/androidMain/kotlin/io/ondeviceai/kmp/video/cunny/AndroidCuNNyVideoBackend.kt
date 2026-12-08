@@ -194,7 +194,7 @@ class AndroidCuNNyVideoBackend(
 
         val egl = OffscreenEgl(encoderSurface)
         val cunny = GlesCuNNyShaderEngine(appContext.assets, spatialOnly = false)
-        val blit = GlesQuadBlit(inW, inH)
+        var blit: GlesQuadBlit? = null
         var decoder: MediaCodec? = null
         var decoderSurface: Surface? = null
         var surfaceTexture: SurfaceTexture? = null
@@ -211,7 +211,8 @@ class AndroidCuNNyVideoBackend(
         try {
             egl.makeCurrent()
             cunny.prepare(inW, inH)
-            val oesTex = blit.oesTexture
+            val quadBlit = GlesQuadBlit(inW, inH).also { blit = it }
+            val oesTex = quadBlit.oesTexture
             surfaceTexture = SurfaceTexture(oesTex).apply { setDefaultBufferSize(inW, inH) }
             val frameReady = Object()
             var frameAvailable = false
@@ -297,9 +298,9 @@ class AndroidCuNNyVideoBackend(
                             frameAvailable = false
                         }
                         surfaceTexture.updateTexImage()
-                        val rgbTex = blit.copyOesToRgb()
+                        val rgbTex = quadBlit.copyOesToRgb()
                         val srTex = cunny.dispatch(rgbTex)
-                        blit.drawToScreen(srTex, outW, outH)
+                        quadBlit.drawToScreen(srTex, outW, outH)
                         egl.setPresentationTime(ptsUs * 1000L)
                         egl.swapBuffers()
                         frameCount += 1
@@ -365,7 +366,7 @@ class AndroidCuNNyVideoBackend(
             runCatching { decoderSurface?.release() }
             runCatching { surfaceTexture?.release() }
             runCatching { cunny.close() }
-            runCatching { blit.close() }
+            runCatching { blit?.close() }
             runCatching { egl.release() }
             runCatching { encoder.stop(); encoder.release() }
             runCatching { encoderSurface.release() }
