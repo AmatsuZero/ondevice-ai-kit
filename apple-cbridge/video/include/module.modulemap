@@ -1,0 +1,4 @@
+module ODAIVideoCBridgeHeader {
+    header "odai_video_cbridge.h"
+    export *
+}

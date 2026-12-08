@@ -1,0 +1,40 @@
+plugins {
+    id("org.jetbrains.kotlin.multiplatform") version "2.4.0"
+    id("com.android.kotlin.multiplatform.library") version "9.1.0"
+}
+
+val odaiKmpVersion = providers.gradleProperty("odaiKmpVersion").orElse("0.2.0-SNAPSHOT").get()
+
+kotlin {
+    android {
+        namespace = "io.ondeviceai.consumer.kmp"
+        compileSdk = 36
+        minSdk = 26
+        withHostTest {}
+    }
+
+    iosArm64 {
+        binaries.framework {
+            baseName = "ConsumerShared"
+            isStatic = true
+        }
+    }
+    iosSimulatorArm64 {
+        binaries.framework {
+            baseName = "ConsumerShared"
+            isStatic = true
+        }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation("io.ondeviceai:kmp-core:$odaiKmpVersion")
+            implementation("io.ondeviceai:kmp-video:$odaiKmpVersion")
+            implementation("io.ondeviceai:kmp-video-litert:$odaiKmpVersion")
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+        }
+    }
+}

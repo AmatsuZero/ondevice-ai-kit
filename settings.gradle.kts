@@ -24,6 +24,10 @@ dependencyResolutionManagement { repositories {
 } }
 rootProject.name = "ondevice-ai-kit"
 include(":kmp-binding")
+include(":kmp:kmp-core", ":kmp:kmp-video", ":kmp:kmp-video-litert")
+project(":kmp:kmp-core").projectDir = file("kmp/core")
+project(":kmp:kmp-video").projectDir = file("kmp/video")
+project(":kmp:kmp-video-litert").projectDir = file("kmp/video-litert")
 include(":android:sdk-core", ":android:identity")
 include(":android:video", ":android:multimodal")
 include(":android:voice-effects")

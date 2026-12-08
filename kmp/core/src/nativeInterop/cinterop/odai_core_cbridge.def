@@ -1,0 +1,5 @@
+package = io.ondeviceai.kmp.core.cbridge
+headers = odai_core_cbridge.h
+staticLibraries = libODAIKitCoreCBridge.a
+linkerOpts.ios_arm64 = -framework Foundation
+linkerOpts.ios_simulator_arm64 = -framework Foundation
