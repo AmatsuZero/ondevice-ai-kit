@@ -210,13 +210,15 @@ internal final class AppleSpeechMicrophonePlatformBridgeImpl: AppleSpeechMicroph
         func installTap(deliver: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
+            #if compiler(>=6.4)
             if #available(iOS 27, *) {
                 try input.installAudioTap(onBus: 0, bufferSize: 1_024, format: format) { buffer, _ in
                     deliver(AVAudioPCMBuffer(copying: buffer))
                 }
-            } else {
-                input.installTap(onBus: 0, bufferSize: 1_024, format: format) { buffer, _ in deliver(buffer) }
+                return
             }
+            #endif
+            input.installTap(onBus: 0, bufferSize: 1_024, format: format) { buffer, _ in deliver(buffer) }
         }
         func prepareAndStart() throws { engine.prepare(); try engine.start() }
         func stop() { engine.stop() }
