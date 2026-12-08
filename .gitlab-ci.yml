@@ -60,7 +60,8 @@ publish-kmp-nexus:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: manual
-      allow_failure: false
+      # 手动发布不应让流水线整体停在 blocked：自动测试通过即显示 passed，发布仍需手动点击。
+      allow_failure: true
     - when: never
   variables:
     GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.ci-gradle"
