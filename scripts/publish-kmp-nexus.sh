@@ -161,18 +161,37 @@ python3 "$ROOT/scripts/gradle-local.py" "${STAGE_TASKS[@]}" \
   "-PodaiNexusStagingDir=$STAGING_DIR" \
   $GRADLE_FLAGS
 
-echo "=== 4) Validate staged Maven metadata and dependency closure ==="
-python3 - "$STAGING_DIR" "$VERSION" "$IS_SNAPSHOT" <<'PY'
+echo "=== 4) Validate staged Maven metadata, dependency closure, and third-party notices ==="
+python3 - "$STAGING_DIR" "$VERSION" "$IS_SNAPSHOT" "$ROOT" <<'PY'
+import hashlib
+import json
 import sys
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 staging = Path(sys.argv[1])
 version = sys.argv[2]
 is_snapshot = sys.argv[3] == "1"
+repo_root = Path(sys.argv[4])
 
 group_dir = staging / "io" / "ondeviceai"
 if not group_dir.is_dir():
     sys.exit(f"Missing group directory: {group_dir}")
+
+# Verify required repository license & notice files exist
+required_repo_notices = [
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "apple-cbridge/realtime-sr/notices/CuNNy.metal.txt",
+    "apple-cbridge/realtime-sr/notices/LGPL-3.0.txt",
+    "apple-cbridge/realtime-sr/notices/GPL-3.0.txt",
+    "apple-cbridge/realtime-sr/notices/PROVENANCE.json",
+    "apple-cbridge/realtime-sr/notices/README.txt",
+]
+missing_repo_notices = [p for p in required_repo_notices if not (repo_root / p).is_file()]
+if missing_repo_notices:
+    sys.exit(f"Missing required license/notice files in repo: {missing_repo_notices}")
 
 artifacts = sorted(p.name for p in group_dir.iterdir() if p.is_dir())
 expected_kmp_roots = [
@@ -186,29 +205,141 @@ expected_android = [
     "backend-system-asr", "voice-effects", "multimodal", "identity",
 ]
 
-for name in expected_android:
-    if name not in artifacts:
-        sys.exit(f"Missing staged Android artifact: {name}")
+expected_all = set(expected_android)
 for root in expected_kmp_roots:
     for suffix in ("", "-android", "-iosarm64", "-iossimulatorarm64"):
-        if f"{root}{suffix}" not in artifacts:
-            sys.exit(f"Missing staged KMP artifact: {root}{suffix}")
+        expected_all.add(f"{root}{suffix}")
 
-pom_and_module_files = list(group_dir.rglob("*.pom")) + list(group_dir.rglob("*.module"))
+actual_set = set(artifacts)
+missing_coords = sorted(expected_all - actual_set)
+extra_coords = sorted(actual_set - expected_all)
+if missing_coords or extra_coords:
+    sys.exit(f"Staged coordinate set mismatch: missing={missing_coords}, extra={extra_coords}")
+
+pom_files = sorted(group_dir.rglob("*.pom"))
+module_files = sorted(group_dir.rglob("*.module"))
+metadata_files = sorted(group_dir.rglob("maven-metadata.xml"))
+pom_and_module_files = pom_files + module_files
 if not pom_and_module_files:
     sys.exit("No .pom or .module files found in staging directory")
 
 if not is_snapshot:
     leaks = []
-    for f in pom_and_module_files:
+    for f in pom_and_module_files + metadata_files:
         text = f.read_text(encoding="utf-8")
-        if "-SNAPSHOT" in text:
+        if "-snapshot" in text.lower():
             leaks.append(str(f.relative_to(staging)))
     if leaks:
         sys.exit(f"Release {version} contains -SNAPSHOT references: {leaks}")
 
+# Verify every external Maven dependency in staged POMs AND Gradle .module files is documented in THIRD_PARTY_NOTICES.md
+allowed_external_deps = {
+    "org.jetbrains.kotlin:kotlin-stdlib",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core-iosarm64",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core-iossimulatorarm64",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+    "com.google.ai.edge.litert:litert",
+    "com.google.mlkit:face-detection",
+}
+observed_external_deps = {}
+undocumented_deps = []
+for pom in pom_files:
+    tree = ET.parse(pom)
+    root_el = tree.getroot()
+    ns = {"m": root_el.tag.split("}")[0].lstrip("{")} if "}" in root_el.tag else {}
+    dep_path = ".//m:dependencies/m:dependency" if ns else ".//dependencies/dependency"
+    for dep in root_el.findall(dep_path, ns):
+        gid = (dep.findtext("m:groupId" if ns else "groupId", "", ns) or "").strip()
+        aid = (dep.findtext("m:artifactId" if ns else "artifactId", "", ns) or "").strip()
+        ver = (dep.findtext("m:version" if ns else "version", "", ns) or "").strip()
+        scope = (dep.findtext("m:scope" if ns else "scope", "", ns) or "").strip()
+        if not gid or not aid:
+            sys.exit(f"Malformed dependency entry in {pom.relative_to(staging)}: groupId={gid!r}, artifactId={aid!r}")
+        if scope == "test" or gid == "io.ondeviceai":
+            continue
+        ga = f"{gid}:{aid}"
+        observed_external_deps.setdefault(ga, set()).add(ver)
+        if ga not in allowed_external_deps:
+            undocumented_deps.append(f"{pom.relative_to(staging)} -> {ga}:{ver}")
+
+for mod in module_files:
+    doc = json.loads(mod.read_text(encoding="utf-8"))
+    for variant in doc.get("variants", []):
+        for field in ("dependencies", "dependencyConstraints"):
+            for dep in variant.get(field, []):
+                gid = (dep.get("group") or "").strip()
+                aid = (dep.get("module") or "").strip()
+                if not gid or not aid:
+                    sys.exit(f"Malformed {field} entry in {mod.relative_to(staging)}: {dep}")
+                if gid == "io.ondeviceai":
+                    continue
+                ver_obj = dep.get("version") or {}
+                ver = (ver_obj.get("requires") or ver_obj.get("strictly") or ver_obj.get("prefers") or "").strip()
+                ga = f"{gid}:{aid}"
+                observed_external_deps.setdefault(ga, set()).add(ver)
+                if ga not in allowed_external_deps:
+                    undocumented_deps.append(f"{mod.relative_to(staging)} ({field}) -> {ga}:{ver}")
+
+if undocumented_deps:
+    sys.exit(f"Undocumented external dependencies not covered by THIRD_PARTY_NOTICES.md: {undocumented_deps}")
+
+# Verify kmp-realtime-sr Android AAR bundles verbatim LGPL-3.0 + GPL-3.0 + SOURCE.md alongside CuNNy shaders
+realtime_aar = group_dir / "kmp-realtime-sr-android" / version / f"kmp-realtime-sr-android-{version}.aar"
+if not realtime_aar.is_file():
+    sys.exit(f"Missing expected AAR: {realtime_aar}")
+required_aar_notices = {
+    "assets/odai-sr/LICENSE": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/LICENSE",
+    "assets/odai-sr/GPL-3.0.txt": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/GPL-3.0.txt",
+    "assets/odai-sr/SOURCE.md": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/SOURCE.md",
+    "assets/odai-sr/cunny0.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/cunny0.comp",
+    "assets/odai-sr/cunny1.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/cunny1.comp",
+    "assets/odai-sr/cunny2.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/cunny2.comp",
+    "assets/odai-sr/spatial.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/spatial.comp",
+}
+with zipfile.ZipFile(realtime_aar) as zf:
+    aar_members = set(zf.namelist())
+    missing_aar_members = sorted(set(required_aar_notices) - aar_members)
+    if missing_aar_members:
+        sys.exit(f"kmp-realtime-sr Android AAR missing required shader/notice assets: {missing_aar_members}")
+    for member, src_path in sorted(required_aar_notices.items()):
+        got_hash = hashlib.sha256(zf.read(member)).hexdigest()
+        exp_hash = hashlib.sha256(src_path.read_bytes()).hexdigest()
+        if got_hash != exp_hash:
+            sys.exit(f"kmp-realtime-sr Android AAR {member} SHA-256 mismatch: {got_hash} != {exp_hash}")
+
+# Emit deterministic SHA-256 manifest for staged binary artifacts (outside io/ondeviceai/)
+binary_suffixes = (".aar", ".klib", ".jar")
+artifact_hashes = {}
+for p in sorted(group_dir.rglob("*")):
+    if p.is_file() and p.name.endswith(binary_suffixes) and not p.name.endswith("-sources.jar"):
+        rel = str(p.relative_to(staging))
+        artifact_hashes[rel] = {
+            "bytes": p.stat().st_size,
+            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+        }
+
+manifest = {
+    "schemaVersion": 1,
+    "version": version,
+    "isSnapshot": is_snapshot,
+    "coordinateCount": len(artifacts),
+    "pomAndModuleCount": len(pom_and_module_files),
+    "externalDependencies": {k: sorted(v) for k, v in sorted(observed_external_deps.items())},
+    "realtimeSrAarNoticeAssetsVerified": sorted(required_aar_notices),
+    "binaryArtifacts": artifact_hashes,
+}
+manifest_path = staging / "staging-manifest.json"
+manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
 total_files = sum(1 for p in group_dir.rglob("*") if p.is_file())
-print(f"STAGING_CLOSURE_OK: {len(artifacts)} artifact coordinates, {len(pom_and_module_files)} POM/module files, {total_files} total files (version={version})")
+print(
+    f"STAGING_CLOSURE_OK: {len(artifacts)} artifact coordinates, "
+    f"{len(pom_and_module_files)} POM/module files, {total_files} total files, "
+    f"{len(observed_external_deps)} documented external deps, "
+    f"{len(artifact_hashes)} binary hashes saved to {manifest_path.name} (version={version})"
+)
 PY
 
 echo "=== 5) Verify standalone zero-Swift KMP consumer directly from staged Maven repository ==="

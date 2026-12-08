@@ -68,6 +68,13 @@ afterEvaluate {
                         name.set("Internal Use License")
                         url.set("https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/LICENSE")
                     }
+                    if (project.name in setOf("kmp-realtime-sr", "kmp-video-cunny")) {
+                        license {
+                            name.set("GNU Lesser General Public License v3.0 or later (CuNNy shaders)")
+                            url.set("https://www.gnu.org/licenses/lgpl-3.0.txt")
+                            comments.set("Applies to embedded/consumed CuNNy 1x8 BOX shaders (Copyright 2024 funnyplanter); see THIRD_PARTY_NOTICES.md.")
+                        }
+                    }
                 }
             }
         }
