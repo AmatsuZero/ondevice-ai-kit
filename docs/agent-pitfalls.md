@@ -881,3 +881,9 @@ Pixel 9 Pro XL 开着 VPN 时仍能发现同网 iPhone。预览包强制绑定 W
 Pixel 的接收界面和 AudioTrack 播放位置在扬声器音量为零时也会前进。双机演示前读取当前输出路由的媒体音量；本机的 `cmd media_session volume --stream 3 --set 8` 被服务记录后，扬声器仍回读 0。对扬声器设置 `cmd audio set-device-volume 3 8 2` 后回读 8/25。播放器状态和帧位置能验证播放管线，声音可辨度需另外听审。
 
 Pixel 在 48 kHz DSP 模式每包发 480 帧。iPhone 曾因累积 64 个未回调的小包而报 `Playback queue overload`，同一条连接仍在。按包数计量导致 640 毫秒 DSP 和数秒的大包 AI 语音共用同一上限。接收端改按未播放时长计量，硬件完成回调直接退还该轮额度；松手后的排空应答仍须等最后一块播放结束。原始失败见 `pair-8.log`，设备、复测和边界见[对讲机验证](validation/wifi-walkie-talkie.md)。
+
+## Android 9 arm64 模拟器的 AVC 黑帧与 AAC 尾包（2026-12-06）
+
+在 PSR1.210301.009.B6/9767327 上，独立 APK 给系统 AVC 编码器送入两帧明暗色条，解码后亮度全为 16。使用 EGL Surface 作为输入会触发系统编码服务崩溃。同一 APK 在 API 37.2 两条路径都保留了 22–220 的亮度范围。内部 Android 视频后端（LiteRT ESRGAN 与 KMP CuNNy）均按完整构建指纹在查询和处理入口拒绝该镜像。其他 API 28 设备需要分别验收。
+
+独立复用 47 个 AAC 访问单元时，API 28 的 MediaMuxer 在本夹具上将最后 896 个采样帧写成 1024 个。三种结束标记写法得到相同结果。API 37.2 写入空 EOS 并指定音轨实际结束时间后，解码得到与源相同的 48000 个立体声采样帧。验收文件超分时需逐帧比对 PTS、解码画面与 PCM。

@@ -8,6 +8,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Build
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -83,7 +84,7 @@ class AndroidCuNNyVideoBackend(
                 unavailableReason = UnavailableReason.CLOSED,
                 minimumOS = "26",
             )
-            !supportsGles31(appContext) -> CapabilityBackendInfo(
+            hasBrokenAvcEncoder(Build.FINGERPRINT) || !supportsGles31(appContext) -> CapabilityBackendInfo(
                 backendId = backendId,
                 engineFamily = engineFamily,
                 kind = kind,
@@ -109,7 +110,7 @@ class AndroidCuNNyVideoBackend(
         if (request.scaleFactor != 2) {
             throw OnDeviceAIError.UnsupportedOption("scaleFactor", "CuNNy supports 2x only")
         }
-        if (!supportsGles31(appContext)) {
+        if (hasBrokenAvcEncoder(Build.FINGERPRINT) || !supportsGles31(appContext)) {
             throw OnDeviceAIError.BackendUnavailable(backendId, UnavailableReason.UNSUPPORTED_DEVICE)
         }
         val inputFile = File(request.inputPath)
@@ -174,6 +175,9 @@ class AndroidCuNNyVideoBackend(
         val durationUs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
             inputFormat.getLong(MediaFormat.KEY_DURATION)
         } else 0L
+        val rotation = if (inputFormat.containsKey(MediaFormat.KEY_ROTATION)) {
+            inputFormat.getInteger(MediaFormat.KEY_ROTATION)
+        } else 0
         val estimatedFrames = if (durationUs > 0L) ((durationUs / 1_000_000.0) * fps).toInt().coerceAtLeast(1) else null
 
         val encoderFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH).apply {
@@ -195,6 +199,9 @@ class AndroidCuNNyVideoBackend(
         var decoderSurface: Surface? = null
         var surfaceTexture: SurfaceTexture? = null
         val muxer = MediaMuxer(outputFile.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        if (rotation in listOf(0, 90, 180, 270)) {
+            muxer.setOrientationHint(rotation)
+        }
         var muxerStarted = false
         var muxVideoTrack = -1
         var muxAudioTrack = -1
@@ -218,6 +225,7 @@ class AndroidCuNNyVideoBackend(
 
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw OnDeviceAIError.InvalidInput("missing video MIME")
+            inputFormat.setInteger(MediaFormat.KEY_ROTATION, 0)
             decoder = MediaCodec.createDecoderByType(mime).apply {
                 configure(inputFormat, decoderSurface, null, 0)
                 start()
@@ -312,18 +320,36 @@ class AndroidCuNNyVideoBackend(
                 try {
                     audioExtractor.setDataSource(inputFile.path)
                     audioExtractor.selectTrack(audioTrackIndex)
+                    val audioFormat = audioExtractor.getTrackFormat(audioTrackIndex)
+                    val audioDurationUs =
+                        if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) audioFormat.getLong(MediaFormat.KEY_DURATION) else -1L
                     val buffer = ByteBuffer.allocateDirect(256 * 1024)
                     val info = MediaCodec.BufferInfo()
+                    var firstAudioSampleTimeUs: Long? = null
+                    var lastAudioSampleTimeUs = -1L
                     while (true) {
                         ctx.ensureActive()
+                        buffer.clear()
                         val sampleSize = audioExtractor.readSampleData(buffer, 0)
                         if (sampleSize < 0) break
+                        val sampleTimeUs = audioExtractor.sampleTime
                         info.offset = 0
                         info.size = sampleSize
-                        info.presentationTimeUs = audioExtractor.sampleTime
-                        info.flags = audioExtractor.sampleFlags
+                        info.presentationTimeUs = sampleTimeUs
+                        info.flags = if (audioExtractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                            MediaCodec.BUFFER_FLAG_KEY_FRAME
+                        } else {
+                            0
+                        }
                         muxer.writeSampleData(muxAudioTrack, buffer, info)
+                        if (firstAudioSampleTimeUs == null) firstAudioSampleTimeUs = sampleTimeUs
+                        lastAudioSampleTimeUs = sampleTimeUs
                         audioExtractor.advance()
+                    }
+                    val maxAudioDurationUs = if (durationUs > 0L) durationUs else audioDurationUs
+                    if (shouldWriteExplicitCuNNyAudioEndOfStream(firstAudioSampleTimeUs, lastAudioSampleTimeUs, audioDurationUs, maxAudioDurationUs)) {
+                        info.set(0, 0, audioDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        muxer.writeSampleData(muxAudioTrack, buffer, info)
                     }
                     writtenAudio = 1
                 } finally {
@@ -353,6 +379,20 @@ private fun supportsGles31(context: Context): Boolean {
     val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
     return manager.deviceConfigurationInfo.reqGlEsVersion >= 0x30001
 }
+
+// This single stock-emulator image crashes EGL Surface AVC encoding and emits all-black frames on I420.
+// Fingerprint pins the exact image (API 28 only); all other devices stay unaffected.
+internal fun hasBrokenAvcEncoder(fingerprint: String?): Boolean =
+    fingerprint == "Android/sdk_gphone_arm64/generic_arm64:9/PSR1.210301.009.B6/9767327:userdebug/dev-keys"
+
+internal fun shouldWriteExplicitCuNNyAudioEndOfStream(
+    firstSampleTimeUs: Long?,
+    lastSampleTimeUs: Long,
+    audioDurationUs: Long,
+    maxDurationUs: Long,
+): Boolean = firstSampleTimeUs == 0L &&
+    audioDurationUs in 1..maxDurationUs &&
+    lastSampleTimeUs in 0 until audioDurationUs
 
 private class OffscreenEgl(surface: Surface) {
     private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
