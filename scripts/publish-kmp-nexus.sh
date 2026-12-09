@@ -78,6 +78,29 @@ if [ -z "${JAVA_HOME:-}" ]; then
   fi
 fi
 
+if [ -z "${ANDROID_HOME:-}" ]; then
+  for candidate in \
+    "$HOME/Library/Android/sdk" \
+    /opt/homebrew/share/android-commandlinetools \
+    /usr/local/share/android-commandlinetools \
+    "/Applications/Android Studio.app/Contents/sdk"; do
+    if [ -d "$candidate/platforms" ]; then
+      export ANDROID_HOME="$candidate"
+      export ANDROID_SDK_ROOT="$candidate"
+      echo "Auto-detected ANDROID_HOME=$ANDROID_HOME"
+      break
+    fi
+  done
+fi
+
+if [ -z "${ODAI_GRADLE_BIN:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ] && [ -d "${GRADLE_USER_HOME}/wrapper/dists" ]; then
+  cached_gradle="$(find "${GRADLE_USER_HOME}/wrapper/dists" -path '*/gradle-9.4.1/bin/gradle' -type f 2>/dev/null | head -1 || true)"
+  if [ -n "$cached_gradle" ] && [ -x "$cached_gradle" ]; then
+    export ODAI_GRADLE_BIN="$cached_gradle"
+    echo "Using cached Gradle binary: $ODAI_GRADLE_BIN"
+  fi
+fi
+
 IS_SNAPSHOT=0
 if [[ "$VERSION" == *-SNAPSHOT ]]; then
   IS_SNAPSHOT=1
@@ -350,7 +373,7 @@ fi
 if [ -f "$ROOT/local.properties" ] && [ ! -f "$ROOT/examples/kmp-consumer/local.properties" ]; then
   cp "$ROOT/local.properties" "$ROOT/examples/kmp-consumer/local.properties"
 fi
-"$ROOT/gradlew" -p "$ROOT/examples/kmp-consumer" \
+python3 "$ROOT/scripts/gradle-local.py" -p "$ROOT/examples/kmp-consumer" \
   :testAndroidHostTest \
   :iosSimulatorArm64Test \
   :linkDebugFrameworkIosSimulatorArm64 \
