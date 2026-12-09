@@ -309,9 +309,13 @@ if undocumented_deps:
     sys.exit(f"Undocumented external dependencies not covered by THIRD_PARTY_NOTICES.md: {undocumented_deps}")
 
 # Verify kmp-realtime-sr Android AAR bundles verbatim LGPL-3.0 + GPL-3.0 + SOURCE.md alongside CuNNy shaders
-realtime_aar = group_dir / "kmp-realtime-sr-android" / version / f"kmp-realtime-sr-android-{version}.aar"
-if not realtime_aar.is_file():
-    sys.exit(f"Missing expected AAR: {realtime_aar}")
+realtime_aar_dir = group_dir / "kmp-realtime-sr-android" / version
+realtime_aars = sorted(realtime_aar_dir.glob("kmp-realtime-sr-android-*.aar"))
+if len(realtime_aars) != 1:
+    sys.exit(f"Expected exactly 1 staged AAR in {realtime_aar_dir}, found: {[p.name for p in realtime_aars]}")
+realtime_aar = realtime_aars[0]
+if not is_snapshot and realtime_aar.name != f"kmp-realtime-sr-android-{version}.aar":
+    sys.exit(f"Unexpected release AAR filename: {realtime_aar.name}")
 required_aar_notices = {
     "assets/odai-sr/LICENSE": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/LICENSE",
     "assets/odai-sr/GPL-3.0.txt": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/GPL-3.0.txt",
