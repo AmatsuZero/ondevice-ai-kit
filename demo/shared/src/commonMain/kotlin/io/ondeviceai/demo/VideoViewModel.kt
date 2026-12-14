@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import io.ondeviceai.binding.*
 import io.ondeviceai.demo.kmp.PreferenceAwareVideoBridge
 import io.ondeviceai.kmp.core.BackendPreference
-import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.video.VideoBackendDescriptor
@@ -77,22 +76,32 @@ class VideoViewModel(private val bridge: VideoBridge) {
             } else {
                 state.scaleFactor
             }
-            // Generic demo example: mirrors SDK `client.isAvailable(preference)`, which
-            // delegates to this same BackendResolver judgment on the same backend snapshot.
-            // Callers decide on their own how to use the result (UI gating, diagnostics, ...).
-            val infos = descriptors.map { it.info }
-            state = state.copy(
-                backends = backends,
-                descriptors = descriptors,
-                defaultAvailable = BackendResolver.isAvailable(infos),
-                vendorAvailable = BackendResolver.isAvailable(
-                    infos,
-                    BackendPreference.ByKind(CapabilityProviderKind.VENDOR),
-                ),
-                scaleFactor = nextScale,
-                refreshing = false,
-                queryFailure = failure,
-            )
+            fun publish(defaultAvailable: Boolean, vendorAvailable: Boolean) {
+                if (state.closed || ticket != queryGeneration) return
+                state = state.copy(
+                    backends = backends,
+                    descriptors = descriptors,
+                    defaultAvailable = defaultAvailable,
+                    vendorAvailable = vendorAvailable,
+                    scaleFactor = nextScale,
+                    refreshing = false,
+                    queryFailure = failure,
+                )
+            }
+            val prefBridge = bridge as? PreferenceAwareVideoBridge
+            if (prefBridge == null) {
+                publish(state.defaultAvailable, state.vendorAvailable)
+                return
+            }
+            // Generic demo example: call the public Client API `client.isAvailable(preference)`
+            // via the bridge for each preference. Callers decide on their own how to use the
+            // booleans (UI gating, diagnostics, ...). Publish once both results arrive.
+            var defaultAvailable = false
+            var vendorAvailable = false
+            var remaining = 2
+            fun finished() { if (--remaining == 0) publish(defaultAvailable, vendorAvailable) }
+            prefBridge.isAvailable(BackendPreference.Auto) { defaultAvailable = it; finished() }
+            prefBridge.isAvailable(BackendPreference.ByKind(CapabilityProviderKind.VENDOR)) { vendorAvailable = it; finished() }
         }
         val handle = bridge.queryBackends(object : VideoBridgeBackendsCallback {
             override fun onResult(backends: List<VideoBridgeBackend>) = terminal(backends)

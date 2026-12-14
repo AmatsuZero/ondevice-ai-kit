@@ -45,6 +45,7 @@ interface PreferenceAwareVideoBridge : VideoBridge {
         preference: BackendPreference,
         callback: VideoBridgeProcessCallback,
     ): BridgeTask
+    fun isAvailable(preference: BackendPreference, callback: (Boolean) -> Unit): BridgeTask
 }
 
 /**
@@ -83,6 +84,26 @@ class KmpVideoBridge(
                 callback.onCancelled()
             } catch (error: Throwable) {
                 callback.onFailure(mapVideoError(error))
+            }
+        }
+        return JobBridgeTask(job)
+    }
+
+    override fun isAvailable(preference: BackendPreference, callback: (Boolean) -> Unit): BridgeTask {
+        if (closed) {
+            callback(false)
+            return NoOpBridgeTask
+        }
+        val job = scope.launch {
+            try {
+                // Public Client API: client.isAvailable(preference) is suspend, so it runs
+                // off the UI thread and delivers the result back through the callback.
+                val available = withContext(workDispatcher) { client.isAvailable(preference) }
+                callback(available)
+            } catch (_: CancellationException) {
+                callback(false)
+            } catch (error: Throwable) {
+                callback(false)
             }
         }
         return JobBridgeTask(job)
