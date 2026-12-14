@@ -2,8 +2,10 @@ package io.ondeviceai.kmp.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class BackendResolverTest {
     private val systemUnavailable = CapabilityBackendInfo(
@@ -129,5 +131,49 @@ class BackendResolverTest {
     fun invalidPreferencesAreRejectedUpfront() {
         assertFailsWith<IllegalArgumentException> { BackendPreference.Explicit("   ") }
         assertFailsWith<IllegalArgumentException> { BackendPreference.Priority(emptyList()) }
+    }
+
+    @Test
+    fun isAvailableReflectsResolveAcrossPreferences() {
+        val backends = listOf(systemUnavailable, modelAvailable, shaderCunnyAvailable)
+        // Auto unpinned picks first available
+        assertTrue(BackendResolver.isAvailable(backends, BackendPreference.Auto))
+        // Explicit available / unavailable / unregistered
+        assertTrue(BackendResolver.isAvailable(backends, BackendPreference.Explicit("litert.esrgan.x4")))
+        assertFalse(BackendResolver.isAvailable(backends, BackendPreference.Explicit("apple.videotoolbox.sr")))
+        assertFalse(BackendResolver.isAvailable(backends, BackendPreference.Explicit("nonexistent")))
+        // ByKind available / unavailable
+        assertTrue(BackendResolver.isAvailable(backends, BackendPreference.ByKind(CapabilityProviderKind.MODEL)))
+        assertFalse(BackendResolver.isAvailable(backends, BackendPreference.ByKind(CapabilityProviderKind.SYSTEM)))
+        // Priority reaches a later available candidate
+        assertTrue(
+            BackendResolver.isAvailable(
+                backends,
+                BackendPreference.Priority(
+                    listOf(
+                        BackendPreference.ByKind(CapabilityProviderKind.SYSTEM),
+                        BackendPreference.Explicit("cunny"),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun isAvailableIsFalseForFallbackOriginalAndEmptyList() {
+        assertTrue(
+            !BackendResolver.isAvailable(
+                listOf(systemUnavailable),
+                BackendPreference.ByKind(CapabilityProviderKind.SYSTEM, fallback = FallbackPolicy.FALLBACK_ORIGINAL),
+            ),
+        )
+        assertFalse(BackendResolver.isAvailable(emptyList(), BackendPreference.Auto))
+    }
+
+    @Test
+    fun isAvailableRespectsPinnedDefault() {
+        val backends = listOf(systemUnavailable, modelAvailable)
+        assertFalse(BackendResolver.isAvailable(backends, BackendPreference.Auto, defaultBackendId = systemUnavailable.backendId))
+        assertTrue(BackendResolver.isAvailable(backends, BackendPreference.Auto, defaultBackendId = modelAvailable.backendId))
     }
 }

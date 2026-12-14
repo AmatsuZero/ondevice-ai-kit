@@ -22,6 +22,12 @@ object BackendResolver {
         defaultBackendId: String? = null,
     ): BackendResolution = resolveInternal(backends, preference, defaultBackendId, forceStrict = false)
 
+    fun isAvailable(
+        backends: List<CapabilityBackendInfo>,
+        preference: BackendPreference = BackendPreference.Auto,
+        defaultBackendId: String? = null,
+    ): Boolean = resolve(backends, preference, defaultBackendId) is BackendResolution.Selected
+
     private fun resolveInternal(
         backends: List<CapabilityBackendInfo>,
         preference: BackendPreference,
