@@ -44,6 +44,17 @@ class SpeechClient(
         }
     }
 
+    suspend fun isAvailable(
+        capability: SpeechCapability,
+        preference: BackendPreference = BackendPreference.Auto,
+    ): Boolean {
+        val defaultId = when (capability) {
+            SpeechCapability.TTS -> defaultTtsBackendId
+            SpeechCapability.ASR -> defaultAsrBackendId
+        }
+        return BackendResolver.isAvailable(listBackends(capability), preference, defaultId)
+    }
+
     suspend fun speak(
         request: SpeechTtsRequest,
         preference: BackendPreference = BackendPreference.Auto,

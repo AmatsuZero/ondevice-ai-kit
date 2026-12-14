@@ -7,6 +7,8 @@ import io.ondeviceai.kmp.core.CapabilityStatus
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class SpeechClientTest {
     private class FakeAsr(
@@ -34,6 +36,24 @@ class SpeechClientTest {
         assertEquals("sherpa hello", modelRes.transcript)
         assertEquals("sherpa.onnx.asr", modelRes.actualBackendId)
 
+        client.close()
+    }
+
+    @Test
+    fun isAvailableSplitsTtsAndAsr() = runTest {
+        val asr = FakeAsr("android.speech.recognizer", "system", CapabilityProviderKind.SYSTEM, "hi")
+        val client = SpeechClient(asrBackends = listOf(asr)) // no TTS backends
+        assertFalse(client.isAvailable(SpeechCapability.TTS))   // empty TTS registry
+        assertTrue(client.isAvailable(SpeechCapability.ASR))
+        client.close()
+    }
+
+    @Test
+    fun isAvailableHonorsPreferenceForAsr() = runTest {
+        val asr = FakeAsr("android.speech.recognizer", "system", CapabilityProviderKind.SYSTEM, "hi")
+        val client = SpeechClient(asrBackends = listOf(asr))
+        assertTrue(client.isAvailable(SpeechCapability.ASR, BackendPreference.Explicit("android.speech.recognizer")))
+        assertFalse(client.isAvailable(SpeechCapability.ASR, BackendPreference.Explicit("nonexistent")))
         client.close()
     }
 }
