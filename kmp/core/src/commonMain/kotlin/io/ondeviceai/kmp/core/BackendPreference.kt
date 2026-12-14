@@ -12,7 +12,7 @@ sealed interface BackendPreference {
     /** Select the capability's configured default backend (or first available if no default is pinned). */
     data object Auto : BackendPreference
 
-    /** Select a backend by provider kind (e.g. SYSTEM vs MODEL vs SHADER). */
+    /** Select a backend by provider kind (e.g. SYSTEM / MODEL / SHADER / VENDOR). */
     data class ByKind(
         val kind: CapabilityProviderKind,
         val fallback: FallbackPolicy = FallbackPolicy.STRICT,

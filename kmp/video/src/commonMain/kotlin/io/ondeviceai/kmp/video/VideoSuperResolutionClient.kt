@@ -18,7 +18,7 @@ internal expect fun platformDefaultVideoBackends(context: OnDeviceAIContext): Li
 
 /**
  * Unified KMP facade for offline video super-resolution.
- * Supports explicit selection by provider kind (SYSTEM / MODEL / SHADER),
+ * Supports explicit selection by provider kind (SYSTEM / MODEL / SHADER / VENDOR),
  * exact backendId, cross-platform engine family, or caller-defined priority chains.
  */
 class VideoSuperResolutionClient(

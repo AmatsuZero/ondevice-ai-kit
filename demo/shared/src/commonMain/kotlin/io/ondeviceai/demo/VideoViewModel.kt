@@ -188,6 +188,7 @@ class VideoViewModel(private val bridge: VideoBridge) {
                 ?: when (preference.kind) {
                     CapabilityProviderKind.SHADER -> 2
                     CapabilityProviderKind.SYSTEM, CapabilityProviderKind.MODEL -> 4
+                    CapabilityProviderKind.VENDOR -> 4
                 }
         }
         is BackendPreference.Explicit -> {

@@ -32,6 +32,19 @@ class BackendResolverTest {
         kind = CapabilityProviderKind.SHADER,
         status = CapabilityStatus.AVAILABLE,
     )
+    private val vendorAvailable = CapabilityBackendInfo(
+        backendId = "xiaomi.superres.vendor",
+        engineFamily = "xiaomi",
+        kind = CapabilityProviderKind.VENDOR,
+        status = CapabilityStatus.AVAILABLE,
+    )
+
+    @Test
+    fun byKindVendorSelectsBrandBackend() {
+        val backends = listOf(vendorAvailable, shaderCunnyAvailable)
+        val result = BackendResolver.resolve(backends, BackendPreference.ByKind(CapabilityProviderKind.VENDOR))
+        assertEquals(vendorAvailable, assertIs<BackendResolution.Selected>(result).backend)
+    }
 
     @Test
     fun byKindSelectsSystemOrModelStrictly() {

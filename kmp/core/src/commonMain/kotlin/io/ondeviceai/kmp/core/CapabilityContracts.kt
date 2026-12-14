@@ -24,6 +24,7 @@ enum class CapabilityProviderKind {
     SYSTEM,
     MODEL,
     SHADER,
+    VENDOR,
 }
 
 data class CapabilityBackendInfo(

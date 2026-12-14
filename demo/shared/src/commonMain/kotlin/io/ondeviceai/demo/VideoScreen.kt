@@ -15,6 +15,7 @@ private fun CapabilityProviderKind.displayLabel(): String = when (this) {
     CapabilityProviderKind.SYSTEM -> "系统"
     CapabilityProviderKind.SHADER -> "着色器"
     CapabilityProviderKind.MODEL -> "端侧模型"
+    CapabilityProviderKind.VENDOR -> "厂商专属"
 }
 
 private fun BackendPreference.displaySummary(): String = when (this) {
