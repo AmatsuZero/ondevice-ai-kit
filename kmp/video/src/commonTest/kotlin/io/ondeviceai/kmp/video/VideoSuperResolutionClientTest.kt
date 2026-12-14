@@ -1,6 +1,8 @@
 package io.ondeviceai.kmp.video
 
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.BackendResolution
+import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
@@ -153,5 +155,23 @@ class VideoSuperResolutionClientTest {
         assertFailsWith<OnDeviceAIError.Closed> {
             client.listBackends()
         }
+    }
+
+    @Test
+    fun isAvailableReflectsRegisteredBackendsAndFollowsPreference() = runTest {
+        val system = FakeBackend("apple.videotoolbox.sr", "system", CapabilityProviderKind.SYSTEM)
+        val model = FakeBackend("litert.esrgan.x4", "esrgan", CapabilityProviderKind.MODEL)
+        val client = VideoSuperResolutionClient(listOf(system, model))
+        val modelPreference = BackendPreference.ByKind(CapabilityProviderKind.MODEL)
+
+        assertTrue(client.isAvailable())
+        assertTrue(client.isAvailable(modelPreference))
+        assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
+
+        val selected = BackendResolver.resolve(client.listBackends().map { it.info }, modelPreference)
+        assertIs<BackendResolution.Selected>(selected)
+        assertEquals("litert.esrgan.x4", selected.backend.backendId)
+
+        client.close()
     }
 }

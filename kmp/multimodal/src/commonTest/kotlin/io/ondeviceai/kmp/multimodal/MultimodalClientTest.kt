@@ -1,6 +1,8 @@
 package io.ondeviceai.kmp.multimodal
 
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.BackendResolution
+import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
@@ -10,7 +12,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class MultimodalClientTest {
     private class FakeVlm(
@@ -51,6 +55,24 @@ class MultimodalClientTest {
 
         val videoRes = client.generateVideo(MultimodalVideoRequest("/tmp/a.mp4", "what happened"), BackendPreference.Explicit("wemm"))
         assertEquals("video:wemm.video-2b", videoRes.text)
+
+        client.close()
+    }
+
+    @Test
+    fun isAvailableReflectsRegisteredBackendsAndFollowsPreference() = runTest {
+        val smol = FakeVlm("mlx.smolvlm2-500m", "smolvlm2", supportsVideo = false)
+        val wemm = FakeVlm("wemm.video-2b", "wemm", supportsVideo = true)
+        val client = MultimodalClient(listOf(smol, wemm))
+        val videoPreference = BackendPreference.Explicit("wemm")
+
+        assertTrue(client.isAvailable())
+        assertTrue(client.isAvailable(videoPreference))
+        assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
+
+        val selected = BackendResolver.resolve(client.listBackends(), videoPreference)
+        assertIs<BackendResolution.Selected>(selected)
+        assertEquals("wemm.video-2b", selected.backend.backendId)
 
         client.close()
     }

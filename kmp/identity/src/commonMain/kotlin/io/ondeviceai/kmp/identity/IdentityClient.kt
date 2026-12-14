@@ -102,6 +102,10 @@ class IdentityClient(
         return ordered.map { it.availability().also { ensureOpen() } }
     }
 
+    suspend fun isAvailable(
+        preference: BackendPreference = BackendPreference.Auto,
+    ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
+
     suspend fun verify(
         request: IdentityVerificationRequest,
         preference: BackendPreference = BackendPreference.Auto,

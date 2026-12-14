@@ -43,6 +43,10 @@ class FaceDetectionClient(
         }
     }
 
+    suspend fun isAvailable(
+        preference: BackendPreference = BackendPreference.Auto,
+    ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
+
     suspend fun detect(
         request: FaceDetectionRequest,
         preference: BackendPreference = BackendPreference.Auto,

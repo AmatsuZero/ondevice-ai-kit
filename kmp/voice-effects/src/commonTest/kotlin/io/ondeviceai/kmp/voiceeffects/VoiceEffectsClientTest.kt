@@ -1,12 +1,17 @@
 package io.ondeviceai.kmp.voiceeffects
 
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.BackendResolution
+import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class VoiceEffectsClientTest {
     private class FakeVoiceBackend(
@@ -37,6 +42,24 @@ class VoiceEffectsClientTest {
 
         val modelRes = client.process(VoiceEffectsRequest("/tmp/a.wav", VoiceEffectsPreset.HIGH), BackendPreference.Explicit("openvoice"))
         assertEquals("openvoice.v2", modelRes.actualBackendId)
+
+        client.close()
+    }
+
+    @Test
+    fun isAvailableReflectsRegisteredBackendsAndFollowsPreference() = runTest {
+        val system = FakeVoiceBackend("apple.time-pitch", "time-pitch", CapabilityProviderKind.SYSTEM)
+        val openVoice = FakeVoiceBackend("openvoice.v2", "openvoice", CapabilityProviderKind.MODEL)
+        val client = VoiceEffectsClient(listOf(system, openVoice))
+        val modelPreference = BackendPreference.Explicit("openvoice")
+
+        assertTrue(client.isAvailable())
+        assertTrue(client.isAvailable(modelPreference))
+        assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
+
+        val selected = BackendResolver.resolve(client.listBackends(), modelPreference)
+        assertIs<BackendResolution.Selected>(selected)
+        assertEquals("openvoice.v2", selected.backend.backendId)
 
         client.close()
     }

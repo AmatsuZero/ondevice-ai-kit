@@ -1,6 +1,8 @@
 package io.ondeviceai.kmp.identity
 
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.BackendResolution
+import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
@@ -10,6 +12,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class IdentityClientTest {
     private class FakeIdentityBackend(
@@ -44,6 +49,24 @@ class IdentityClientTest {
         assertEquals("prod.faceid.v1", result.actualBackendId)
         assertEquals(IdentityVerificationOutcome.MATCH, result.outcome)
         assertEquals(0.88, result.score)
+
+        client.close()
+    }
+
+    @Test
+    fun isAvailableReflectsRegisteredBackendsAndFollowsPreference() = runTest {
+        val unverified = FakeIdentityBackend("opencv.sface", "opencv", IdentityCalibrationState.UNVERIFIED)
+        val calibrated = FakeIdentityBackend("prod.faceid.v1", "prod-faceid", IdentityCalibrationState.CALIBRATED)
+        val client = IdentityClient(listOf(unverified, calibrated))
+        val calibratedPreference = BackendPreference.Explicit("prod-faceid")
+
+        assertTrue(client.isAvailable())
+        assertTrue(client.isAvailable(calibratedPreference))
+        assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
+
+        val selected = BackendResolver.resolve(client.listBackends(), calibratedPreference)
+        assertIs<BackendResolution.Selected>(selected)
+        assertEquals("prod.faceid.v1", selected.backend.backendId)
 
         client.close()
     }

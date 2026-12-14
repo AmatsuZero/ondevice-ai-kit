@@ -1,6 +1,8 @@
 package io.ondeviceai.kmp.face
 
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.BackendResolution
+import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
@@ -9,6 +11,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FaceDetectionClientTest {
     private class FakeFaceBackend(
@@ -48,5 +53,24 @@ class FaceDetectionClientTest {
 
         client.close()
         assertFailsWith<OnDeviceAIError.Closed> { client.listBackends() }
+    }
+
+    @Test
+    fun isAvailableReflectsRegisteredBackendsAndFollowsPreference() = runTest {
+        val vision = FakeFaceBackend("apple.vision.face", "vision", CapabilityProviderKind.SYSTEM)
+        val mlkit = FakeFaceBackend("android.mlkit.face.bundled", "mlkit", CapabilityProviderKind.MODEL)
+        val client = FaceDetectionClient(listOf(vision, mlkit))
+        val systemPreference = BackendPreference.ByKind(CapabilityProviderKind.SYSTEM)
+
+        assertTrue(client.isAvailable())
+        assertTrue(client.isAvailable(systemPreference))
+        assertTrue(client.isAvailable(BackendPreference.Explicit("apple.vision.face")))
+        assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
+
+        val selected = BackendResolver.resolve(client.listBackends(), systemPreference)
+        assertIs<BackendResolution.Selected>(selected)
+        assertEquals("apple.vision.face", selected.backend.backendId)
+
+        client.close()
     }
 }

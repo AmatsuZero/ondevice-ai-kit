@@ -58,6 +58,10 @@ class VideoSuperResolutionClient(
         }
     }
 
+    suspend fun isAvailable(
+        preference: BackendPreference = BackendPreference.Auto,
+    ): Boolean = BackendResolver.isAvailable(listBackends().map { it.info }, preference, defaultBackendId)
+
     suspend fun process(
         request: VideoSuperResolutionRequest,
         preference: BackendPreference = BackendPreference.Auto,

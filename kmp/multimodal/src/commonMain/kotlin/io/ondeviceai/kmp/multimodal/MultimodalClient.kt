@@ -124,6 +124,10 @@ class MultimodalClient(
         return ordered.map { it.availability().also { ensureOpen() } }
     }
 
+    suspend fun isAvailable(
+        preference: BackendPreference = BackendPreference.Auto,
+    ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
+
     suspend fun generateImage(
         request: MultimodalImageRequest,
         preference: BackendPreference = BackendPreference.Auto,
