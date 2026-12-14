@@ -28,6 +28,9 @@ class RealtimeSuperResolutionController(
 
     fun availableBackends(): List<CapabilityBackendInfo> = host.registeredBackends().toList()
 
+    fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean =
+        BackendResolver.isAvailable(availableBackends(), preference, defaultBackendId)
+
     fun select(preference: BackendPreference): RealtimeSRSelectionOutcome {
         val backends = host.registeredBackends()
         return when (val resolution = BackendResolver.resolve(backends, preference, defaultBackendId)) {

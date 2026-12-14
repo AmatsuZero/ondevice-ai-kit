@@ -139,4 +139,15 @@ class RealtimeSuperResolutionControllerTest {
         assertEquals(fallback.generation, controller.status().generation)
         assertTrue(controller.status().fellBackToOriginal)
     }
+
+    @Test
+    fun isAvailableReflectsRegisteredBackendsWithoutApplying() {
+        val host = FakeHost(listOf(systemAvailable))
+        val controller = RealtimeSuperResolutionController(host)
+        assertTrue(controller.isAvailable())
+        assertTrue(controller.isAvailable(BackendPreference.Explicit(RealtimeSRBackends.SYSTEM)))
+        assertFalse(controller.isAvailable(BackendPreference.Explicit("missing")))
+        // isAvailable must NOT trigger applyBackend (distinguishes it from select())
+        assertTrue(host.applied.isEmpty())
+    }
 }
