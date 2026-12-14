@@ -1,0 +1,510 @@
+{
+  "device": {
+    "model": "TECNO KM9",
+    "api": 35,
+    "abi": "arm64-v8a"
+  },
+  "binaries": {
+    "kmp-binding.aar": {
+      "sha256": "2549005da71c33b4c77c886fd552132f3e20fb0ca2dbd812d1f1137a51649c86",
+      "srClasses": [
+        "io/ondeviceai/binding/RealtimeVideoSR",
+        "io/ondeviceai/realtimesr/AndroidRealtimeSRHost"
+      ]
+    },
+    "reference-player.aar": {
+      "sha256": "c8f497967e09e5c0fdde1ca7852655bfda0685c7a7c759ccb1b67da8a76c95f6",
+      "srClasses": [
+        "io/ondeviceai/realtimesr/PlayerActivity"
+      ],
+      "arm64Timing": true,
+      "shaders": [
+        "assets/sr/cunny0.comp",
+        "assets/sr/cunny1.comp",
+        "assets/sr/cunny2.comp",
+        "assets/sr/spatial.comp"
+      ],
+      "hasLicense": true,
+      "elfLoadAlignmentBytes": {
+        "arm64-v8a": [
+          16384,
+          16384,
+          16384
+        ],
+        "x86_64": [
+          16384,
+          16384,
+          16384
+        ]
+      }
+    },
+    "app": {
+      "sha256": "f2cb686eebcf0f9e5e1e8adb5107571a2039f598227644bebb78bf2c5a196506",
+      "dexDescriptors": [
+        "io/ondeviceai/binding/RealtimeVideoSR",
+        "io/ondeviceai/realtimesr/AndroidRealtimeSRHost",
+        "io/ondeviceai/realtimesr/PlayerActivity",
+        "io/ondeviceai/srconsumer/ConsumerActivity"
+      ]
+    },
+    "testApkSha256": "91c69b5cc420ec7885d38865464828437ad3cd922b1dbb406fe1e87e6dd7eb23"
+  },
+  "checks": {
+    "exampleUnitTests": {
+      "tests": 41,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    },
+    "consumerLint": {
+      "OldTargetApi": "Warning",
+      "MissingApplicationIcon": "Warning"
+    },
+    "consumerBuild": "assembleDebug assembleDebugAndroidTest; standalone Gradle root; offline",
+    "gradle": "9.4.1",
+    "agp": "9.1.0"
+  },
+  "runs": {
+    "comparison": {
+      "supported": [
+        "AUTO",
+        "CUNNY",
+        "ORIGINAL",
+        "SPATIAL"
+      ],
+      "stages": [
+        {
+          "stage": "initial-original",
+          "generation": 2,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 22,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 22,
+          "sourceOrdinalMin": 1,
+          "sourceOrdinalMax": 23,
+          "pendingCount": 3,
+          "selected": "ORIGINAL",
+          "preferred": "ORIGINAL",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": false,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        },
+        {
+          "stage": "spatial",
+          "generation": 3,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 7,
+            "SPATIAL": 22,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 29,
+          "sourceOrdinalMin": 27,
+          "sourceOrdinalMax": 55,
+          "pendingCount": 1,
+          "selected": "SPATIAL",
+          "preferred": "SPATIAL",
+          "actual": "SPATIAL",
+          "fellBack": false,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        },
+        {
+          "stage": "cunny",
+          "generation": 4,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 28,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 28,
+          "sourceOrdinalMin": 59,
+          "sourceOrdinalMax": 86,
+          "pendingCount": 0,
+          "selected": "CUNNY",
+          "preferred": "CUNNY",
+          "actual": "ORIGINAL",
+          "fellBack": true,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": true
+        },
+        {
+          "stage": "auto",
+          "generation": 5,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 29,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 29,
+          "sourceOrdinalMin": 89,
+          "sourceOrdinalMax": 117,
+          "pendingCount": 1,
+          "selected": "AUTO",
+          "preferred": "CUNNY",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": true
+        },
+        {
+          "stage": "restored-original",
+          "generation": 6,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 30,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 30,
+          "sourceOrdinalMin": 121,
+          "sourceOrdinalMax": 150,
+          "pendingCount": 1,
+          "selected": "ORIGINAL",
+          "preferred": "ORIGINAL",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": false,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        }
+      ],
+      "default": {
+        "selected": "ORIGINAL",
+        "status": {
+          "enabled": false,
+          "preferredBackend": "ORIGINAL",
+          "presentedBackend": null,
+          "fellBackToOriginal": false
+        }
+      },
+      "selected": "ORIGINAL",
+      "preferred": "ORIGINAL",
+      "actual": "ORIGINAL",
+      "fellBack": false,
+      "rejected": [
+        {
+          "mode": "SYSTEM",
+          "accepted": false,
+          "before": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          },
+          "after": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          }
+        },
+        {
+          "mode": "LITERT",
+          "accepted": false,
+          "before": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          },
+          "after": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          }
+        }
+      ],
+      "failure": null,
+      "passed": true,
+      "fixtureSha256": "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb",
+      "appSha256": "f2cb686eebcf0f9e5e1e8adb5107571a2039f598227644bebb78bf2c5a196506",
+      "testApkSha256": "91c69b5cc420ec7885d38865464828437ad3cd922b1dbb406fe1e87e6dd7eb23"
+    },
+    "synthetic": {
+      "supported": [
+        "AUTO",
+        "CUNNY",
+        "ORIGINAL",
+        "SPATIAL"
+      ],
+      "stages": [
+        {
+          "stage": "initial-original",
+          "generation": 2,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 21,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 21,
+          "sourceOrdinalMin": 1,
+          "sourceOrdinalMax": 22,
+          "pendingCount": 2,
+          "selected": "ORIGINAL",
+          "preferred": "ORIGINAL",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": false,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        },
+        {
+          "stage": "spatial",
+          "generation": 3,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 89,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 89,
+          "sourceOrdinalMin": 25,
+          "sourceOrdinalMax": 113,
+          "pendingCount": 1,
+          "selected": "SPATIAL",
+          "preferred": "SPATIAL",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        }
+      ],
+      "default": {
+        "selected": "ORIGINAL",
+        "status": {
+          "enabled": false,
+          "preferredBackend": "ORIGINAL",
+          "presentedBackend": null,
+          "fellBackToOriginal": false
+        }
+      },
+      "selected": null,
+      "preferred": null,
+      "actual": null,
+      "fellBack": null,
+      "rejected": [],
+      "failure": "Spatial actual backend was ORIGINAL",
+      "passed": false,
+      "fixtureSha256": "99071b928fff5c14dced48aa70bd4ef56fb5f29417f3c148f723242f7262af14",
+      "appSha256": "f2cb686eebcf0f9e5e1e8adb5107571a2039f598227644bebb78bf2c5a196506",
+      "testApkSha256": "91c69b5cc420ec7885d38865464828437ad3cd922b1dbb406fe1e87e6dd7eb23"
+    },
+    "synthetic-tagged": {
+      "supported": [
+        "AUTO",
+        "CUNNY",
+        "ORIGINAL",
+        "SPATIAL"
+      ],
+      "stages": [
+        {
+          "stage": "initial-original",
+          "generation": 2,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 25,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 25,
+          "sourceOrdinalMin": 0,
+          "sourceOrdinalMax": 24,
+          "pendingCount": 1,
+          "selected": "ORIGINAL",
+          "preferred": "ORIGINAL",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": false,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        },
+        {
+          "stage": "spatial",
+          "generation": 3,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 9,
+            "SPATIAL": 21,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 30,
+          "sourceOrdinalMin": 27,
+          "sourceOrdinalMax": 56,
+          "pendingCount": 0,
+          "selected": "SPATIAL",
+          "preferred": "SPATIAL",
+          "actual": "SPATIAL",
+          "fellBack": false,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        },
+        {
+          "stage": "cunny",
+          "generation": 4,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 30,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 30,
+          "sourceOrdinalMin": 59,
+          "sourceOrdinalMax": 88,
+          "pendingCount": 0,
+          "selected": "CUNNY",
+          "preferred": "CUNNY",
+          "actual": "ORIGINAL",
+          "fellBack": true,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": true
+        },
+        {
+          "stage": "auto",
+          "generation": 5,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 31,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 31,
+          "sourceOrdinalMin": 92,
+          "sourceOrdinalMax": 122,
+          "pendingCount": 0,
+          "selected": "AUTO",
+          "preferred": "CUNNY",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": true,
+          "selectionAccepted": true,
+          "fallbackMatched": true
+        },
+        {
+          "stage": "restored-original",
+          "generation": 6,
+          "counts": {
+            "CUNNY": 0,
+            "LITERT": 0,
+            "ORIGINAL": 28,
+            "SPATIAL": 0,
+            "SYSTEM": 0
+          },
+          "totalDisplays": 28,
+          "sourceOrdinalMin": 126,
+          "sourceOrdinalMax": 153,
+          "pendingCount": 1,
+          "selected": "ORIGINAL",
+          "preferred": "ORIGINAL",
+          "actual": "ORIGINAL",
+          "fellBack": false,
+          "enabled": false,
+          "selectionAccepted": true,
+          "fallbackMatched": false
+        }
+      ],
+      "default": {
+        "selected": "ORIGINAL",
+        "status": {
+          "enabled": false,
+          "preferredBackend": "ORIGINAL",
+          "presentedBackend": null,
+          "fellBackToOriginal": false
+        }
+      },
+      "selected": "ORIGINAL",
+      "preferred": "ORIGINAL",
+      "actual": "ORIGINAL",
+      "fellBack": false,
+      "rejected": [
+        {
+          "mode": "SYSTEM",
+          "accepted": false,
+          "before": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          },
+          "after": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          }
+        },
+        {
+          "mode": "LITERT",
+          "accepted": false,
+          "before": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          },
+          "after": {
+            "selected": "AUTO",
+            "status": {
+              "enabled": true,
+              "preferredBackend": "CUNNY",
+              "presentedBackend": "ORIGINAL",
+              "fellBackToOriginal": false
+            }
+          }
+        }
+      ],
+      "failure": null,
+      "passed": true,
+      "appSha256": "f2cb686eebcf0f9e5e1e8adb5107571a2039f598227644bebb78bf2c5a196506",
+      "testApkSha256": "91c69b5cc420ec7885d38865464828437ad3cd922b1dbb406fe1e87e6dd7eb23",
+      "fixtureSha256": "dd003367cc601237e1520801902a31368f04ce742eef6c38d68365555865d698"
+    }
+  }
+}
