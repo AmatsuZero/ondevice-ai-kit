@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import io.ondeviceai.binding.*
 import io.ondeviceai.demo.kmp.PreferenceAwareVideoBridge
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.video.VideoBackendDescriptor
@@ -13,6 +14,8 @@ data class VideoState(
     val phase: VideoPhase = VideoPhase.IDLE,
     val backends: List<VideoBridgeBackend> = emptyList(),
     val descriptors: List<VideoBackendDescriptor> = emptyList(),
+    val defaultAvailable: Boolean = false,
+    val vendorAvailable: Boolean = false,
     val refreshing: Boolean = false,
     val importing: Boolean = false,
     val queryFailure: VideoBridgeFailure? = null,
@@ -74,9 +77,18 @@ class VideoViewModel(private val bridge: VideoBridge) {
             } else {
                 state.scaleFactor
             }
+            // Generic demo example: mirrors SDK `client.isAvailable(preference)`, which
+            // delegates to this same BackendResolver judgment on the same backend snapshot.
+            // Callers decide on their own how to use the result (UI gating, diagnostics, ...).
+            val infos = descriptors.map { it.info }
             state = state.copy(
                 backends = backends,
                 descriptors = descriptors,
+                defaultAvailable = BackendResolver.isAvailable(infos),
+                vendorAvailable = BackendResolver.isAvailable(
+                    infos,
+                    BackendPreference.ByKind(CapabilityProviderKind.VENDOR),
+                ),
                 scaleFactor = nextScale,
                 refreshing = false,
                 queryFailure = failure,

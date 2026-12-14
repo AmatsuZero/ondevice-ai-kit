@@ -1,6 +1,14 @@
 package io.ondeviceai.demo
 
 import io.ondeviceai.binding.*
+import io.ondeviceai.demo.kmp.PreferenceAwareVideoBridge
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.core.UnavailableReason
+import io.ondeviceai.kmp.video.VideoAudioPolicy
+import io.ondeviceai.kmp.video.VideoBackendDescriptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -139,11 +147,52 @@ class VideoViewModelTest {
         assertEquals(listOf("after-close"), bridge.releases)
         assertEquals(1, bridge.requests.size)
     }
+
+    @Test fun refreshBackendsExposesGenericAvailabilityInState() {
+        val bridge = FakeVideoBridge().apply {
+            lastDescriptors = listOf(
+                videoDescriptor("shader.x4", CapabilityProviderKind.SHADER, CapabilityStatus.AVAILABLE),
+                videoDescriptor(
+                    "vendor.x4",
+                    CapabilityProviderKind.VENDOR,
+                    CapabilityStatus.UNAVAILABLE,
+                    UnavailableReason.BACKEND_NOT_LINKED,
+                ),
+            )
+        }
+        val model = VideoViewModel(bridge)
+        model.refreshBackends()
+        bridge.queries[0].onResult(emptyList())
+        assertTrue(model.state.defaultAvailable)
+        assertFalse(model.state.vendorAvailable)
+    }
+
+    @Test fun refreshBackendsReportsVendorAvailabilityWhenBrandBackendLinked() {
+        val bridge = FakeVideoBridge().apply {
+            lastDescriptors = listOf(
+                videoDescriptor("vendor.x4", CapabilityProviderKind.VENDOR, CapabilityStatus.AVAILABLE),
+            )
+        }
+        val model = VideoViewModel(bridge)
+        model.refreshBackends()
+        bridge.queries[0].onResult(emptyList())
+        assertTrue(model.state.vendorAvailable)
+    }
 }
 
 private fun output(token: String) = VideoBridgeOutput(token, "test", 1280, 720, 48, 2.0, 1)
+private fun videoDescriptor(
+    id: String,
+    kind: CapabilityProviderKind,
+    status: CapabilityStatus,
+    reason: UnavailableReason? = null,
+) = VideoBackendDescriptor(
+    info = CapabilityBackendInfo(id, id, kind, status, reason),
+    supportedScaleFactors = listOf(2, 4),
+    supportedAudioPolicies = listOf(VideoAudioPolicy.PRESERVE),
+)
 private class FakeVideoTask : BridgeTask { var cancels = 0; override fun cancel() { cancels++ } }
-private class FakeVideoBridge : VideoBridge {
+private class FakeVideoBridge : PreferenceAwareVideoBridge {
     var synchronous = false; var failRelease = false
     val tasks = mutableListOf<FakeVideoTask>()
     val callbacks = mutableListOf<VideoBridgeProcessCallback>()
@@ -151,6 +200,7 @@ private class FakeVideoBridge : VideoBridge {
     val requests = mutableListOf<VideoBridgeRequest>()
     val selections = mutableListOf<VideoBridgeSelection>()
     val releases = mutableListOf<String>()
+    override var lastDescriptors: List<VideoBackendDescriptor> = emptyList()
     override fun queryBackends(callback: VideoBridgeBackendsCallback): BridgeTask {
         queries += callback; return FakeVideoTask()
     }
@@ -159,6 +209,17 @@ private class FakeVideoBridge : VideoBridge {
         val task = FakeVideoTask(); tasks += task
         if (synchronous) callback.onResult(output("out-${requests.size}"))
         return task
+    }
+    override fun processWithPreference(
+        request: VideoBridgeRequest,
+        preference: BackendPreference,
+        callback: VideoBridgeProcessCallback,
+    ): BridgeTask {
+        val selection = when (preference) {
+            is BackendPreference.Explicit -> VideoBridgeSelection.Explicit(preference.id)
+            else -> VideoBridgeSelection.Default
+        }
+        return process(request, selection, callback)
     }
     override fun releaseOutput(reference: String, callback: VideoBridgeReleaseCallback) {
         releases += reference
