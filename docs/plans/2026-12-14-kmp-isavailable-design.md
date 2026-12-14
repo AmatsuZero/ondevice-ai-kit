@@ -104,7 +104,7 @@ suspend fun isAvailable(
 | 各 Client 的 `commonTest` | 加"同 preference 下选中同一 backendId"的一致性测试 + 能力特有校验负向用例 |
 | `kmp/realtime-sr/src/commonTest/.../RealtimeSuperResolutionControllerTest.kt` | 同步版与 `select()` 同 preference 判定一致、无副作用 |
 | `kmp/core/.../BackendPreference.kt`、`kmp/video/.../VideoSuperResolutionClient.kt` | 同步写死 "SYSTEM/MODEL/SHADER" 的注释为含 VENDOR |
-| `docs/sdk/api-reference.md` / `architecture.md` / `usage-guide.md` | 记录 VENDOR、`isAvailable`、双端语义与 Video 例外 |
+| `docs/sdk/api-reference.md` / `architecture.md` / `usage-guide.md` | 记录 VENDOR、`isAvailable`、双端语义与 Video 例外；同步 §1.2 / §5 枚举表里写死的 "SYSTEM/MODEL/SHADER"（`api-reference.md:22`、`architecture.md:128`） |
 | `demo/shared` + `demo/androidApp` / `demo/iosApp` | CMP Demo 加通用示例 |
 
 ## 8. 测试策略
@@ -112,7 +112,7 @@ suspend fun isAvailable(
 - **核心单测**（`BackendResolverTest`）：Auto（有/无 default)、Explicit（命中/未注册/不可用）、ByKind（含 VENDOR）、Priority，以及 `FallbackOriginal` 不算可用、空列表返回 `false`。
 - **一致性测试**：各 Client 验证同一 preference 下 `isAvailable == true` 时真实调用选中**同一个 backendId**；`false` 时真实调用返回 `BackendUnavailable` / `BackendNotRegistered`。
 - **能力特有校验负向用例**：Identity 未校准（`IdentityClient.kt:118`）、Video 不支持的 `scaleFactor`/`audioPolicy`（`VideoSuperResolutionClient.kt:89`）、Multimodal `supportsVideo == false`（`MultimodalClient.kt:176`）时，`isAvailable` 仍可为 `true`（后端可选中），真实调用抛对应错误——验证两者边界分离。
-- **RealtimeSR 单列**：同步 `isAvailable` 与 `select()` 在同 preference 下判定一致；`isAvailable` 不触发 `host.applyBackend`（`RealtimeSuperResolutionController.kt:41`）等副作用。
+- **RealtimeSR 单列**：同步 `isAvailable` 与 `select()` 的判定一致，但**只比较 resolve 层**——两者在同 preference 下应选中同一 backendId；`select()` 在 resolve 命中后仍可能 `host.applyBackend` 失败返回 `Rejected`（`RealtimeSuperResolutionController.kt:41`），这属于渲染宿主的副作用，不由 `isAvailable` 反映。另验证 `isAvailable` 本身不触发 `applyBackend`。
 - **双端测试**：iOS 验证 `ByKind(VENDOR)` 返回 `false`；Android 用假 VENDOR 后端验证 `Explicit`/`ByKind(VENDOR)` 命中与 `defaultBackendId` 配置行为。
 - **生命周期测试**：`close()` 后调用抛 `Closed`。
 
@@ -127,9 +127,17 @@ val ok = client.isAvailable()
 // 指定偏好：Android 上若有品牌插件则反映其可用性，iOS 上恒 false
 val vendorOk = client.isAvailable(BackendPreference.ByKind(CapabilityProviderKind.VENDOR))
 
-// 需要原因时看明细层（Video 的描述符需 .map { it.info }，其余 Client 直接返回 CapabilityBackendInfo）
+// 多数 Client：listBackends() 直接返回 List<CapabilityBackendInfo>
 val infos = client.listBackends()
 val reason = infos.firstOrNull { !it.available }?.unavailableReason
+
+// Video 例外：返回 List<VideoBackendDescriptor>，需先取 .info
+val videoInfos = videoClient.listBackends().map { it.info }
+val videoReason = videoInfos.firstOrNull { !it.available }?.unavailableReason
+
+// Speech 例外：按 TTS/ASR 分开查
+val asrOk = speechClient.isAvailable(SpeechCapability.ASR)
+val asrInfos = speechClient.listBackends(SpeechCapability.ASR)
 ```
 
 Demo 需在 Android 与 iOS 两端分别展示，体现"同一份 commonMain 代码、双端不同结果"。
