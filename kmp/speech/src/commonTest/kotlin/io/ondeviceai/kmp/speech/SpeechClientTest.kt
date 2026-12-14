@@ -22,6 +22,17 @@ class SpeechClientTest {
         override suspend fun close() = Unit
     }
 
+    private class FakeTts(
+        override val backendId: String,
+        private val status: CapabilityStatus,
+    ) : SpeechTtsBackendProvider {
+        override val engineFamily: String = "test"
+        override val kind: CapabilityProviderKind = CapabilityProviderKind.MODEL
+        override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, status)
+        override suspend fun speak(request: SpeechTtsRequest) = SpeechTtsPayload()
+        override suspend fun close() = Unit
+    }
+
     @Test
     fun callerSelectsSystemAsrVsModelSherpaAsrExplicitly() = runTest {
         val system = FakeAsr("android.speech.recognizer", "system", CapabilityProviderKind.SYSTEM, "system hello")
@@ -54,6 +65,23 @@ class SpeechClientTest {
         val client = SpeechClient(asrBackends = listOf(asr))
         assertTrue(client.isAvailable(SpeechCapability.ASR, BackendPreference.Explicit("android.speech.recognizer")))
         assertFalse(client.isAvailable(SpeechCapability.ASR, BackendPreference.Explicit("nonexistent")))
+        client.close()
+    }
+
+    @Test
+    fun isAvailableUsesCapabilitySpecificDefaultBackendId() = runTest {
+        val tts = FakeTts("tts.default", CapabilityStatus.UNAVAILABLE)
+        val asr = FakeAsr("asr.default", "system", CapabilityProviderKind.SYSTEM, "hi")
+        val client = SpeechClient(
+            ttsBackends = listOf(tts),
+            asrBackends = listOf(asr),
+            defaultTtsBackendId = "tts.default",
+            defaultAsrBackendId = "asr.default",
+        )
+        // TTS 命中不可用的 tts.default → false；ASR 命中可用的 asr.default → true。
+        // 若两个 default id 映射写反，ASR 会去 TTS 注册表查 tts.default（未注册 → false），断言失败。
+        assertFalse(client.isAvailable(SpeechCapability.TTS))
+        assertTrue(client.isAvailable(SpeechCapability.ASR))
         client.close()
     }
 }
