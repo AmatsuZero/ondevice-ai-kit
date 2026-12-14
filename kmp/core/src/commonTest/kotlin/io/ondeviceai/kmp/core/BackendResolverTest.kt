@@ -41,7 +41,7 @@ class BackendResolverTest {
 
     @Test
     fun byKindVendorSelectsBrandBackend() {
-        val backends = listOf(vendorAvailable, shaderCunnyAvailable)
+        val backends = listOf(shaderCunnyAvailable, vendorAvailable)
         val result = BackendResolver.resolve(backends, BackendPreference.ByKind(CapabilityProviderKind.VENDOR))
         assertEquals(vendorAvailable, assertIs<BackendResolution.Selected>(result).backend)
     }

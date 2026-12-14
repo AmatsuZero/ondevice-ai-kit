@@ -187,8 +187,7 @@ class VideoViewModel(private val bridge: VideoBridge) {
             descriptors.firstOrNull { it.info.kind == preference.kind }?.supportedScaleFactors?.firstOrNull()
                 ?: when (preference.kind) {
                     CapabilityProviderKind.SHADER -> 2
-                    CapabilityProviderKind.SYSTEM, CapabilityProviderKind.MODEL -> 4
-                    CapabilityProviderKind.VENDOR -> 4
+                    CapabilityProviderKind.SYSTEM, CapabilityProviderKind.MODEL, CapabilityProviderKind.VENDOR -> 4
                 }
         }
         is BackendPreference.Explicit -> {
