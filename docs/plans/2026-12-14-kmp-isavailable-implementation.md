@@ -30,7 +30,11 @@
 - Modify: `kmp/core/src/commonMain/kotlin/io/ondeviceai/kmp/core/CapabilityContracts.kt:23-27`
 - Modify: `kmp/core/src/commonMain/kotlin/io/ondeviceai/kmp/core/BackendPreference.kt:15` (comment only)
 - Modify: `kmp/video/src/commonMain/kotlin/io/ondeviceai/kmp/video/VideoSuperResolutionClient.kt:21` (KDoc comment only)
+- Modify: `demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoScreen.kt:13-18` (exhaustive `when` — P0)
+- Modify: `demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt:188-191` (exhaustive `when` — P0)
 - Test: `kmp/core/src/commonTest/kotlin/io/ondeviceai/kmp/core/BackendResolverTest.kt`
+
+**CRITICAL (from review):** `demo/shared` has two exhaustive `when` over `CapabilityProviderKind` with no `else`; adding `VENDOR` breaks `demo/shared` compilation. These MUST be fixed in this task, and the demo module MUST be compiled in Step 4, because Task 8 only runs `:kmp:*` tests and would not catch it.
 
 **Step 1: Write the failing test** in `BackendResolverTest.kt` — add a VENDOR backend and verify `ByKind(VENDOR)` selects it:
 
@@ -70,9 +74,30 @@ enum class CapabilityProviderKind {
 
 Update the two comments from "SYSTEM vs MODEL vs SHADER" to include VENDOR (write "SYSTEM / MODEL / SHADER / VENDOR").
 
-**Step 4: Run tests** — expected PASS.
+Also fix the two demo exhaustive `when`:
 
-**Step 5: Commit**: `git add` the 4 files, `git commit -m "feat(kmp): add VENDOR provider kind for brand APIs"`.
+In `VideoScreen.kt` `displayLabel()`:
+```kotlin
+CapabilityProviderKind.SYSTEM -> "系统"
+CapabilityProviderKind.SHADER -> "着色器"
+CapabilityProviderKind.MODEL -> "端侧模型"
+CapabilityProviderKind.VENDOR -> "厂商专属"
+```
+
+In `VideoViewModel.kt` `recommendedScale()` inner `when`:
+```kotlin
+CapabilityProviderKind.SHADER -> 2
+CapabilityProviderKind.SYSTEM, CapabilityProviderKind.MODEL -> 4
+CapabilityProviderKind.VENDOR -> 4
+```
+
+**Step 4: Run tests + compile demo** — both expected PASS:
+```
+./gradlew :kmp:kmp-core:testAndroidHostTest :demo:shared:compileKotlinMetadata --no-daemon --console=plain
+```
+(If `:demo:shared:compileKotlinMetadata` is unavailable, use `:demo:shared:compileDebugKotlinAndroid` or `:demo:shared:classes`; check `./gradlew :demo:shared:tasks --all` if needed.)
+
+**Step 5: Commit**: `git add` the 6 files, `git commit -m "feat(kmp): add VENDOR provider kind for brand APIs"`.
 
 ---
 
@@ -179,18 +204,30 @@ Exact test files:
 - `kmp/identity/src/commonTest/kotlin/io/ondeviceai/kmp/identity/IdentityClientTest.kt`
 - `kmp/video/src/commonTest/kotlin/io/ondeviceai/kmp/video/VideoSuperResolutionClientTest.kt`
 
-**Step 1: Write failing tests** — in each Client's test, add an `isAvailable` case using the module's existing fake backend fixture. Pattern (adapt fixture names per file):
+**Step 1: Write failing tests** — in each Client's test add an `isAvailable` case. IMPORTANT (from review): 4 of the 5 test files do NOT import `assertTrue`/`assertFalse` — add those imports. Also most fakes hardcode `CapabilityStatus.AVAILABLE`, so test `false` via an Explicit ID that is NOT registered (BackendResolver → Rejected → false), not via an "unavailable fake".
+
+Real fixtures/IDs per file (verified):
+- face: `FakeFaceBackend(id, family, kind)`, IDs like `apple.vision.face`; `FaceDetectionClient(backends=..., defaultBackendId=...)` via constructor. Add imports `assertTrue`, `assertFalse`.
+- voice-effects: `FakeVoiceBackend(id, family, kind)`, ids `apple.time-pitch` / `openvoice.v2`. Add imports `assertTrue`, `assertFalse`.
+- multimodal: `FakeVlm(id, family, supportsVideo)` (kind fixed MODEL), ids `mlx.smolvlm2-500m` / `wemm.video-2b`. Add imports `assertTrue`, `assertFalse`.
+- identity: `FakeIdentityBackend(id, family, calibrationState)` (kind fixed MODEL), ids `opencv.sface` / `prod.faceid.v1`. Add imports `assertTrue`, `assertFalse`.
+- video: `FakeBackend(...)` supports a `status` param; `assertTrue`/`assertFalse` already imported.
+
+Example pattern (adapt names/IDs per file; face/voice/multi/identity use constructor directly):
 
 ```kotlin
 @Test
-fun isAvailableMatchesBackendState() = runTest {
-    // arrange client with one available + one unavailable backend (reuse existing fakes)
+fun isAvailableReflectsRegisteredBackends() = runTest {
+    val backend = FakeFaceBackend("apple.vision.face", "vision", CapabilityProviderKind.SYSTEM)
+    val client = FaceDetectionClient(listOf(backend))
     assertTrue(client.isAvailable())
-    assertFalse(client.isAvailable(BackendPreference.Explicit("unavailable-backend-id")))
+    assertTrue(client.isAvailable(BackendPreference.Explicit("apple.vision.face")))
+    assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
+    client.close()
 }
 ```
 
-For Video specifically verify the descriptor mapping works (uses `.info`). For each Client assert "same preference → isAvailable true ⇒ resolve selects that backendId" rather than "real call succeeds" (see design §4 guarantee boundary).
+For Video verify the descriptor mapping (`.map { it.info }`) using its `FakeBackend`. For each Client assert "same preference → isAvailable true ⇒ resolve selects that backendId", not "real call succeeds" (design §4 guarantee boundary).
 
 **Step 2: Run each module's tests** — expected: unresolved reference `isAvailable`.
 
@@ -224,14 +261,16 @@ suspend fun isAvailable(
 }
 ```
 
-**Step 1: Write failing tests** for TTS and ASR separately with existing fakes:
+**Step 1: Write failing tests** — IMPORTANT (from review): `SpeechClientTest.kt` only defines `FakeAsr`; there is NO TTS fake, and it does not import `assertTrue`/`assertFalse`. Add those imports. Test ASR with the real `FakeAsr`, and test TTS with `ttsBackends = emptyList()` (empty registry → false):
 
 ```kotlin
 @Test
 fun isAvailableSplitsTtsAndAsr() = runTest {
-    // TTS available, ASR unavailable fakes
-    assertTrue(client.isAvailable(SpeechCapability.TTS))
-    assertFalse(client.isAvailable(SpeechCapability.ASR))
+    val asr = FakeAsr("android.speech.recognizer", "system", CapabilityProviderKind.SYSTEM, "hi")
+    val client = SpeechClient(asrBackends = listOf(asr)) // no TTS backends
+    assertFalse(client.isAvailable(SpeechCapability.TTS))   // empty TTS registry
+    assertTrue(client.isAvailable(SpeechCapability.ASR))
+    client.close()
 }
 ```
 
@@ -258,18 +297,22 @@ fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
     BackendResolver.isAvailable(availableBackends(), preference, defaultBackendId)
 ```
 
-**Step 1: Write failing tests** using the existing `FakeRealtimeSRHost` fixture:
+**Step 1: Write failing tests** — IMPORTANT (from review): the fixture is a private class named `FakeHost` (NOT `FakeRealtimeSRHost`), with a constructor `FakeHost(var backends: List<CapabilityBackendInfo>, var acceptSwitches: Boolean = true)` and an `applied` list tracking `applyBackend` calls. `assertTrue`/`assertFalse` are already imported.
 
 ```kotlin
 @Test
 fun isAvailableReflectsRegisteredBackendsWithoutApplying() {
-    // host with one available backend
+    val host = FakeHost(listOf(systemAvailable))
+    val controller = RealtimeSuperResolutionController(host)
     assertTrue(controller.isAvailable())
+    assertTrue(controller.isAvailable(BackendPreference.Explicit(RealtimeSRBackends.SYSTEM)))
     assertFalse(controller.isAvailable(BackendPreference.Explicit("missing")))
+    // isAvailable must NOT trigger applyBackend (distinguishes it from select())
+    assertTrue(host.applied.isEmpty())
 }
 ```
 
-Also assert `isAvailable` does NOT call `host.applyBackend` (the fake host tracks apply calls) — this distinguishes it from `select()`'s side effect.
+Note: `systemAvailable` is an existing fixture in that test class; `RealtimeSRBackends.SYSTEM` is the real backend id constant.
 
 **Step 2: Run** `:kmp:kmp-realtime-sr:testAndroidHostTest` — expected: unresolved reference.
 
@@ -285,7 +328,7 @@ Also assert `isAvailable` does NOT call `host.applyBackend` (the fake host track
 
 **Files:**
 - Modify: `docs/sdk/api-reference.md` — enum table at `:22` (add VENDOR row), §1.3/§1.4 add `isAvailable` to each Client bullet, add a short subsection on `isAvailable` semantics + guarantee boundary + Video/Speech/RealtimeSR exceptions.
-- Modify: `docs/sdk/architecture.md` — enum table at `:128` (add VENDOR), mention `BackendResolver.isAvailable` in §5.
+- Modify: `docs/sdk/architecture.md` — the `SYSTEM / SHADER / MODEL` mermaid enum node at `:128` (add VENDOR to the node text), mention `BackendResolver.isAvailable` in §5.
 - Modify: `docs/sdk/usage-guide.md` — add `isAvailable` usage examples (default, VENDOR, listBackends detail), noting cross-platform behavior (iOS VENDOR false).
 
 No test (docs only). Verify by reading the rendered markdown sections.
@@ -296,14 +339,15 @@ No test (docs only). Verify by reading the rendered markdown sections.
 
 ### Task 7: CMP Demo example
 
-**Files:**
-- Modify: `demo/shared/src/commonMain/...` (the unified screen/model where capability availability is shown), plus platform hosts only if needed.
+**Files (locked from review — no grep needed):**
+- Modify: `demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt` (add an `isAvailable`-driven state/event following existing patterns)
+- Test: `demo/shared/src/commonTest/kotlin/io/ondeviceai/demo/VideoViewModelTest.kt`
 
-Find the exact demo files with: `grep -rn "listBackends\|BackendPreference" demo/shared/src/commonMain demo/androidApp/src/main demo/iosApp`.
+(VENDOR display label in `VideoScreen.kt` and `recommendedScale` in `VideoViewModel.kt` are already handled in Task 1.)
 
-Add a generic example in `commonMain` that calls `isAvailable()` and `isAvailable(ByKind(VENDOR))` and displays the result, following existing ViewModel/state patterns. Keep it generic — do not bind to a single use case.
+Add a generic example in `commonMain` that calls `isAvailable()` and `isAvailable(ByKind(VENDOR))` and exposes the result via the existing ViewModel state, following existing patterns. Keep it generic — do not bind to a single use case.
 
-**Step 1: Write a failing test** in the corresponding `commonTest` ViewModel test asserting the new availability state is exposed.
+**Step 1: Write a failing test** in `VideoViewModelTest.kt` asserting the new availability state is exposed.
 
 **Step 2: Run** the demo shared test — expected: fail.
 
@@ -327,8 +371,11 @@ Add a generic example in `commonMain` that calls `isAvailable()` and `isAvailabl
     :kmp:kmp-identity:testAndroidHostTest \
     :kmp:kmp-realtime-sr:testAndroidHostTest \
     :kmp:kmp-video:testAndroidHostTest \
+    :demo:shared:testAndroidHostTest \
     --no-daemon --console=plain
   ```
+- Include `:demo:shared` compilation/test explicitly — this catches the exhaustive-`when` breakage from Task 1 that `:kmp:*` tests miss.
+- Negative cases from design §8 (folded into Tasks 3-5): verify `close()` then `isAvailable` throws `Closed`; verify capability-specific checks remain OUT of scope (Identity uncalibrated / Video bad scaleFactor / Multimodal `supportsVideo=false` still yield `isAvailable == true`). If not already covered in Tasks 3-5 tests, add them there.
 - If iOS toolchain is available, run `:kmp:kmp-core:iosSimulatorArm64Test` to confirm `ByKind(VENDOR)` returns false on iOS (add that test in Task 2 guarded to iOS source set if toolchain present; otherwise document as manual check).
 - Confirm `git status` clean, all commits present.
 - Hand off to `finishing-a-development-branch` for merge/PR decision.
