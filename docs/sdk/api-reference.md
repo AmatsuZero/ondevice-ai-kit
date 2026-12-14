@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | `CapabilityStatus` | `AVAILABLE`, `UNAVAILABLE`, `REQUIRES_ASSETS` | 后端当前就绪状态 |
 | `UnavailableReason` | `REQUIRES_OS_VERSION`, `BACKEND_NOT_LINKED`, `PERMISSION_DENIED`, `UNSUPPORTED_DEVICE`, `MISSING_ASSETS`, `CLOSED` | 不可用的精确原因 |
-| `CapabilityProviderKind` | `SYSTEM`, `MODEL`, `SHADER` | 执行引擎分类：系统能力 / 端侧神经网络模型 / GPU 或 DSP 着色器 |
+| `CapabilityProviderKind` | `SYSTEM`, `MODEL`, `SHADER`, `VENDOR` | 执行引擎分类：系统能力 / 端侧神经网络模型 / GPU 或 DSP 着色器 / Android 品牌方私有 API（iOS 不产生此类别） |
 | `FallbackPolicy` | `STRICT`, `FALLBACK_ORIGINAL` | 默认 `STRICT`（不可用直接拒绝）；`FALLBACK_ORIGINAL` 仅用于可降级实时管线 |
 
 ### 1.3 `CapabilityBackendInfo`
@@ -59,6 +59,22 @@ sealed interface BackendPreference {
 
 - `BackendResolver.resolve(backends: List<CapabilityBackendInfo>, preference: BackendPreference, defaultBackendId: String? = null): BackendResolution`
   - 返回 `BackendResolution.Selected(backend, fellBack)`、`BackendResolution.FallbackOriginal` 或 `BackendResolution.Rejected(error)`。
+- `BackendResolver.isAvailable(backends: List<CapabilityBackendInfo>, preference: BackendPreference = BackendPreference.Auto, defaultBackendId: String? = null): Boolean`
+  - 等价于 `resolve(...) is BackendResolution.Selected`：仅 `Selected` 算可用；`FallbackOriginal` 与 `Rejected` 均返回 `false`。
+
+#### 1.4.1 `isAvailable` 语义与保证边界
+
+所有能力 Client 均提供 `isAvailable`，判定复用 `BackendResolver.resolve` 并跟随 `BackendPreference`（`Auto` / `Explicit` / `ByKind` / `Priority`），与真实调用的后端选择语义逐字一致；`Auto` 无 `defaultBackendId` 时取首个 `available` 后端，空列表或无命中返回 `false`。
+
+- **仅 `Selected` 算可用**：`FallbackOriginal` 不算；宿主显式 `Priority` 命中次候选得到 `Selected(fellBack=true)` 仍算可用，`isAvailable` 不解读 `fellBack`。
+- **保证边界**：`isAvailable == true` 只保证按 preference 能选中某个 `AVAILABLE` 后端，**不保证真实调用成功**——选中后仍有能力特有校验：Identity 的已校准检查、Video 的 `scaleFactor` / `audioPolicy`、Multimodal 的 `supportsVideo`。这些属于入参/业务状态校验，不在可用性判定范围内。
+- **原因明细仍看 `listBackends()`**：`isAvailable` 只返回 `Boolean`；`unavailableReason` / `backendId` / `minimumOS` 用 `listBackends()` 查询。
+- **生命周期**：`close()` 后调用抛 `OnDeviceAIError.Closed`，与真实调用一致。
+- **例外签名**：
+  - 多数 Client（Face / Video / VoiceEffects / Multimodal / Identity）：`suspend fun isAvailable(preference: BackendPreference = Auto): Boolean`。
+  - `SpeechClient`：`suspend fun isAvailable(capability: SpeechCapability, preference: BackendPreference = Auto): Boolean`（TTS / ASR 两套注册表分开判定）。
+  - `RealtimeSuperResolutionController`：`fun isAvailable(preference: BackendPreference = Auto): Boolean`（同步，后端由 host 预探测）。
+  - `VideoSuperResolutionClient`：`listBackends()` 返回 `List<VideoBackendDescriptor>`，`isAvailable` 内部 `.map { it.info }` 适配；调用方查明细时需自行取 `.info`。
 
 ### 1.5 错误模型：`OnDeviceAIError`
 继承自 `IllegalStateException`，包含以下封闭子类：
@@ -78,6 +94,7 @@ sealed interface BackendPreference {
 - **`VideoSuperResolutionClient`**
   - `VideoSuperResolutionClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<VideoBackendProvider> = emptyList()): VideoSuperResolutionClient`
   - `suspend fun listBackends(): List<VideoBackendDescriptor>`
+  - `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
   - `suspend fun process(request: VideoSuperResolutionRequest, preference: BackendPreference = BackendPreference.Auto, onProgress: ((VideoProcessingProgress) -> Unit)? = null): VideoSuperResolutionResult`
   - `fun processAsFlow(request: VideoSuperResolutionRequest, preference: BackendPreference = BackendPreference.Auto): Flow<VideoSuperResolutionEvent>`
   - `suspend fun close()`
@@ -114,6 +131,7 @@ sealed interface BackendPreference {
   - `expect fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<CapabilityBackendInfo>`
 - **控制器 `RealtimeSuperResolutionController(host: RealtimeSRRendererHost, defaultBackendId: String? = null)`**：
   - `fun availableBackends(): List<CapabilityBackendInfo>`
+  - `fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`（同步）
   - `fun select(preference: BackendPreference): RealtimeSRSelectionOutcome`（返回 `Applied(backend, generation, fellBack)` / `Disabled(generation)` / `Rejected(error)`）
   - `fun disable(): RealtimeSRSelectionOutcome`
   - `fun reportPresented(frameGeneration: Long, frameOrdinal: Long, presentedBackendId: String?, enhancementRequested: Boolean): Boolean`
@@ -129,6 +147,7 @@ sealed interface BackendPreference {
 - **包名：`io.ondeviceai.kmp.face`**
   - `FaceDetectionClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<FaceBackendProvider> = emptyList()): FaceDetectionClient`
   - `suspend fun listBackends(): List<CapabilityBackendInfo>`
+  - `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
   - `suspend fun detect(request: FaceDetectionRequest, preference: BackendPreference = BackendPreference.Auto): FaceDetectionResult`
   - `suspend fun close()`
   - 数据模型：`FaceDetectionRequest(imagePath: String, landmarks: Boolean = true)`、`FaceBox(x, y, width, height)`、`FaceObservation(box, landmarkTopology, yaw?, pitch?, roll?, quality?, confidence?, trackingId?)`、`FaceDetectionResult(frameId, orientedWidth, orientedHeight, actualBackendId, actualEngineFamily, actualKind, fellBack, faces)`
@@ -143,6 +162,7 @@ sealed interface BackendPreference {
   - `enum class SpeechCapability { TTS, ASR }`
   - `SpeechClient.create(context: OnDeviceAIContext, defaultAsrLocale: String = "en-US", defaultTtsBackendId: String? = null, defaultAsrBackendId: String? = null, extraTtsBackends: List<SpeechTtsBackendProvider> = emptyList(), extraAsrBackends: List<SpeechAsrBackendProvider> = emptyList()): SpeechClient`
   - `suspend fun listBackends(capability: SpeechCapability): List<CapabilityBackendInfo>`
+  - `suspend fun isAvailable(capability: SpeechCapability, preference: BackendPreference = BackendPreference.Auto): Boolean`
   - `suspend fun speak(request: SpeechTtsRequest, preference: BackendPreference = BackendPreference.Auto): SpeechTtsResult`
   - `suspend fun recognize(request: SpeechAsrRequest, preference: BackendPreference = BackendPreference.Auto): SpeechAsrResult`（`audioPath != null` 为文件转写，`audioPath == null` 为实时麦克风识别）
   - `suspend fun finishMicrophone()`（主动结束麦克风采集并等待最终识别结果）
@@ -161,6 +181,7 @@ sealed interface BackendPreference {
 - `enum class VoiceEffectsPreset { ORIGINAL, HIGH, LOW }`
 - `VoiceEffectsClient.create(context: OnDeviceAIContext, outputDirPath: String? = null, defaultBackendId: String? = null, extraBackends: List<VoiceEffectsBackendProvider> = emptyList()): VoiceEffectsClient`
 - `suspend fun listBackends(): List<CapabilityBackendInfo>`
+- `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun process(request: VoiceEffectsRequest, preference: BackendPreference = BackendPreference.Auto): VoiceEffectsResult`
 - `suspend fun close()`
 - `interface VoiceEffectsOutputLease { val outputId: String; val outputPath: String; val sampleRate: Int; val frameCount: Long; val durationSeconds: Double; suspend fun release() }`
@@ -172,6 +193,7 @@ sealed interface BackendPreference {
 ### 7.1 `io.ondeviceai.kmp.multimodal`
 - `MultimodalClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<MultimodalBackendProvider> = emptyList())`
 - `suspend fun listBackends(): List<CapabilityBackendInfo>`
+- `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun generateImage(request: MultimodalImageRequest, preference: BackendPreference = BackendPreference.Auto, onUpdate: ((MultimodalTextUpdate) -> Unit)? = null): MultimodalGenerationResult`
 - `fun generateImageAsFlow(request: MultimodalImageRequest, preference: BackendPreference = BackendPreference.Auto): Flow<MultimodalGenerationEvent>`
 - `suspend fun generateVideo(request: MultimodalVideoRequest, preference: BackendPreference = BackendPreference.Auto, onUpdate: ((MultimodalTextUpdate) -> Unit)? = null): MultimodalGenerationResult`
@@ -183,6 +205,7 @@ sealed interface BackendPreference {
 - `IdentityClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<IdentityBackendProvider> = emptyList())`
 - `val calibrationState: IdentityCalibrationState`（无已校准后端时恒为 `UNVERIFIED`）
 - `suspend fun listBackends(): List<CapabilityBackendInfo>`
+- `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun verify(request: IdentityVerificationRequest, preference: BackendPreference = BackendPreference.Auto): IdentityVerificationResult`（未校准后端将抛出 `OnDeviceAIError.BackendUnavailable(..., MISSING_ASSETS)`）
 - `suspend fun close()`
 

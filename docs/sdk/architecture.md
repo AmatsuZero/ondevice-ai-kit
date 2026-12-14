@@ -125,7 +125,7 @@ flowchart TD
     Prio{"Priority 优先级链"}
 
     AutoYes["若配置 defaultBackendId 则严格校验该后端\n否则选取首个 available 后端"]
-    KindYes["按 CapabilityProviderKind 过滤\nSYSTEM / SHADER / MODEL\n取首个 available"]
+    KindYes["按 CapabilityProviderKind 过滤\nSYSTEM / SHADER / MODEL / VENDOR\n取首个 available"]
     ExpYes["先精确匹配 backendId\n再忽略大小写匹配 engineFamily\n如 cunny / system / esrgan"]
     PrioYes["按顺序以 STRICT 模式逐个尝试\n命中首个 available 时标记 fellBack"]
 
@@ -160,6 +160,7 @@ flowchart TD
 - 任何调用结果对象均回传 `actualBackendId`、`actualEngineFamily`、`actualKind` 与 `fellBack`，业务方与 Demo UI 可直接观测真实执行路径，绝无“黑盒切换”。
 - 离线文件超分等不可降级任务在收到 `FallbackOriginal` 时仍会转为明确的 `BackendUnavailable` 异常，避免产出未超分文件冒充结果。
 - 播放时实时超分（`RealtimeSuperResolutionController`）额外维护单调递增的 `generation` 与 `frameOrdinal` 守卫，保证异步切换或乱序帧回调不会污染当前展示状态。
+- `BackendResolver.isAvailable(backends, preference = Auto, defaultBackendId = null): Boolean` 复用同一 `resolve()` 提供能力级快捷判断：仅 `Selected` 算可用（`FallbackOriginal` 不算），`Auto` / `Explicit` / `ByKind` / `Priority` 语义与真实调用一致。`ByKind` 对 `SYSTEM / SHADER / MODEL / VENDOR` 一视同仁——`VENDOR` 代表 Android 品牌方私有 API（分期接入、由宿主显式配置优先级），iOS 不产生该类别后端，故 `ByKind(VENDOR)` 在 iOS 恒为 `false`。
 
 ---
 
