@@ -19,6 +19,7 @@
 - 每个 Gradle 命令前必须设置 JAVA_HOME（本机无全局 Java）；KMP 测试任务名是 `testAndroidHostTest`，不是 `androidHostTest`。
 - 跨仓库边界：Task 5 起在 `ugreenhome-shared`（独立 git 仓库 / iOS 主工程的 submodule）工作，当前状态为 detached HEAD `20f3b4c85` 且有未跟踪的本地文件（`.codebuddy/`、`docs/kmp-ci-speed-handoff.md`、`ugiot-appsdk/UgiotAppSdkKit.podspec`）——**不要碰这些文件**；SDK 主仓库与 ugreenhome-shared 主工作区的 `.worktrees/` 都已存在且被忽略（当前 worktree 内部不再嵌套建目录），Task 5 第一步在 ugreenhome-shared 主工作区那里建 worktree。Android 主工程 `ugreenhome-android` 与 iOS 播放器 `comp-uhplayersdk` 只在最终接入阶段修改，且需用户确认后再动外部仓库。
 - 门禁：Task 0 的 spike 若判定零拷贝不可行，所有后续任务的帧表示改为 `ByteArrayFrameBuffer`，并先更新设计文档再继续。
+- **集成顺序（用户 2026-12-18 明确）**：先把 SDK 改完并**发布一个新 snapshot 到 Nexus**，再在 shared 集成该新版本；不能只靠本地 mavenLocal 完成集成。本地 mavenLocal 仅用于 SDK 内部自测，Task 4 发布 snapshot 是 Task 5 的前置门禁。
 
 ---
 
@@ -278,10 +279,10 @@ data class FrameSRStatus(
 
 `FrameSRClient.kt` 算法要点（实现时按此写完整代码）：
 - **P0：后端信息来源**。`submit` 是非 suspend，而 `FrameSRBackend.availability()` 是 suspend，不能在其中直接调用。方案：Client 内部维护**缓存快照** `cachedInfos: List<CapabilityBackendInfo>`（`Mutex` 保护），由 suspend 的 `listBackends()` / `isAvailable()` / `diagnose()` 刷新；`submit()` 只读快照做 resolve，快照为空（尚未查询或全部不可用）时返回 false，调用方在初始化时先调一次 `isAvailable()` 预热。**不改设计签名、不把 SPI 改同步**；快照可能滞后，`isAvailable` 的保证边界仍按设计文档（true 不等于真实成功）。
-- 构造：`backends: List<FrameSRBackend>`、`private val defaultBackendId: String? = null`、`dispatcher: CoroutineDispatcher = Dispatchers.Default`；内部 `SupervisorJob() + dispatcher` 的 scope、`Mutex` 保护 `closed`、`cachedInfos` 与 SDK 持有的 lease 集合。
-- `listBackends()`：`ensureOpen()` 后逐个 `availability()` 并刷新快照，`BackendResolver.isAvailable(cachedInfos, preference, defaultBackendId)` 复用现有语义。
-- `diagnose(frame, preference)`：用快照 `BackendResolver.resolve` 选中后调用其 `support(frame)`；无可用后端时返回 `Unsupported(UnavailableReason.BACKEND_NOT_LINKED, ...)`；**detail 必填非空**。
-- `submit(frame, preference, timeoutMs, generation, callback)`：`ensureOpen()`；用快照 `BackendResolver.resolve`；若非 `Selected` → 返回 false（调用方播原画）；`frame.acquire()` 得 SDK lease；调用后端 `submit(sdkLease) { output -> ... }`；回调校验 generation、非 closed，回调 `FrameSRResult(output, backendId, fellBack=false)` 并把输出 lease 交给调用方；超时/过期/失败时回调 `FrameSRResult(null, null, fellBack=true)`；所有 SDK 持有 lease 在 GPU 完成屏障后释放（平台后端负责屏障，`close()` 排空）。
+- 构造：`backends: List<FrameSRBackend>`、`private val defaultBackendId: String? = null`、`dispatcher: CoroutineDispatcher = Dispatchers.Default`；内部 `SupervisorJob() + dispatcher` 的 scope、`Mutex` 保护 `closed`、`cachedInfos` 与 SDK 持有的 lease 集合；另建 `backendMap: Map<String, FrameSRBackend>`（按 `backendId`，仿 `VideoSuperResolutionClient`），因为 `BackendResolver.resolve` 返回的 `Selected.backend` 只是 `CapabilityBackendInfo`，调 `support()`/`submit()` 必须按 `backendId` 取回实例。
+- `listBackends()`：`ensureOpen()` 后逐个 `availability()` 并刷新快照，**只返回列表**；`isAvailable(preference)` 才在刷新后的 `cachedInfos` 上复用 `BackendResolver.isAvailable(cachedInfos, preference, defaultBackendId)`。
+- `diagnose(frame, preference)`：用快照 `BackendResolver.resolve` 得到 `Selected.backend.backendId`，经 `backendMap.getValue(...)` 取实例后调 `support(frame)`；无可用后端时返回 `Unsupported(UnavailableReason.BACKEND_NOT_LINKED, ...)`；**detail 必填非空**。
+- `submit(frame, preference, timeoutMs, generation, callback)`：`ensureOpen()`；用快照 `BackendResolver.resolve` 得到 `backendId` 后经 `backendMap.getValue(...)` 取实例；若非 `Selected` → 返回 false（调用方播原画）；`frame.acquire()` 得 SDK lease；调用该实例 `submit(sdkLease) { output -> ... }`；回调校验 generation、非 closed，回调 `FrameSRResult(output, backendId, fellBack=false)` 并把输出 lease 交给调用方；超时/过期/失败时回调 `FrameSRResult(null, null, fellBack=true)`；所有 SDK 持有 lease 在 GPU 完成屏障后释放（平台后端负责屏障，`close()` 排空）。
 - `close()`：`Mutex` 置 closed，等待/取消在途任务，释放 SDK 持有 lease（经 GPU 屏障），关闭所有后端；**不触碰已交付输出 lease**。
 
 **Step 4: 跑测试确认通过**
@@ -307,13 +308,23 @@ git commit -m "feat(kmp-video): add FrameSRClient data plane"
 - Modify: `docs/sdk/api-reference.md`、`docs/sdk/usage-guide.md`、`kmp/README.md`
 
 **Step 1:** 增补 `FrameBuffer` / `FrameSupport` / `FrameSRBackend` / `FrameSRClient` / `FrameSRResult` / `FrameSRStatus` 的签名、lease 语义、isAvailable 保证边界、错误映射。
-**Step 2:** 固定 SDK 坐标并在 `docs/sdk/usage-guide.md` 写明：group `io.ondeviceai`、version `0.2.0-SNAPSHOT`（`gradle/kmp-publish.gradle.kts` 默认值，可用 `-PodaiSdkVersion=` 覆盖）。为 Task 5 本地联调，发布命令：
+**Step 2:** 固定 SDK 新坐标并在 `docs/sdk/usage-guide.md` 写明：group `io.ondeviceai`、新版本 **`0.3.0-SNAPSHOT`**（与现有 `0.2.0-SNAPSHOT` 区分，避免覆盖旧快照；用 `-PodaiSdkVersion=0.3.0-SNAPSHOT` 或脚本 `--version` 传入）。
+- 本地自测（仅 SDK 内部，不是集成手段）：
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17 && export PATH="$JAVA_HOME/bin:$PATH"
-./gradlew :kmp:kmp-core:publishToMavenLocal :kmp:kmp-video:publishToMavenLocal --console=plain
+./gradlew -PodaiSdkVersion=0.3.0-SNAPSHOT :kmp:kmp-core:publishToMavenLocal :kmp:kmp-video:publishToMavenLocal --console=plain
 ```
-Expected: BUILD SUCCESSFUL；`~/.m2/repository/io/ondeviceai/kmp-core/0.2.0-SNAPSHOT/` 与 kmp-video 产物存在。
+Expected: BUILD SUCCESSFUL；`~/.m2/repository/io/ondeviceai/kmp-core/0.3.0-SNAPSHOT/` 与 kmp-video 产物存在。
+
+- **发布 snapshot（Task 5 的前置门禁，凭据只在环境变量，不写进仓库/文档）**：
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17 && export PATH="$JAVA_HOME/bin:$PATH"
+./scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run   # 先验证闭包与消费者
+./scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --upload    # 发到 maven-ugreenhome-snapshot
+```
+Expected: `--dry-run` BUILD SUCCESSFUL 且消费者验证通过；`--upload` 后 Nexus `maven-ugreenhome-snapshot` 可解析 `io.ondeviceai:kmp-core:0.3.0-SNAPSHOT` 与 `kmp-video` 同版本。发布是可见的外部动作，执行前确认凭据就绪并征得用户同意。
 **Step 3: Commit**
 
 ```bash
@@ -327,7 +338,7 @@ git commit -m "docs(sdk): document frame SR data plane API"
 
 **Files（均在 `/Users/daubert/UGreen/ugreenhome/ugreenhome-shared` 的新 worktree）:**
 - Create worktree: `.worktrees/frame-sr-adapter`，分支 `feature/frame-sr-adapter`
-- Modify: `settings.gradle.kts`（加 Nexus `io.ondeviceai` 仓库 + mavenLocal 联调 + `include(":ondevice-sr-adapter")`）
+- Modify: `settings.gradle.kts`（加 Nexus snapshot 仓库 `https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/` 且 `content { includeGroup("io.ondeviceai") }`，解析 Task 4 发布的 `0.3.0-SNAPSHOT`；本地联调可临时加 `mavenLocal()` 同 group 限定，但正式集成以 Nexus 为准；并 `include(":ondevice-sr-adapter")`）
 - Create: `ondevice-sr-adapter/build.gradle.kts`
 - Create: `ondevice-sr-adapter/src/commonMain/kotlin/com/ugreen/frame/sr/adapter/OnDeviceFrameSRAdapter.kt`
 - Test: `ondevice-sr-adapter/src/commonTest/kotlin/com/ugreen/frame/sr/adapter/OnDeviceFrameSRAdapterTest.kt`
@@ -351,7 +362,7 @@ cd /Users/daubert/UGreen/ugreenhome/ugreenhome-shared/.worktrees/frame-sr-adapte
 ```
 Expected: 模块不存在 / 测试失败。
 
-**Step 4: 实现模块**：`build.gradle.kts` 参照 `core/core-player/build.gradle.kts`，`commonMain` 依赖 `io.ondeviceai:kmp-core:0.2.0-SNAPSHOT` + `io.ondeviceai:kmp-video:0.2.0-SNAPSHOT`（Task 4 已发布到 mavenLocal；正式发布后换成 Nexus 同坐标）；adapter 持有 `FrameSRClient`，`commonMain` 接口按设计文档 §3（含 `diagnose` 透传）。
+**Step 4: 实现模块**：`build.gradle.kts` 参照 `core/core-player/build.gradle.kts`，`commonMain` 用 `api("io.ondeviceai:kmp-core:0.3.0-SNAPSHOT")` + `api("io.ondeviceai:kmp-video:0.3.0-SNAPSHOT")`（必须 `api` 而非 `implementation`，因为 adapter 公开签名暴露 SDK 类型；版本来自 Task 4 已发布到 Nexus snapshot 的新版本）；adapter 持有 `FrameSRClient`，`commonMain` 接口按设计文档 §3（含 `diagnose` 透传）。若 Nexus 尚未发布，不得进入本任务，先回 Task 4 发布 snapshot。
 
 **Step 5: 跑测试确认通过**，命令同 Step 3，Expected: PASS。
 
@@ -372,7 +383,7 @@ git commit -m "feat(shared): add ondevice-sr-adapter module"
 - Modify: `app-shared/build.gradle.kts`（在 `app-shared` 的 `commonMain` 加 `api(project(":ondevice-sr-adapter"))`，使 adapter 的公开类型进入 framework 头文件）
 
 **Step 1:** 写 Swift 友好入口：`submit(pixelBuffer: CVPixelBuffer, pts: CMTime, preference: BackendPreference, generation: Int64, deadlineMs: Int64, callback: (FrameSRResult) -> Unit)`，内部用 `CVPixelBuffer.toFrameBuffer()` 包装（见 spike 结论），回调还原为 Metal 纹理；工厂接收 `MTLDevice`/`MTLLibrary`。
-**Step 2:** 把 `:ondevice-sr-adapter` 加入 `ios-exported-modules.txt`；在 `app-shared/build.gradle.kts` 加 `api(project(":ondevice-sr-adapter"))`；因 adapter 公开签名含 SDK 类型（`BackendPreference`、`CapabilityBackendInfo`、`UnavailableReason`、`FrameBuffer`、`FrameSRResult`、`FrameSRStatus`），需一并 export 这几个 SDK 类型（设计 §3 硬性要求），用 Swift 头文件核对。
+**Step 2:** 把 `:ondevice-sr-adapter` 加入 `ios-exported-modules.txt`（`app-shared/build.gradle.kts` 会据此 `export(project(":ondevice-sr-adapter"))`）；在 `app-shared` 的 `commonMain` 加 `api(project(":ondevice-sr-adapter"))`。因 adapter 公开签名含 SDK 类型（`BackendPreference`、`CapabilityBackendInfo`、`UnavailableReason`、`FrameBuffer`、`FrameSRResult`、`FrameSRStatus`），仅靠 adapter 的 `api` 传递可能不够：在 `app-shared/build.gradle.kts` 的 `binaries.framework` 配置里显式补 `export("io.ondeviceai:kmp-core:0.3.0-SNAPSHOT")` 与 `export("io.ondeviceai:kmp-video:0.3.0-SNAPSHOT")`（与现有 `export(libs....)` 同位置；坐标即 Task 4 发布到 Nexus 的版本），再用 Swift 头文件核对可见性（设计 §3 硬性要求）。
 **Step 3:** 构建 framework 并做 Swift 编译验收：
 
 ```bash
