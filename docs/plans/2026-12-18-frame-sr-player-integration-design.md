@@ -1,7 +1,7 @@
 # 双端主工程播放器接入超分能力：设计
 
 日期：2026-12-18
-状态：五段设计已逐段确认，独立 agent 评审的 P0/P1 已修正，待提交
+状态：五段设计已逐段确认，独立 agent 与 codex 两轮评审的 P0/P1 已修正，待提交
 关联：KMP SDK `isAvailable` 设计（`2026-12-14-kmp-isavailable-design.md`）、`RealtimeVideoSR` 桥接（`kmp-binding/REALTIME-SR.md`）
 
 ## 背景与现状
@@ -53,6 +53,13 @@ interface FrameBuffer {
     val timestampNs: Long
     val nativeHandle: Any?   // 不透明句柄；由平台后端在自己 sourceSet 内转型，common 不依赖平台类型
     val bytes: ByteArray?    // 外部业务 / 无原生句柄时的字节视图
+    fun release()            // 显式释放；平台实现释放 CVPixelBuffer/Image/MTLTexture 等资源，幂等
+}
+
+// 逐帧拒绝原因可查询：不能只给 Boolean，listBackends() 也不接收帧
+sealed interface FrameSupport {
+    data object Supported : FrameSupport
+    data class Unsupported(val reason: UnavailableReason, val detail: String? = null) : FrameSupport
 }
 
 data class ByteArrayFrameBuffer(
@@ -69,13 +76,17 @@ interface FrameSRBackend {
     val backendId: String
     val kind: CapabilityProviderKind
     suspend fun availability(): CapabilityBackendInfo
-    fun supports(frame: FrameBuffer): Boolean
+    fun support(frame: FrameBuffer): FrameSupport
     fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean
     suspend fun close()
 }
 
-class FrameSRClient(backends: List<FrameSRBackend>, defaultBackendId: String? = null) {
+class FrameSRClient(
+    backends: List<FrameSRBackend>,
+    private val defaultBackendId: String? = null,
+) {
     suspend fun listBackends(): List<CapabilityBackendInfo>
+    fun diagnose(frame: FrameBuffer, preference: BackendPreference = BackendPreference.Auto): FrameSupport
     suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean =
         BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
     fun submit(
@@ -133,7 +144,7 @@ interface OnDeviceFrameSRAdapter {
 - `iosMain`：Swift 友好入口（如 `submit(pixelBuffer: CVPixelBuffer, pts: CMTime, preference: BackendPreference, ...)`），内部用 `toFrameBuffer` 包装，回调还原成可渲染纹理；工厂接收 `MTLDevice`/`MTLLibrary`。KMP framework 暴露 Swift 时处理命名与可见性。
 - `androidMain`：Kotlin/Java 友好入口（如 `submit(image: Image, ptsUs: Long, preference: BackendPreference, ...)`），内部包装 `Image`/`ByteBuffer`；工厂接收 `OnDeviceAIContext`。
 - 适配层只做帧表示转换 + API 风格适配，不含任何后端选择逻辑。
-- **导出（必须）**：iOS 主工程消费的是 Pod `UgreenHomeShared.xcframework`，新模块默认不会进入其公开 API。需在产出该 framework 的 KMP 模块按 `app-shared/build.gradle.kts` 的 `export(project(...))` 方式导出 adapter，或单独发布一个 framework 并在宿主 Podfile 引用。
+- **导出（必须）**：iOS 主工程消费的是 Pod `UgreenHomeShared.xcframework`，新模块默认不会进入其公开 API。按 `app-shared/build.gradle.kts:141-147` 的模式，adapter 的公开签名暴露了 SDK 类型（`BackendPreference`、`CapabilityBackendInfo`、`UnavailableReason`、`FrameBuffer`、`FrameSRResult`、`FrameSRStatus`），因此 `kmp-core`/`kmp-video` 既要作为 adapter 的 `api` 依赖，也要一并 `export` 到同一个 framework（或单独发布 framework 并在宿主 Podfile 引用），并以 Swift 编译 + 真机调用验收，不能只 export adapter 本身。
 - **Android 接入（必须）**：`ugreenhome-android/settings.gradle` 的 composite substitute 是逐个显式白名单，新增模块不会自动生效；需补 `substitute module('com.ugreen.home.shared:ondevice-sr-adapter') using project(':ondevice-sr-adapter')` 及对应坐标。
 
 ## 4. 数据流、线程与生命周期
@@ -141,13 +152,18 @@ interface OnDeviceFrameSRAdapter {
 - **逐帧流程**：播放器解帧 → 适配层 `submit`（native 帧类型）→ 包成 `FrameBuffer` 带 generation/deadline → SDK `FrameSRClient` 按 preference 选后端 → 后端在独立工作线程算 → 回调适配层 → 还原成平台可渲染帧 → 上屏；回调校验 generation，过期帧丢弃。
 - **线程**：播放器线程只提交与渲染，不阻塞；SDK 后端用独立 Dispatcher/工作队列；适配层把回调切回播放器约定线程（iOS 主线程、Android 由播放器指定）。
 - **上屏回报**：渲染完调 `reportPresented`，`status()` 返回 `FrameSRStatus`（`preferredBackendId`、`presentedBackendId`、`fellBackToOriginal`、`generation` 等），不复用 binding 那套字段名。
-- **生命周期**：每播放器视图一个 adapter/client；`close()` 取消在途任务、释放后端；切片源/分辨率时 generation+1 使旧回调失效。`isAvailable` 随时可查、不触发初始化——保证边界沿用现有结论：`true` 只保证按 preference 能选中 AVAILABLE 后端，**不保证真实处理成功**（选中后仍有能力特有校验）。
+- **生命周期与帧释放（P0，必须定清）**：每播放器视图一个 adapter/client。帧的终态为 `ACCEPTED`（后端已接收）→ `ENHANCED` / `FALLBACK` / `DROPPED`（超时或过期 generation），每个终态的释放责任如下：
+  - 输入帧所有权在 `submit` 返回 `true` 后转移给 SDK，SDK 必须在回调发出前或超时/丢弃时调用 `FrameBuffer.release()`；返回 `false` 时输入帧仍归调用方，由调用方释放。
+  - 输出增强帧所有权在回调时转移给调用方，调用方渲染完（或决定不用时）负责 `release()`；SDK 不得在回调后继续持有。
+  - 超时、过期 generation、后端处理失败时，SDK 必须同时释放输入帧和任何已产出的中间/输出帧，不能泄漏；可参考现有帧队列对处理中帧的保留策略和 Metal 后端等 GPU 完成的做法。
+  - `close()` 必须排空在途任务：等待或取消所有已接收帧，释放其后产生的所有帧资源，再关闭后端；不得出现 close 后回调仍持有帧的情况。
+  - `isAvailable` 随时可查、不触发初始化——保证边界沿用现有结论：`true` 只保证按 preference 能选中 AVAILABLE 后端，**不保证真实处理成功**（选中后仍有能力特有校验）。
 
 ## 5. 失败语义与测试
 
 - `isAvailable == false` 或无可用后端 → `submit` 返回 false，播放器播原画，不抛异常、不打断播放。
 - 后端忙/超时 → 该帧回退原画（`fellBack=true` 或返回 false）；连续超时可沿用现有 AUTO 冷却策略。
-- 能力特有校验失败（尺寸/格式不支持）→ 返回 false 记入 status，具体原因用 `listBackends()` 的 `unavailableReason`/`minimumOS` 查，不塞进布尔值。
+- 能力特有校验失败（尺寸/格式不支持）→ 返回 false 记入 status；**逐帧诊断走 `FrameSRClient.diagnose(frame, preference): FrameSupport`**，返回 `Unsupported(reason, detail)` 说明是尺寸、格式还是其他原因（复用 `UnavailableReason`），不塞进布尔值，也不依赖仅列后端元数据的 `listBackends()`。
 - 后端真实处理失败 → `FrameSRResult.fellBack=true`，播放器用原画，status 反映实际呈现。
 - **测试**：SDK 单测覆盖 FrameBuffer 双实现、后端 SPI、`FrameSRClient` 的 isAvailable 复用/preference 路由/generation 过期丢弃/超时回退/close；适配层 commonMain 用假后端与假帧验证契约，iosMain/androidMain 验证 native 帧包装还原；集成验收两端真机都跑回放页，确认逐帧增强、回退、切后端、关闭正常。
 - **落地顺序**：SDK 数据面契约与单测 → shared adapter 与平台桥接 → 两端播放器接入 → 双端真机验收。
@@ -164,7 +180,10 @@ interface OnDeviceFrameSRAdapter {
 
 ## 前置 Spike 与待实现计划阶段细化
 
-**前置 spike（必须在承诺零拷贝前完成）**：验证 CVPixelBuffer → MTLTexture → SDK 后端 → 增强纹理（Android 的 Image/ByteBuffer 同理）在 KMP Native 下的 cinterop、句柄传递与生命周期。Native 无现成 Metal/CoreVideo 绑定，可能需要 void* 包装；若不成立，退回字节视图并实测拷贝成本，design 不成立即调整。
+**前置 spike（必须在承诺零拷贝前完成）**：
+- iOS：Kotlin/Native **已自带** Metal/CoreVideo 平台绑定（验证 `kotlin-native-prebuilt.../platformDef/ios_arm64/{Metal,CoreVideo}.def`），所以 spike 重点不是"有没有绑定"，而是 CVPixelBuffer → MTLTexture → SDK 后端 → 增强纹理的**句柄导出、跨线程所有权与生命周期**（含 `release()` 终态）；不要预设需要 void* 包装，确有必要须实测后再定。
+- Android：现有逐帧示例走 **SurfaceTexture/OES 纹理与共享 EGL 上下文**（`examples/android-realtime-sr/.../SrRenderer.kt`），只验证 `Image`/`ByteBuffer` 不够；spike 要覆盖纹理上下文、fence/同步，或量化"转成字节视图"的实际拷贝成本。
+- 若零拷贝路径不成立，退回字节视图并实测成本，届时调整设计。
 
 其余待细化：
 - `FramePixelFormat` 精确取值；`nativeHandle: Any?` 在各平台后端中的转型约定与释放责任。
