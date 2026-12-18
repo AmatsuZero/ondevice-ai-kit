@@ -53,7 +53,8 @@ interface FrameBuffer {
     val timestampNs: Long
     val nativeHandle: Any?   // 不透明句柄；由平台后端在自己 sourceSet 内转型，common 不依赖平台类型
     val bytes: ByteArray?    // 外部业务 / 无原生句柄时的字节视图
-    fun release()            // 显式释放；平台实现释放 CVPixelBuffer/Image/MTLTexture 等资源，幂等
+    fun acquire(): FrameBuffer // 取得同一底层帧的独立引用（独立 lease）；平台实现做 retain/CVPixelBufferRetain 等
+    fun release()            // 幂等释放自己这份 lease；底层资源在所有 lease 都释放后才释放
 }
 
 // 逐帧拒绝原因可查询：不能只给 Boolean，listBackends() 也不接收帧
@@ -69,6 +70,7 @@ data class ByteArrayFrameBuffer(
     override val bytes: ByteArray,
 ) : FrameBuffer {
     override val nativeHandle: Any? = null
+    override fun acquire(): FrameBuffer = copy()  // 共享同一 ByteArray，各自作为独立 lease
     override fun release() {}  // 纯字节视图，无平台资源，空实现
 }
 
@@ -158,7 +160,7 @@ interface OnDeviceFrameSRAdapter {
 - **线程**：播放器线程只提交与渲染，不阻塞；SDK 后端用独立 Dispatcher/工作队列；适配层把回调切回播放器约定线程（iOS 主线程、Android 由播放器指定）。
 - **上屏回报**：渲染完调 `reportPresented`，`status()` 返回 `FrameSRStatus`（`preferredBackendId`、`presentedBackendId`、`fellBackToOriginal`、`generation` 等），不复用 binding 那套字段名。
 - **生命周期与帧释放（P0，必须定清）**：每播放器视图一个 adapter/client。帧终态为 `ACCEPTED`（后端已接收）→ `ENHANCED` / `FALLBACK` / `DROPPED`（超时或过期 generation）。核心原则是**输入帧双引用、GPU 完成屏障、已交付资源独立**：
-  - 输入帧：`submit` 返回 `true` 后 SDK 持有自己的引用，但**调用方必须同时保留原画帧的引用**以便随时回退原画；返回 `false` 时输入帧完全归调用方。SDK 只释放自己那份引用，绝不能替调用方释放原画帧。
+  - 输入帧：`submit` 返回 `true` 时 SDK 通过 `frame.acquire()` 取得**独立 lease**，调用方保留原对象以便随时回退原画；返回 `false` 时输入帧完全归调用方。SDK 与调用方是两份独立 lease，各自 `release()` 独立计数，底层资源在所有 lease 释放后才释放；SDK 绝不能替调用方释放原画帧（参考 `IOSVideoInput.acquire()` 的 lease 取得方式）。
   - GPU 完成屏障：SDK 释放自己引用、中间帧或输出帧前，必须等该帧相关 GPU 工作完成（Metal command buffer 完成 / Android fence signaled）。参考 `LatestFrameQueue` 保留处理中帧直到完成的做法；**超时不能直接释放 GPU 仍在访问的帧**，须把释放推迟到完成回调。
   - 输出增强帧：回调时作为 lease 交付给调用方（语义对齐 `VideoOutputLease`：可存活到 `close()` 之后），调用方渲染完或决定不用时 `release()`；SDK 交付后不再持有。
   - 超时、过期 generation、后端处理失败：SDK 释放自己的输入引用与中间/输出帧（经 GPU 屏障后），调用方的原画帧不受影响、立即用于回退。
