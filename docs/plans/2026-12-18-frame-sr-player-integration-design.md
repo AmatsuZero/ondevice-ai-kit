@@ -59,14 +59,18 @@ interface FrameBuffer {
 // 逐帧拒绝原因可查询：不能只给 Boolean，listBackends() 也不接收帧
 sealed interface FrameSupport {
     data object Supported : FrameSupport
-    data class Unsupported(val reason: UnavailableReason, val detail: String? = null) : FrameSupport
+    /** detail 必填且非空，给出具体尺寸/格式/链上原因（UnavailableReason 没有逐帧细粒度枚举）。 */
+    data class Unsupported(val reason: UnavailableReason, val detail: String) : FrameSupport
 }
 
 data class ByteArrayFrameBuffer(
     override val width: Int, override val height: Int,
     override val pixelFormat: FramePixelFormat, override val timestampNs: Long,
     override val bytes: ByteArray,
-) : FrameBuffer { override val nativeHandle: Any? = null }
+) : FrameBuffer {
+    override val nativeHandle: Any? = null
+    override fun release() {}  // 纯字节视图，无平台资源，空实现
+}
 
 // 平台 sourceSet 中的工厂（不放在 common，避免 expect 构造签名冲突 / KClass Swift 互操作问题）
 // iosMain:    fun CVPixelBuffer.toFrameBuffer(...): FrameBuffer  // nativeHandle = this / 对应纹理
@@ -134,6 +138,7 @@ interface OnDeviceFrameSRAdapter {
         deadlineMs: Long,
         callback: (FrameSRResult) -> Unit,
     ): Boolean  // false = 本次未接受增强，调用方回退原画（通用语义，不引用具体播放器 API）
+    fun diagnose(frame: FrameBuffer, preference: BackendPreference = BackendPreference.Auto): FrameSupport // 透传 SDK
     fun reportPresented(generation: Long, ordinal: Long, backendId: String?, enhancementRequested: Boolean)
     fun status(): FrameSRStatus
     suspend fun close()
@@ -152,18 +157,19 @@ interface OnDeviceFrameSRAdapter {
 - **逐帧流程**：播放器解帧 → 适配层 `submit`（native 帧类型）→ 包成 `FrameBuffer` 带 generation/deadline → SDK `FrameSRClient` 按 preference 选后端 → 后端在独立工作线程算 → 回调适配层 → 还原成平台可渲染帧 → 上屏；回调校验 generation，过期帧丢弃。
 - **线程**：播放器线程只提交与渲染，不阻塞；SDK 后端用独立 Dispatcher/工作队列；适配层把回调切回播放器约定线程（iOS 主线程、Android 由播放器指定）。
 - **上屏回报**：渲染完调 `reportPresented`，`status()` 返回 `FrameSRStatus`（`preferredBackendId`、`presentedBackendId`、`fellBackToOriginal`、`generation` 等），不复用 binding 那套字段名。
-- **生命周期与帧释放（P0，必须定清）**：每播放器视图一个 adapter/client。帧的终态为 `ACCEPTED`（后端已接收）→ `ENHANCED` / `FALLBACK` / `DROPPED`（超时或过期 generation），每个终态的释放责任如下：
-  - 输入帧所有权在 `submit` 返回 `true` 后转移给 SDK，SDK 必须在回调发出前或超时/丢弃时调用 `FrameBuffer.release()`；返回 `false` 时输入帧仍归调用方，由调用方释放。
-  - 输出增强帧所有权在回调时转移给调用方，调用方渲染完（或决定不用时）负责 `release()`；SDK 不得在回调后继续持有。
-  - 超时、过期 generation、后端处理失败时，SDK 必须同时释放输入帧和任何已产出的中间/输出帧，不能泄漏；可参考现有帧队列对处理中帧的保留策略和 Metal 后端等 GPU 完成的做法。
-  - `close()` 必须排空在途任务：等待或取消所有已接收帧，释放其后产生的所有帧资源，再关闭后端；不得出现 close 后回调仍持有帧的情况。
+- **生命周期与帧释放（P0，必须定清）**：每播放器视图一个 adapter/client。帧终态为 `ACCEPTED`（后端已接收）→ `ENHANCED` / `FALLBACK` / `DROPPED`（超时或过期 generation）。核心原则是**输入帧双引用、GPU 完成屏障、已交付资源独立**：
+  - 输入帧：`submit` 返回 `true` 后 SDK 持有自己的引用，但**调用方必须同时保留原画帧的引用**以便随时回退原画；返回 `false` 时输入帧完全归调用方。SDK 只释放自己那份引用，绝不能替调用方释放原画帧。
+  - GPU 完成屏障：SDK 释放自己引用、中间帧或输出帧前，必须等该帧相关 GPU 工作完成（Metal command buffer 完成 / Android fence signaled）。参考 `LatestFrameQueue` 保留处理中帧直到完成的做法；**超时不能直接释放 GPU 仍在访问的帧**，须把释放推迟到完成回调。
+  - 输出增强帧：回调时作为 lease 交付给调用方（语义对齐 `VideoOutputLease`：可存活到 `close()` 之后），调用方渲染完或决定不用时 `release()`；SDK 交付后不再持有。
+  - 超时、过期 generation、后端处理失败：SDK 释放自己的输入引用与中间/输出帧（经 GPU 屏障后），调用方的原画帧不受影响、立即用于回退。
+  - `close()` 只排空 **SDK 在途任务**：等待或取消所有已接收帧、经 GPU 屏障后释放 SDK 持有的帧资源，再关闭后端；**已交付给调用方的输出资源不在 SDK 管辖内**，close 不等待也不强制其释放，但 close 后不得再有回调交付新帧。
   - `isAvailable` 随时可查、不触发初始化——保证边界沿用现有结论：`true` 只保证按 preference 能选中 AVAILABLE 后端，**不保证真实处理成功**（选中后仍有能力特有校验）。
 
 ## 5. 失败语义与测试
 
 - `isAvailable == false` 或无可用后端 → `submit` 返回 false，播放器播原画，不抛异常、不打断播放。
 - 后端忙/超时 → 该帧回退原画（`fellBack=true` 或返回 false）；连续超时可沿用现有 AUTO 冷却策略。
-- 能力特有校验失败（尺寸/格式不支持）→ 返回 false 记入 status；**逐帧诊断走 `FrameSRClient.diagnose(frame, preference): FrameSupport`**，返回 `Unsupported(reason, detail)` 说明是尺寸、格式还是其他原因（复用 `UnavailableReason`），不塞进布尔值，也不依赖仅列后端元数据的 `listBackends()`。
+- 能力特有校验失败（尺寸/格式不支持）→ 返回 false 记入 status；**逐帧诊断走 `FrameSRClient.diagnose(frame, preference): FrameSupport`，adapter 有同名 `diagnose` 原样透传**。因 `UnavailableReason` 没有逐帧尺寸/格式枚举，统一映射到 `Unsupported(UnavailableReason.UNSUPPORTED_DEVICE, detail)`，`detail` 必填非空，写清具体帧尺寸/格式与不满足的条件（如 "1920x1080 NV12/BT.709 超出 cunny.x2 支持范围"）；不塞进布尔值，也不依赖仅列后端元数据的 `listBackends()`。
 - 后端真实处理失败 → `FrameSRResult.fellBack=true`，播放器用原画，status 反映实际呈现。
 - **测试**：SDK 单测覆盖 FrameBuffer 双实现、后端 SPI、`FrameSRClient` 的 isAvailable 复用/preference 路由/generation 过期丢弃/超时回退/close；适配层 commonMain 用假后端与假帧验证契约，iosMain/androidMain 验证 native 帧包装还原；集成验收两端真机都跑回放页，确认逐帧增强、回退、切后端、关闭正常。
 - **落地顺序**：SDK 数据面契约与单测 → shared adapter 与平台桥接 → 两端播放器接入 → 双端真机验收。
