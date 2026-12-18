@@ -1,7 +1,7 @@
 # 双端主工程播放器接入超分能力：设计
 
 日期：2026-12-18
-状态：五段设计已逐段确认，独立 agent 与 codex 两轮评审的 P0/P1 已修正，待提交
+状态：可定稿。五段设计已逐段确认，独立 agent 两轮 + codex 四轮评审的 P0/P1 全部修正
 关联：KMP SDK `isAvailable` 设计（`2026-12-14-kmp-isavailable-design.md`）、`RealtimeVideoSR` 桥接（`kmp-binding/REALTIME-SR.md`）
 
 ## 背景与现状
@@ -173,7 +173,7 @@ interface OnDeviceFrameSRAdapter {
 - 后端忙/超时 → 该帧回退原画（`fellBack=true` 或返回 false）；连续超时可沿用现有 AUTO 冷却策略。
 - 能力特有校验失败（尺寸/格式不支持）→ 返回 false 记入 status；**逐帧诊断走 `FrameSRClient.diagnose(frame, preference): FrameSupport`，adapter 有同名 `diagnose` 原样透传**。因 `UnavailableReason` 没有逐帧尺寸/格式枚举，统一映射到 `Unsupported(UnavailableReason.UNSUPPORTED_DEVICE, detail)`，`detail` 必填非空，写清具体帧尺寸/格式与不满足的条件（如 "1920x1080 NV12/BT.709 超出 cunny.x2 支持范围"）；不塞进布尔值，也不依赖仅列后端元数据的 `listBackends()`。
 - 后端真实处理失败 → `FrameSRResult.fellBack=true`，播放器用原画，status 反映实际呈现。
-- **测试**：SDK 单测覆盖 FrameBuffer 双实现、后端 SPI、`FrameSRClient` 的 isAvailable 复用/preference 路由/generation 过期丢弃/超时回退/close；适配层 commonMain 用假后端与假帧验证契约，iosMain/androidMain 验证 native 帧包装还原；集成验收两端真机都跑回放页，确认逐帧增强、回退、切后端、关闭正常。
+- **测试**：SDK 单测覆盖 FrameBuffer 双实现、后端 SPI、`FrameSRClient` 的 isAvailable 复用/preference 路由/generation 过期丢弃/超时回退/close；**特别覆盖双 lease 分别释放、超时后 GPU 迟完成才释放、输出 lease 跨 close 存活**；适配层 commonMain 用假后端与假帧验证契约，iosMain/androidMain 验证 native 帧包装还原；集成验收两端真机都跑回放页，确认逐帧增强、回退、切后端、关闭正常。
 - **落地顺序**：SDK 数据面契约与单测 → shared adapter 与平台桥接 → 两端播放器接入 → 双端真机验收。
 
 ## 6. Sample 策略
