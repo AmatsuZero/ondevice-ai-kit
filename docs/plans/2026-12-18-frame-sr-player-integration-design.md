@@ -27,7 +27,7 @@ SDK 侧现有：`VideoSuperResolutionClient`（离线文件超分，文件路径
 2. 在 `ugreenhome-shared` 新增 KMP 子模块作为 adapter，抹平两端播放器 API 差异；两端播放器依赖 shared，经该模块获得能力。
 3. adapter 承担"控制面 + 逐帧提交"：查后端 / `isAvailable` / 选后端 / 提交帧 / 回报上屏；**真正的像素增强由 SDK 后端执行**，播放器不再自行算 SR。
 4. adapter **不写死后端白名单**，透明透传 `BackendPreference`；用哪种后端由业务/播放器决定，可用性由 SDK 的 `isAvailable` 判断。
-5. 帧表示采用"原生句柄 + 字节视图"：播放器走平台原生句柄零拷贝，外部业务走 ByteArray 实现。
+5. 帧表示采用"原生句柄 + 字节视图"：iOS 可把 `CVPixelBuffer` 作为平台原生句柄，避免在 SDK 边界序列化/复制到 CPU `ByteArray`；Android 仅在真实播放器提供可共享、可 fence 保护的纹理 lease 时走原生路径，否则使用字节视图或在 spike 后更新设计。Android 若需把 `SurfaceTexture` 的 OES 帧稳定到可复用纹理槽，允许一次 GPU 内部 capture。这里不承诺从解码器到最终纹理的整条平台链路绝无 GPU 内部复制。
 6. 逐帧接口用**异步提交 + 回调**，播放器线程不阻塞。
 7. 首版范围不限定具体后端；SDK 注册了哪些后端、哪些可用即暴露哪些，CuNNy/Spatial、System SR、未来 MODEL/VENDOR 走同一 SPI。
 8. Sample 放在 `ugreenhome-shared` 中 adapter 旁的独立 sample，不放两端播放器仓库。
@@ -149,7 +149,7 @@ interface OnDeviceFrameSRAdapter {
 
 - 业务每个播放器视图持有一个实例，用 `BackendPreference` 指定后端；适配层持有 SDK `FrameSRClient`，负责超时/回退策略与 generation 防过期回调（沿用 `RealtimeSuperResolutionController` 模式）。
 - `iosMain`：Swift 友好入口（如 `submit(pixelBuffer: CVPixelBuffer, pts: CMTime, preference: BackendPreference, ...)`），内部用 `toFrameBuffer` 包装，回调还原成可渲染纹理；工厂接收 `MTLDevice`/`MTLLibrary`。KMP framework 暴露 Swift 时处理命名与可见性。
-- `androidMain`：Kotlin/Java 友好入口（如 `submit(image: Image, ptsUs: Long, preference: BackendPreference, ...)`），内部包装 `Image`/`ByteBuffer`；工厂接收 `OnDeviceAIContext`。
+- `androidMain`：Kotlin/Java 友好入口（如 `submit(image: Image, ptsUs: Long, preference: BackendPreference, ...)`），实际帧入口可按播放器提供的 `Image` planes 或共享 EGL texture 选择；`Image`/`ByteBuffer` 不自动代表 GPU 零拷贝，plane stride 和 lease 必须显式处理。工厂接收 `OnDeviceAIContext`。
 - 适配层只做帧表示转换 + API 风格适配，不含任何后端选择逻辑。
 - **导出（必须）**：iOS 主工程消费的是 Pod `UgreenHomeShared.xcframework`，新模块默认不会进入其公开 API。按 `app-shared/build.gradle.kts:141-147` 的模式，adapter 的公开签名暴露了 SDK 类型（`BackendPreference`、`CapabilityBackendInfo`、`UnavailableReason`、`FrameBuffer`、`FrameSRResult`、`FrameSRStatus`），因此 `kmp-core`/`kmp-video` 既要作为 adapter 的 `api` 依赖，也要一并 `export` 到同一个 framework（或单独发布 framework 并在宿主 Podfile 引用），并以 Swift 编译 + 真机调用验收，不能只 export adapter 本身。
 - **Android 接入（必须）**：`ugreenhome-android/settings.gradle` 的 composite substitute 是逐个显式白名单，新增模块不会自动生效；需补 `substitute module('com.ugreen.home.shared:ondevice-sr-adapter') using project(':ondevice-sr-adapter')` 及对应坐标。
@@ -188,10 +188,10 @@ interface OnDeviceFrameSRAdapter {
 
 ## 前置 Spike 与待实现计划阶段细化
 
-**前置 spike（必须在承诺零拷贝前完成）**：
+**前置 spike（必须在承诺零 CPU 拷贝前完成）**：
 - iOS：Kotlin/Native **已自带** Metal/CoreVideo 平台绑定（验证 `kotlin-native-prebuilt.../platformDef/ios_arm64/{Metal,CoreVideo}.def`），所以 spike 重点不是"有没有绑定"，而是 CVPixelBuffer → MTLTexture → SDK 后端 → 增强纹理的**句柄导出、跨线程所有权与生命周期**（含 `release()` 终态）；不要预设需要 void* 包装，确有必要须实测后再定。
-- Android：现有逐帧示例走 **SurfaceTexture/OES 纹理与共享 EGL 上下文**（`examples/android-realtime-sr/.../SrRenderer.kt`），只验证 `Image`/`ByteBuffer` 不够；spike 要覆盖纹理上下文、fence/同步，或量化"转成字节视图"的实际拷贝成本。
-- 若零拷贝路径不成立，退回字节视图并实测成本，届时调整设计。
+- Android：现有逐帧示例走 **SurfaceTexture/OES 纹理与共享 EGL 上下文**（`examples/android-realtime-sr/.../SrRenderer.kt`），只验证 `Image`/`ByteBuffer` 不够；spike 要覆盖纹理上下文、fence/同步，或量化"转成字节视图"的实际拷贝成本。若为稳定帧而在提交 SDK 前做 GPU capture，应明确记为 GPU 内部复制，不得描述成整条链路的严格零拷贝。
+- 若某平台没有可交给 SDK 的原生资源句柄路径，再退回字节视图并实测成本，届时调整设计；不得把已有 GPU 内部 capture 与 CPU 字节复制混为一谈。
 
 其余待细化：
 - `FramePixelFormat` 精确取值；`nativeHandle: Any?` 在各平台后端中的转型约定与释放责任。

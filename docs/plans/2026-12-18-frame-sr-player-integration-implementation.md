@@ -18,7 +18,7 @@
   `./gradlew :kmp:kmp-core:testAndroidHostTest :kmp:kmp-video:testAndroidHostTest :kmp:kmp-realtime-sr:testAndroidHostTest --console=plain` → `BUILD SUCCESSFUL in 33s`。
 - 每个 Gradle 命令前必须设置 JAVA_HOME（本机无全局 Java）；KMP 测试任务名是 `testAndroidHostTest`，不是 `androidHostTest`。
 - 跨仓库边界：Task 5 起在 `ugreenhome-shared`（独立 git 仓库 / iOS 主工程的 submodule）工作，当前状态为 detached HEAD `20f3b4c85` 且有未跟踪的本地文件（`.codebuddy/`、`docs/kmp-ci-speed-handoff.md`、`ugiot-appsdk/UgiotAppSdkKit.podspec`）——**不要碰这些文件**；SDK 主仓库与 ugreenhome-shared 主工作区的 `.worktrees/` 都已存在且被忽略（当前 worktree 内部不再嵌套建目录），Task 5 第一步在 ugreenhome-shared 主工作区那里建 worktree。Android 主工程 `ugreenhome-android` 与 iOS 播放器 `comp-uhplayersdk` 只在最终接入阶段修改，且需用户确认后再动外部仓库。
-- 门禁：Task 0 的 spike 若判定零拷贝不可行，所有后续任务的帧表示改为 `ByteArrayFrameBuffer`，并先更新设计文档再继续。
+- 门禁：Task 0 放行 SDK common SPI/client 契约。iOS 的 CoreVideo 原生句柄路径已通过 Kotlin/Native compile probe；Android SDK sample 证明 OES capture + shared EGL + fence 是候选 GPU 路径，但没有证明真实播放器提供可共享纹理 lease。进入 Android adapter 平台实现前先核实真实 producer；不能提供时，用 `ByteArrayFrameBuffer` 并验证其复制/上传成本，或先更新设计与计划。不能把 sample 路径写成主工程已验证能力，也不能把 GPU capture 误记成严格零拷贝。
 - **集成顺序（用户 2026-12-18 明确）**：先把 SDK 改完并**发布一个新 snapshot 到 Nexus**，再在 shared 集成该新版本；不能只靠本地 mavenLocal 完成集成。本地 mavenLocal 仅用于 SDK 内部自测，Task 4 发布 snapshot 是 Task 5 的前置门禁。
 
 ---
