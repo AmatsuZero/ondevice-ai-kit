@@ -278,12 +278,12 @@ data class FrameSRStatus(
 ```
 
 `FrameSRClient.kt` 算法要点（实现时按此写完整代码）：
-- **P0：后端信息来源**。`submit` 是非 suspend，而 `FrameSRBackend.availability()` 是 suspend，不能在其中直接调用。方案：Client 内部维护**缓存快照** `cachedInfos: List<CapabilityBackendInfo>`（`Mutex` 保护），由 suspend 的 `listBackends()` / `isAvailable()` / `diagnose()` 刷新；`submit()` 只读快照做 resolve，快照为空（尚未查询或全部不可用）时返回 false，调用方在初始化时先调一次 `isAvailable()` 预热。**不改设计签名、不把 SPI 改同步**；快照可能滞后，`isAvailable` 的保证边界仍按设计文档（true 不等于真实成功）。
+- **P0：后端信息来源**。`submit` 是非 suspend，而 `FrameSRBackend.availability()` 是 suspend，不能在其中直接调用。Client 内部用 `MutableStateFlow<List<CapabilityBackendInfo>>` 保存可原子读取的缓存快照；suspend 的 `listBackends()` / `isAvailable()` 刷新它，非 suspend 的 `diagnose()` / `submit()` 只读快照。快照为空（尚未查询或没有后端）时，`submit()` 返回 false，调用方先通过 `isAvailable()` 预热。**不改设计签名、不把 SPI 改同步**；快照可能滞后，`isAvailable` 的保证边界仍按设计文档（true 不等于真实成功）。
 - 构造：`backends: List<FrameSRBackend>`、`private val defaultBackendId: String? = null`、`dispatcher: CoroutineDispatcher = Dispatchers.Default`；内部 `SupervisorJob() + dispatcher` 的 scope、`Mutex` 保护 `closed`、`cachedInfos` 与 SDK 持有的 lease 集合；另建 `backendMap: Map<String, FrameSRBackend>`（按 `backendId`，仿 `VideoSuperResolutionClient`），因为 `BackendResolver.resolve` 返回的 `Selected.backend` 只是 `CapabilityBackendInfo`，调 `support()`/`submit()` 必须按 `backendId` 取回实例。
 - `listBackends()`：`ensureOpen()` 后逐个 `availability()` 并刷新快照，**只返回列表**；`isAvailable(preference)` 才在刷新后的 `cachedInfos` 上复用 `BackendResolver.isAvailable(cachedInfos, preference, defaultBackendId)`。
-- `diagnose(frame, preference)`：用快照 `BackendResolver.resolve` 得到 `Selected.backend.backendId`，经 `backendMap.getValue(...)` 取实例后调 `support(frame)`；无可用后端时返回 `Unsupported(UnavailableReason.BACKEND_NOT_LINKED, ...)`；**detail 必填非空**。
-- `submit(frame, preference, timeoutMs, generation, callback)`：`ensureOpen()`；用快照 `BackendResolver.resolve` 得到 `backendId` 后经 `backendMap.getValue(...)` 取实例；若非 `Selected` → 返回 false（调用方播原画）；`frame.acquire()` 得 SDK lease；调用该实例 `submit(sdkLease) { output -> ... }`；回调校验 generation、非 closed，回调 `FrameSRResult(output, backendId, fellBack=false)` 并把输出 lease 交给调用方；超时/过期/失败时回调 `FrameSRResult(null, null, fellBack=true)`；所有 SDK 持有 lease 在 GPU 完成屏障后释放（平台后端负责屏障，`close()` 排空）。
-- `close()`：`Mutex` 置 closed，等待/取消在途任务，释放 SDK 持有 lease（经 GPU 屏障），关闭所有后端；**不触碰已交付输出 lease**。
+- `diagnose(frame, preference)` 是同步方法，**只读最近一次查询产生的快照**，不能调用 suspend 的 `availability()`；由 `BackendResolver.resolve` 选中后经 `backendMap` 调 `support(frame)`。若尚无可用快照/后端，返回 `Unsupported`，detail 必填非空。
+- `submit(frame, preference, timeoutMs, generation, callback)`：用快照 resolve；若非 `Selected` → 返回 false。先 `frame.acquire()` 得 SDK lease，再调用选中实例 `submit(lease)`；后端返回 false 时 client 立即释放 lease、保留调用方原帧。接受后后端持有 lease 到处理完成 callback/GPU fence 后释放。generation 不匹配、超时、close 的迟到输出必须释放而非交付；超时先回调 `FrameSRResult(null, null, fellBack=true)`，但**不得提前释放 GPU 仍在访问的输入 lease**。
+- `close()`：原子置 closed 并停止新提交，关闭/排空后端在途任务；后端完成 fence 并释放已接受输入 lease 后，client 等待所有 in-flight 终结。**不触碰已交付输出 lease**，close 后不得再交付新的成功回调。
 
 **Step 4: 跑测试确认通过**
 
