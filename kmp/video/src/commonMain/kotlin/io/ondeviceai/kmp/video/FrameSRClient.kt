@@ -50,6 +50,7 @@ class FrameSRClient(
         val infos: List<CapabilityBackendInfo> = emptyList(),
         val latestGeneration: Long? = null,
         val inFlight: Map<Request, RequestState> = emptyMap(),
+        val submitHandoffs: Int = 0,
     )
 
     private data class Transition<T>(val state: ClientState, val result: T)
@@ -147,7 +148,13 @@ class FrameSRClient(
             if (current.closed || current.latestGeneration != generation) {
                 Transition(current, false)
             } else {
-                Transition(current.copy(inFlight = current.inFlight + (request to RequestState())), true)
+                Transition(
+                    current.copy(
+                        inFlight = current.inFlight + (request to RequestState()),
+                        submitHandoffs = current.submitHandoffs + 1,
+                    ),
+                    true,
+                )
             }
         }
         if (!registered) {
@@ -155,31 +162,38 @@ class FrameSRClient(
             return false
         }
 
-        val accepted = try {
-            backend.submit(sdkLease) { output -> complete(request, output) }
-        } catch (error: Throwable) {
-            removeRequest(request)
-            sdkLease.release()
-            throw error
-        }
-        if (!accepted) {
-            removeRequest(request)
-            sdkLease.release()
-            return false
-        }
+        try {
+            val accepted = try {
+                backend.submit(sdkLease) { output -> complete(request, output) }
+            } catch (error: Throwable) {
+                removeRequest(request)
+                sdkLease.release()
+                throw error
+            }
+            if (!accepted) {
+                removeRequest(request)
+                sdkLease.release()
+                return false
+            }
 
-        val timeoutJob = scope.launch {
-            delay(timeoutMs.coerceAtLeast(0L))
-            onTimeout(request)
+            val timeoutJob = scope.launch {
+                delay(timeoutMs.coerceAtLeast(0L))
+                onTimeout(request)
+            }
+            request.timeoutJob = timeoutJob
+            if (request !in state.value.inFlight) timeoutJob.cancel()
+            return true
+        } finally {
+            updateState { current ->
+                Transition(current.copy(submitHandoffs = current.submitHandoffs - 1), Unit)
+            }
         }
-        request.timeoutJob = timeoutJob
-        if (request !in state.value.inFlight) timeoutJob.cancel()
-        return true
     }
 
     suspend fun close() = closeMutex.withLock {
         if (state.value.closed) return@withLock
         updateState { current -> Transition(current.copy(closed = true), Unit) }
+        state.first { it.submitHandoffs == 0 }
         var firstError: Throwable? = null
         for (backend in orderedBackends) {
             try {

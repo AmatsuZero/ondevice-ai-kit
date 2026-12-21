@@ -10,6 +10,9 @@ import io.ondeviceai.kmp.core.FrameSRBackend
 import io.ondeviceai.kmp.core.FrameSupport
 import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -23,6 +26,47 @@ import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FrameSRClientTest {
+    @Test
+    fun closeWaitsForSubmitHandoffBeforeClosingBackend() = runTest {
+        val delegate = FakeBackend("shader.cunny")
+        val events = mutableListOf<String>()
+        lateinit var client: FrameSRClient
+        var closeJob: Job? = null
+        val backend = object : FrameSRBackend {
+            override val backendId: String = delegate.backendId
+            override val kind: CapabilityProviderKind = delegate.kind
+            override suspend fun availability(): CapabilityBackendInfo = delegate.availability()
+            override fun support(frame: FrameBuffer): FrameSupport = delegate.support(frame)
+
+            override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+                events += "submit-entered"
+                val accepted = delegate.submit(frame, callback)
+                closeJob = launch(start = CoroutineStart.UNDISPATCHED) { client.close() }
+                events += "submit-handoff-ended"
+                return accepted
+            }
+
+            override suspend fun close() {
+                events += "backend-close"
+                delegate.close()
+            }
+        }
+        client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val frame = TrackingFrameBuffer()
+
+        assertTrue(client.submit(frame, timeoutMs = 100L, generation = 1L) {})
+        runCurrent()
+        checkNotNull(closeJob).join()
+
+        assertEquals(
+            listOf("submit-entered", "submit-handoff-ended", "backend-close"),
+            events,
+        )
+        assertEquals(1, delegate.closeCount)
+        assertEquals(1, frame.acquiredLeases.single().releaseCount)
+    }
+
     private class TrackingFrameBuffer : FrameBuffer {
         val acquiredLeases = mutableListOf<TrackingFrameBuffer>()
         var releaseCount = 0
