@@ -1,0 +1,308 @@
+package io.ondeviceai.kmp.video
+
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.core.FrameBuffer
+import io.ondeviceai.kmp.core.FramePixelFormat
+import io.ondeviceai.kmp.core.FrameSRBackend
+import io.ondeviceai.kmp.core.FrameSupport
+import io.ondeviceai.kmp.core.UnavailableReason
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class FrameSRClientTest {
+    @Test
+    fun closeWaitsForSubmitHandoffBeforeClosingBackend() = runTest {
+        val delegate = FakeBackend("shader.cunny")
+        val events = mutableListOf<String>()
+        lateinit var client: FrameSRClient
+        var closeJob: Job? = null
+        val backend = object : FrameSRBackend {
+            override val backendId: String = delegate.backendId
+            override val kind: CapabilityProviderKind = delegate.kind
+            override suspend fun availability(): CapabilityBackendInfo = delegate.availability()
+            override fun support(frame: FrameBuffer): FrameSupport = delegate.support(frame)
+
+            override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+                events += "submit-entered"
+                val accepted = delegate.submit(frame, callback)
+                closeJob = launch(start = CoroutineStart.UNDISPATCHED) { client.close() }
+                events += "submit-handoff-ended"
+                return accepted
+            }
+
+            override suspend fun close() {
+                events += "backend-close"
+                delegate.close()
+            }
+        }
+        client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val frame = TrackingFrameBuffer()
+
+        assertTrue(client.submit(frame, timeoutMs = 100L, generation = 1L) {})
+        runCurrent()
+        checkNotNull(closeJob).join()
+
+        assertEquals(
+            listOf("submit-entered", "submit-handoff-ended", "backend-close"),
+            events,
+        )
+        assertEquals(1, delegate.closeCount)
+        assertEquals(1, frame.acquiredLeases.single().releaseCount)
+    }
+
+    private class TrackingFrameBuffer : FrameBuffer {
+        val acquiredLeases = mutableListOf<TrackingFrameBuffer>()
+        var releaseCount = 0
+
+        override val width = 960
+        override val height = 540
+        override val pixelFormat = FramePixelFormat.NV12
+        override val timestampNs = 100L
+        override val nativeHandle: Any? = null
+        override val bytes = ByteArray(10)
+
+        override fun acquire(): FrameBuffer = TrackingFrameBuffer().also(acquiredLeases::add)
+
+        override fun release() {
+            releaseCount += 1
+        }
+    }
+
+    private class FakeBackend(
+        override val backendId: String,
+        override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER,
+        private val supportResult: FrameSupport = FrameSupport.Supported,
+        var acceptSubmissions: Boolean = true,
+    ) : FrameSRBackend {
+        private data class Pending(
+            val frame: FrameBuffer,
+            val callback: (FrameBuffer?) -> Unit,
+            var completed: Boolean = false,
+        )
+
+        val pending = mutableListOf<Pending>()
+        var closed = false
+        var closeCount = 0
+
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = backendId.substringBefore('.'),
+            kind = kind,
+            status = if (closed) CapabilityStatus.UNAVAILABLE else CapabilityStatus.AVAILABLE,
+            unavailableReason = if (closed) UnavailableReason.CLOSED else null,
+        )
+
+        override fun support(frame: FrameBuffer): FrameSupport = supportResult
+
+        override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+            if (!acceptSubmissions || closed) return false
+            pending += Pending(frame, callback)
+            return true
+        }
+
+        fun complete(index: Int, output: FrameBuffer?) {
+            val request = pending[index]
+            if (request.completed) return
+            request.completed = true
+            try {
+                request.callback(output)
+            } finally {
+                request.frame.release()
+            }
+        }
+
+        override suspend fun close() {
+            if (closed) return
+            closed = true
+            closeCount += 1
+            pending.indices.forEach { complete(it, null) }
+        }
+    }
+
+    @Test
+    fun isAvailableReturnsFalseWithoutBackendsAndFollowsExplicitPreference() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val emptyClient = FrameSRClient(emptyList(), dispatcher = dispatcher)
+        assertFalse(emptyClient.isAvailable())
+        emptyClient.close()
+
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = dispatcher)
+        assertTrue(client.isAvailable(BackendPreference.Explicit("shader.cunny")))
+        assertFalse(client.isAvailable(BackendPreference.Explicit("missing")))
+        client.close()
+    }
+
+    @Test
+    fun diagnoseReturnsUnsupportedDetailFromSelectedBackend() = runTest {
+        val backend = FakeBackend(
+            backendId = "shader.cunny",
+            supportResult = FrameSupport.Unsupported(UnavailableReason.UNSUPPORTED_DEVICE, "bad frame format"),
+        )
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+
+        val result = assertIs<FrameSupport.Unsupported>(
+            client.diagnose(TrackingFrameBuffer(), BackendPreference.Explicit("shader.cunny")),
+        )
+
+        assertEquals("bad frame format", result.detail)
+        client.close()
+    }
+
+    @Test
+    fun submitSelectsPreferredBackendAndTransfersOnlyAcquiredLease() = runTest {
+        val first = FakeBackend("shader.first")
+        val selected = FakeBackend("vendor.selected", CapabilityProviderKind.VENDOR)
+        val client = FrameSRClient(listOf(first, selected), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val original = TrackingFrameBuffer()
+        val output = TrackingFrameBuffer()
+        var result: FrameSRResult? = null
+
+        assertTrue(
+            client.submit(original, BackendPreference.Explicit("vendor.selected"), 100L, 7L) { result = it },
+        )
+        assertTrue(first.pending.isEmpty())
+        assertEquals(1, selected.pending.size)
+        selected.complete(0, output)
+
+        assertEquals(FrameSRResult(output, "vendor.selected", fellBack = false), result)
+        assertEquals(0, original.releaseCount)
+        assertEquals(1, original.acquiredLeases.single().releaseCount)
+        assertEquals(0, output.releaseCount)
+        client.close()
+    }
+
+    @Test
+    fun newerGenerationDropsAndReleasesOlderOutput() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val oldFrame = TrackingFrameBuffer()
+        val currentFrame = TrackingFrameBuffer()
+        var oldCallbacks = 0
+        var currentResult: FrameSRResult? = null
+
+        assertTrue(client.submit(oldFrame, timeoutMs = 100L, generation = 1L) { oldCallbacks += 1 })
+        assertTrue(client.submit(currentFrame, timeoutMs = 100L, generation = 2L) { currentResult = it })
+        val staleOutput = TrackingFrameBuffer()
+        val currentOutput = TrackingFrameBuffer()
+        backend.complete(0, staleOutput)
+        backend.complete(1, currentOutput)
+        runCurrent()
+
+        assertEquals(0, oldCallbacks)
+        assertEquals(1, staleOutput.releaseCount)
+        assertEquals(FrameSRResult(currentOutput, "shader.cunny", fellBack = false), currentResult)
+        client.close()
+    }
+
+    @Test
+    fun timeoutFallsBackButRetainsInputUntilBackendCompletion() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val original = TrackingFrameBuffer()
+        val results = mutableListOf<FrameSRResult>()
+
+        assertTrue(client.submit(original, timeoutMs = 10L, generation = 1L, callback = results::add))
+        advanceTimeBy(11L)
+        runCurrent()
+
+        assertEquals(listOf(FrameSRResult(null, null, fellBack = true)), results)
+        assertEquals(0, original.releaseCount)
+        assertEquals(0, original.acquiredLeases.single().releaseCount)
+
+        backend.complete(0, null)
+        runCurrent()
+        assertEquals(0, original.releaseCount)
+        assertEquals(1, original.acquiredLeases.single().releaseCount)
+        client.close()
+    }
+
+    @Test
+    fun closeDrainsPendingWorkAndLeavesDeliveredOutputLeaseWithCaller() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val client = FrameSRClient(listOf(backend), dispatcher = dispatcher)
+        client.isAvailable()
+        val completedOutput = TrackingFrameBuffer()
+        var deliveredCount = 0
+        val first = TrackingFrameBuffer()
+        assertTrue(client.submit(first, timeoutMs = 100L, generation = 1L) { deliveredCount += 1 })
+        backend.complete(0, completedOutput)
+        runCurrent()
+        assertEquals(1, deliveredCount)
+
+        val pendingFrame = TrackingFrameBuffer()
+        var callbackAfterClose = 0
+        assertTrue(client.submit(pendingFrame, timeoutMs = 100L, generation = 1L) { callbackAfterClose += 1 })
+        val closeJob = async { client.close() }
+        runCurrent()
+        closeJob.await()
+
+        assertEquals(0, callbackAfterClose)
+        assertEquals(1, pendingFrame.acquiredLeases.single().releaseCount)
+        assertEquals(0, completedOutput.releaseCount)
+        assertFalse(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 2L) {})
+
+        completedOutput.release()
+        assertEquals(1, completedOutput.releaseCount)
+    }
+
+    @Test
+    fun lateGpuCompletionAfterTimeoutDoesNotDeliverOutput() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val original = TrackingFrameBuffer()
+        val lateOutput = TrackingFrameBuffer()
+        val results = mutableListOf<FrameSRResult>()
+        assertTrue(client.submit(original, timeoutMs = 10L, generation = 1L, callback = results::add))
+
+        advanceTimeBy(11L)
+        runCurrent()
+        backend.complete(0, lateOutput)
+        runCurrent()
+
+        assertEquals(listOf(FrameSRResult(null, null, fellBack = true)), results)
+        assertEquals(1, lateOutput.releaseCount)
+        assertEquals(0, original.releaseCount)
+        assertEquals(1, original.acquiredLeases.single().releaseCount)
+        client.close()
+    }
+
+    @Test
+    fun busyBackendRejectsWithoutTakingCallersFrame() = runTest {
+        val backend = FakeBackend("shader.cunny", acceptSubmissions = false)
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val original = TrackingFrameBuffer()
+        var callbackCount = 0
+
+        assertFalse(client.submit(original, timeoutMs = 100L, generation = 1L) { callbackCount += 1 })
+
+        assertEquals(0, callbackCount)
+        assertEquals(0, original.releaseCount)
+        assertEquals(1, original.acquiredLeases.single().releaseCount)
+        client.close()
+    }
+}

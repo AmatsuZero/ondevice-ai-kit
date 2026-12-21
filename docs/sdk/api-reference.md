@@ -1,6 +1,6 @@
 # OnDevice AI Kit — KMP SDK API 参考手册
 
-> 对应版本：`0.2.0-SNAPSHOT` / `0.2.0+`（Maven Group：`io.ondeviceai`）。所有签名均与 `kmp/*/src/commonMain` 源码严格一致。
+> 对应版本：`0.3.0-SNAPSHOT` / `0.2.0+`（Maven Group：`io.ondeviceai`）。所有签名均与 `kmp/*/src/commonMain` 源码严格一致。
 
 ---
 
@@ -115,6 +115,96 @@ sealed interface BackendPreference {
   - `expect fun createCuNNyVideoBackend(context: OnDeviceAIContext, outputDirPath: String? = null): VideoBackendProvider`（双端均可用，2×）
 - **`io.ondeviceai.kmp.video.litert`**（`kmp-video-litert`）：
   - `expect fun createLiteRtEsrganVideoBackend(modelPath: String, outputDirPath: String): VideoBackendProvider?`（Android 返回 `litert.esrgan.x4` 4×，iOS 返回 `null`）
+
+### 2.3 逐帧视频超分数据面（`FrameSRClient`）
+
+包名：`io.ondeviceai.kmp.core` / `io.ondeviceai.kmp.video`。`kmp-core` 定义帧与后端 SPI，`kmp-video` 提供客户端；首版不内置逐帧后端，调用方或 adapter 负责创建并注入 `FrameSRBackend` 实例。
+
+```kotlin
+import io.ondeviceai.kmp.core.*
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+
+enum class FramePixelFormat { NV12, RGBA, BGRA, UNKNOWN }
+
+interface FrameBuffer {
+    val width: Int
+    val height: Int
+    val pixelFormat: FramePixelFormat
+    val timestampNs: Long
+    val nativeHandle: Any?
+    val bytes: ByteArray?
+    fun acquire(): FrameBuffer
+    fun release()
+}
+
+sealed interface FrameSupport {
+    data object Supported : FrameSupport
+    data class Unsupported(val reason: UnavailableReason, val detail: String) : FrameSupport
+}
+
+data class ByteArrayFrameBuffer(
+    override val width: Int,
+    override val height: Int,
+    override val pixelFormat: FramePixelFormat,
+    override val timestampNs: Long,
+    override val bytes: ByteArray,
+) : FrameBuffer {
+    override val nativeHandle: Any? = null
+    override fun acquire(): FrameBuffer = copy()
+    override fun release() = Unit
+}
+
+interface FrameSRBackend {
+    val backendId: String
+    val kind: CapabilityProviderKind
+    suspend fun availability(): CapabilityBackendInfo
+    fun support(frame: FrameBuffer): FrameSupport
+    fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean
+    suspend fun close()
+}
+
+class FrameSRClient(
+    backends: List<FrameSRBackend>,
+    defaultBackendId: String? = null,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    suspend fun listBackends(): List<CapabilityBackendInfo>
+    suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
+    fun diagnose(frame: FrameBuffer, preference: BackendPreference = BackendPreference.Auto): FrameSupport
+    fun submit(
+        frame: FrameBuffer,
+        preference: BackendPreference = BackendPreference.Auto,
+        timeoutMs: Long,
+        generation: Long,
+        callback: (FrameSRResult) -> Unit,
+    ): Boolean
+    suspend fun close()
+}
+
+data class FrameSRResult(
+    val output: FrameBuffer?,
+    val actualBackendId: String?,
+    val fellBack: Boolean,
+)
+
+data class FrameSRStatus(
+    val enabled: Boolean,
+    val preferredBackendId: String?,
+    val preferredKind: CapabilityProviderKind?,
+    val presentedBackendId: String?,
+    val fellBackToOriginal: Boolean,
+    val generation: Long,
+)
+```
+
+- **后端选择与诊断**：`isAvailable(preference)` 刷新后端可用性快照并复用 `BackendResolver`；`listBackends()` 返回 SDK 已注册后端的状态。`diagnose(frame, preference)` 是同步查询，只看最近一次 `listBackends()` / `isAvailable()` 刷新的快照。逐帧尺寸、像素格式等能力限制用 `FrameSupport.Unsupported` 表达，后端应提供非空 `detail`；客户端会把后端返回的空白 detail 替换为具体非空诊断文本。没有可选后端时，诊断仍返回带非空 detail 的 `Unsupported`：resolver 的 `Rejected` 原因优先透传 `BackendUnavailable.reason`，其他拒绝映射为 `BACKEND_NOT_LINKED`，`FallbackOriginal` 映射为 `UNSUPPORTED_DEVICE`。能力特有的尺寸/格式不匹配通常映射为 `UNSUPPORTED_DEVICE`。`isAvailable == true` 只保证该偏好可选中一个 `AVAILABLE` 后端，不保证处理成功。
+- **提交与回调**：后端 `submit()` 返回 `false` 时不得调用其完成回调。接受的后端任务可在 `FrameSRClient.submit()` 返回前同步完成，也可异步完成；adapter 不应假设回调一定晚于提交方法返回。
+- **输入 lease**：`FrameSRClient.submit()` 返回 `true` 后，SDK 通过 `frame.acquire()` 持有独立输入 lease；调用方仍持有原帧，可用于原画回退。后端接受任务后负责保留输入直到像素处理和 GPU 完成屏障结束，再释放该 lease。返回 `false` 表示任务未接受，输入帧仍完全归调用方。
+- **平台句柄**：`nativeHandle: Any?` 是 common API 中的不透明句柄，具体后端只能在对应平台 source set 中转型处理。该字段本身不保证 Swift 可直接传入 `CVPixelBuffer`；需要 Swift 播放器入口的集成应由平台 adapter 提供类型化包装，并单独验证 framework 导出与 Swift 编译。
+- **结果与超时**：增强结果为 `FrameSRResult(output, actualBackendId, fellBack = false)`，输出 lease 交给调用方负责释放；调用方应等渲染读取完成后再释放。超时回退回调为 `FrameSRResult(null, null, fellBack = true)`；超时不会提前释放后端仍在读取的输入 lease。过期 generation 或迟到输出不会交付，相关输出 lease 会释放。
+- **关闭**：`close()` 停止新提交并排空已接受的后端任务；已交付输出 lease 归调用方管理，可在 `close()` 后继续使用。
+- **状态数据**：`FrameSRStatus` 描述启用状态、偏好后端、实际上屏后端、回退状态和 generation，供 adapter/播放器报告呈现状态；它不是 `FrameSRClient` 的额外控制方法。
 
 ---
 
