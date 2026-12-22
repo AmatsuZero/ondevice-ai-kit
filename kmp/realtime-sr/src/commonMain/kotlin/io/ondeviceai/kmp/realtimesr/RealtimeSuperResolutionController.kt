@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.realtimesr
 
 import io.ondeviceai.kmp.core.BackendPreference
@@ -9,10 +14,12 @@ import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
 
 /**
- * Unified KMP controller for playback-time video super-resolution.
- * Callers choose between system engines, shader engines (CuNNy / Spatial), and model engines
- * using [BackendPreference], while presentation state is tracked monotonically by generation
- * and frame ordinal so stale callbacks never overwrite active state.
+ * 播放时实时视频超分统一控制器。
+ * 支持通过 [BackendPreference] 在系统、着色器（CuNNy / Spatial）及端侧模型后端间动态切换，
+ * 并通过单调递增的代次（generation）与帧序号（frameOrdinal）守卫，防止过期回调覆盖当前状态。
+ *
+ * @param host 播放器渲染宿主实现。
+ * @param defaultBackendId 可选的默认后端 ID。
  */
 class RealtimeSuperResolutionController(
     private val host: RealtimeSRRendererHost,
@@ -26,11 +33,19 @@ class RealtimeSuperResolutionController(
     private var presentedBackendId: String? = null
     private var fellBackToOriginal: Boolean = false
 
+    /** 返回宿主当前注册的全部实时超分后端描述快照。 */
     fun availableBackends(): List<CapabilityBackendInfo> = host.registeredBackends().toList()
 
+    /** 判断指定 [preference] 下是否存在可用的实时超分后端。 */
     fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean =
         BackendResolver.isAvailable(availableBackends(), preference, defaultBackendId)
 
+    /**
+     * 按 [preference] 选择并切换实时超分后端。
+     *
+     * @param preference 后端选择偏好（支持 `FALLBACK_ORIGINAL` 回退至原画）。
+     * @return 切换结果：[RealtimeSRSelectionOutcome.Applied]、[RealtimeSRSelectionOutcome.Disabled] 或 [RealtimeSRSelectionOutcome.Rejected]。
+     */
     fun select(preference: BackendPreference): RealtimeSRSelectionOutcome {
         val backends = host.registeredBackends()
         return when (val resolution = BackendResolver.resolve(backends, preference, defaultBackendId)) {
@@ -78,6 +93,7 @@ class RealtimeSuperResolutionController(
         }
     }
 
+    /** 关闭实时超分并通知宿主切回原画播放。 */
     fun disable(): RealtimeSRSelectionOutcome {
         if (!enabled && preferredBackend == null) {
             return RealtimeSRSelectionOutcome.Disabled(generation)
@@ -99,8 +115,14 @@ class RealtimeSuperResolutionController(
     }
 
     /**
-     * Records a display-confirmed frame from the native player for [frameGeneration].
-     * Stale generations or out-of-order frame ordinals are ignored.
+     * 记录原生播放器已确认上屏的帧信息。
+     * 过期代次或乱序帧序号将被自动忽略，返回 `false`。
+     *
+     * @param frameGeneration 该帧所属的状态代次。
+     * @param frameOrdinal 当前代次内的单调递增帧序号。
+     * @param presentedBackendId 实际执行渲染上屏的后端 ID；原画时为 `null`。
+     * @param enhancementRequested 该帧提交时是否请求了增强。
+     * @return 若本次上报更新了状态返回 `true`，被丢弃则返回 `false`。
      */
     fun reportPresented(
         frameGeneration: Long,
@@ -116,6 +138,7 @@ class RealtimeSuperResolutionController(
         return true
     }
 
+    /** 返回控制器当前的状态快照。 */
     fun status(): RealtimeSRStatus = RealtimeSRStatus(
         enabled = enabled,
         activePreference = activePreference,

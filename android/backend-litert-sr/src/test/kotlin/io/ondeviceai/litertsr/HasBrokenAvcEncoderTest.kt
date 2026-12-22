@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.litertsr
 
 import kotlin.test.Test

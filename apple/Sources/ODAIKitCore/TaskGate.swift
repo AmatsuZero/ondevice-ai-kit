@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 /// A terminal event and completion of backend resource use are separate transitions.
 public actor TaskGate {

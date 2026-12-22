@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 
 /// Persistent candidate/template admission and logical revocation.

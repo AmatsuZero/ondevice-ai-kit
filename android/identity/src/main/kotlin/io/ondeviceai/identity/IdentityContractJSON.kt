@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.identity
 
 /** Bounded contract codec, without reflection or an additional runtime dependency. */

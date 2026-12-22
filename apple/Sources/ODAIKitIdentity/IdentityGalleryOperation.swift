@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 
 /// Internal request facts. Candidate ownership is resolved from IdentityStore,

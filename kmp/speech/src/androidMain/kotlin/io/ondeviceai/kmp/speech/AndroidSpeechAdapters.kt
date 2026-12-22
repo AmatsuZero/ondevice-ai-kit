@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.speech
 
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
@@ -20,6 +25,9 @@ internal actual fun platformDefaultSpeechAsrBackends(
     defaultLocale: String,
 ): List<SpeechAsrBackendProvider> = emptyList()
 
+/**
+ * 将原生 Android [SpeechSynthesisBackend] 适配为统一 KMP [SpeechTtsBackendProvider]。
+ */
 class AndroidSpeechTtsBackendAdapter(
     private val delegate: SpeechSynthesisBackend,
     override val engineFamily: String,
@@ -51,6 +59,9 @@ class AndroidSpeechTtsBackendAdapter(
     override suspend fun close() = delegate.close()
 }
 
+/**
+ * 将原生 Android [SpeechRecognitionBackend] 适配为统一 KMP [SpeechAsrBackendProvider]。
+ */
 class AndroidSpeechAsrBackendAdapter(
     private val delegate: SpeechRecognitionBackend,
     override val engineFamily: String,

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.litertsr
 
 /** Fixed 50×50 model tiles with an 8-pixel halo; never downscale the source frame. */

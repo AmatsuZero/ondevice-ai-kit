@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package io.ondeviceai.kmp.realtimesr
@@ -14,6 +19,7 @@ import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_shader_source
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.useContents
 
+/** iOS 平台实现：通过内嵌 CBridge 探测 System（iOS 26+）/ CuNNy / Spatial Metal 实时超分能力。 */
 actual fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<CapabilityBackendInfo> {
     val probe = odai_realtime_sr_probe()
     return probe.useContents {
@@ -49,7 +55,12 @@ actual fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<Capabil
     }
 }
 
-/** Returns embedded Metal compute shader source for CuNNy (`"cunny"`) or Spatial (`"spatial"`). */
+/**
+ * 返回内嵌的 Metal 计算着色器源码（支持 `"cunny"` 与 `"spatial"`，忽略大小写）。
+ *
+ * @param engineFamily 引擎家族名。
+ * @return Metal 着色器源码文本；未匹配时返回 `null`。
+ */
 fun appleRealtimeSrMetalShaderSource(engineFamily: String): String? = when (engineFamily.lowercase()) {
     RealtimeSRBackends.FAMILY_CUNNY -> odai_realtime_sr_shader_source(ODAI_REALTIME_SR_SHADER_CUNNY.toInt())?.toKString()
     RealtimeSRBackends.FAMILY_SPATIAL -> odai_realtime_sr_shader_source(ODAI_REALTIME_SR_SHADER_SPATIAL.toInt())?.toKString()

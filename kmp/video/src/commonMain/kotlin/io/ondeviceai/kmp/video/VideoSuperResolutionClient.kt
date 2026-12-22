@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.video
 
 import io.ondeviceai.kmp.core.BackendPreference
@@ -17,9 +22,12 @@ import kotlinx.coroutines.withContext
 internal expect fun platformDefaultVideoBackends(context: OnDeviceAIContext): List<VideoBackendProvider>
 
 /**
- * Unified KMP facade for offline video super-resolution.
- * Supports explicit selection by provider kind (SYSTEM / MODEL / SHADER / VENDOR),
- * exact backendId, cross-platform engine family, or caller-defined priority chains.
+ * 离线视频超分统一 KMP 门面客户端。
+ * 支持通过 [BackendPreference] 显式指定执行类型（SYSTEM / MODEL / SHADER / VENDOR）、
+ * 精确 `backendId`、跨平台引擎家族或有序优先级链。
+ *
+ * @param backends 注册的视频超分后端列表，`backendId` 不可为空或重复。
+ * @param defaultBackendId 可选的默认后端 ID。
  */
 class VideoSuperResolutionClient(
     backends: List<VideoBackendProvider>,
@@ -45,6 +53,7 @@ class VideoSuperResolutionClient(
         backendMap = backends.associateBy { it.backendId }
     }
 
+    /** 实时查询所有已注册视频超分后端的可用性、支持倍率与音轨策略。 */
     suspend fun listBackends(): List<VideoBackendDescriptor> {
         ensureOpen()
         return orderedBackends.map { backend ->
@@ -58,10 +67,19 @@ class VideoSuperResolutionClient(
         }
     }
 
+    /** 判断指定 [preference] 下是否存在可用的视频超分后端。 */
     suspend fun isAvailable(
         preference: BackendPreference = BackendPreference.Auto,
     ): Boolean = BackendResolver.isAvailable(listBackends().map { it.info }, preference, defaultBackendId)
 
+    /**
+     * 执行一次离线视频超分处理。同一时刻仅允许一个在途任务，否则抛出 [OnDeviceAIError.Busy]。
+     *
+     * @param request 视频超分请求参数。
+     * @param preference 后端选择偏好，默认为 [BackendPreference.Auto]。
+     * @param onProgress 可选的帧处理进度回调。
+     * @return 输出文件租约及实际执行后端元信息；调用方需在使用完毕后调用 `output.release()`。
+     */
     suspend fun process(
         request: VideoSuperResolutionRequest,
         preference: BackendPreference = BackendPreference.Auto,
@@ -124,6 +142,10 @@ class VideoSuperResolutionClient(
         }
     }
 
+    /**
+     * 以 Kotlin [Flow] 形式流式返回处理进度 [VideoSuperResolutionEvent.Progress] 与最终结果
+     * [VideoSuperResolutionEvent.Completed]。
+     */
     fun processAsFlow(
         request: VideoSuperResolutionRequest,
         preference: BackendPreference = BackendPreference.Auto,
@@ -134,6 +156,7 @@ class VideoSuperResolutionClient(
         send(VideoSuperResolutionEvent.Completed(result))
     }
 
+    /** 关闭客户端并等待在途任务排空后依次释放所有后端；已交付的输出租约不受影响。 */
     suspend fun close() {
         val shouldClose = stateMutex.withLock {
             if (closed) return
@@ -162,8 +185,8 @@ class VideoSuperResolutionClient(
 
     companion object {
         /**
-         * Creates a client pre-wired with built-in platform backends (e.g. Apple VideoToolbox on iOS)
-         * plus any caller-supplied optional backends (e.g. LiteRT ESRGAN or CuNNy plugins).
+         * 创建预装配平台默认后端（如 iOS `apple.videotoolbox.sr`）的离线视频超分客户端，
+         * 可通过 [extraBackends] 挂载 `createCuNNyVideoBackend`、`createLiteRtEsrganVideoBackend` 等可选插件。
          */
         fun create(
             context: OnDeviceAIContext,

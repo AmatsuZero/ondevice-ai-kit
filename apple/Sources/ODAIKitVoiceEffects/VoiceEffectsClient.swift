@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 
 /// One offline operation per client. A backend instance should belong to one client.

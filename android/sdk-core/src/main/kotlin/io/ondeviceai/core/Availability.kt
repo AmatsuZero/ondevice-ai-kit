@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.core
 enum class CapabilityStatus { AVAILABLE, UNAVAILABLE, REQUIRES_ASSETS }
 enum class UnavailableReason { REQUIRES_OS_VERSION, BACKEND_NOT_LINKED, PERMISSION_DENIED, UNSUPPORTED_DEVICE, MISSING_ASSETS, CLOSED }

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.video.cunny
 
 import android.app.ActivityManager
@@ -45,6 +50,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Android 平台实现：创建基于 OpenGL ES 3.1 与离屏 EGL 的 CuNNy 2× 离线视频超分后端。 */
 actual fun createCuNNyVideoBackend(
     context: OnDeviceAIContext,
     outputDirPath: String?,
@@ -57,6 +63,12 @@ actual fun createCuNNyVideoBackend(
     return AndroidCuNNyVideoBackend(context.applicationContext, root)
 }
 
+/**
+ * Android 平台 CuNNy 2× 离线视频文件超分后端实现（GLES 3.1 + EGL + MediaCodec/MediaMuxer）。
+ *
+ * @param appContext 应用级 Android [Context]。
+ * @param outputRoot 输出临时文件的根目录。
+ */
 class AndroidCuNNyVideoBackend(
     private val appContext: Context,
     private val outputRoot: File,

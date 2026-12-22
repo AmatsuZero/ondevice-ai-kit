@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 public protocol ModelDownloadTransport: Sendable {
     func download(file: ModelFile, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws

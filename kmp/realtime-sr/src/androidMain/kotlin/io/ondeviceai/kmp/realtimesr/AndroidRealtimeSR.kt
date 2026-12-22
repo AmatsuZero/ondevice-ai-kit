@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.realtimesr
 
 import android.app.ActivityManager
@@ -12,6 +17,7 @@ import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.UnavailableReason
 
+/** Android 平台实现：探测设备是否支持 OpenGL ES 3.1，返回 CuNNy / Spatial 着色器及系统后端状态。 */
 actual fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<CapabilityBackendInfo> {
     val gles31Supported = supportsGles31(context.applicationContext)
     val shaderStatus = if (gles31Supported) CapabilityStatus.AVAILABLE else CapabilityStatus.UNAVAILABLE
@@ -53,14 +59,19 @@ private fun supportsGles31(context: Context): Boolean {
 }
 
 /**
- * Reusable GLES 3.1 compute shader engine for CuNNy 2x and Spatial 2x realtime upscaling.
- * Shader assets are bundled inside the published `io.ondeviceai:kmp-realtime-sr` AAR under `odai-sr/`.
+ * 可复用的 OpenGL ES 3.1 计算着色器引擎，支持 CuNNy 2× 与 Spatial 2× 实时超分。
+ * 着色器资产已随 `io.ondeviceai:kmp-realtime-sr` AAR 内置在 `assets/odai-sr/` 目录下。
+ *
+ * @param assets Android [AssetManager]，用于读取着色器源码。
+ * @param spatialOnly 为 `true` 时仅加载单阶段 Spatial 2× 着色器；否则加载三阶段 CuNNy 2×。
+ * @param assetPrefix 着色器资产目录前缀，默认 `"odai-sr"`。
  */
 class GlesCuNNyShaderEngine(
     private val assets: AssetManager,
     private val spatialOnly: Boolean = false,
     private val assetPrefix: String = "odai-sr",
 ) : AutoCloseable {
+    /** 使用 [OnDeviceAIContext] 的应用资产目录创建着色器引擎。 */
     constructor(context: OnDeviceAIContext, spatialOnly: Boolean = false) :
         this(context.applicationContext.assets, spatialOnly)
 
@@ -72,6 +83,13 @@ class GlesCuNNyShaderEngine(
     private var inputLocations = IntArray(0)
     private var baseLocations = IntArray(0)
 
+    /**
+     * 在当前 EGL 上下文中编译着色器并分配中间/输出 `RGBA16F` 纹理。
+     * 调用前需先绑定有效的 GLES 3.1 上下文。
+     *
+     * @param width 输入帧宽度（像素），必须大于 0。
+     * @param height 输入帧高度（像素），必须大于 0。
+     */
     fun prepare(width: Int, height: Int) {
         close()
         require(width > 0 && height > 0) { "Image dimensions must be positive" }
@@ -153,6 +171,12 @@ class GlesCuNNyShaderEngine(
         }
     }
 
+    /**
+     * 对输入 RGBA 2D 纹理执行超分计算管线。
+     *
+     * @param rgbTex 有效输入 OpenGL 纹理句柄。
+     * @return 输出的 2× 放大 `RGBA16F` 纹理句柄。
+     */
     fun dispatch(rgbTex: Int): Int {
         require(rgbTex != 0) { "Input texture must be valid" }
         if (spatialOnly) {
@@ -194,6 +218,7 @@ class GlesCuNNyShaderEngine(
         return textures[2]
     }
 
+    /** 释放所有已分配的着色器程序、纹理及采样器对象。 */
     override fun close() {
         programs.forEach { if (it != 0) GLES20.glDeleteProgram(it) }
         textures.forEach { if (it != 0) GLES30.glDeleteTextures(1, intArrayOf(it), 0) }

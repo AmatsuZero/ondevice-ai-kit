@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package io.ondeviceai.kmp.face

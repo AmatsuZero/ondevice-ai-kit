@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.voiceeffects
 
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
@@ -27,6 +32,11 @@ internal actual fun platformDefaultVoiceEffectsBackends(
     return listOf(AndroidWindowedPitchVoiceEffectsProvider(dir))
 }
 
+/**
+ * Android 平台默认离线变声后端实现，基于 [WindowedPitchVoiceEffectsBackend]（DSP，`kind = SHADER`）。
+ *
+ * @param outputDirectory 输出临时音频文件的根目录。
+ */
 class AndroidWindowedPitchVoiceEffectsProvider(
     outputDirectory: File,
 ) : VoiceEffectsBackendProvider {

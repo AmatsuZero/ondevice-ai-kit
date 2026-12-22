@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package io.ondeviceai.kmp.identity
@@ -13,4 +18,5 @@ internal actual fun platformIdentityDefaultCalibration(context: OnDeviceAIContex
         IdentityCalibrationState.UNVERIFIED
     }
 
+/** 返回 iOS 端内嵌 `libODAIKitIdentityCBridge.a` 静态桥接库的 ABI 版本号。 */
 fun appleIdentityBridgeAbiVersion(): Int = odai_identity_cbridge_abi_version()

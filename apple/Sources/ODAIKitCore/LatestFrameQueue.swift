@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 /// Synchronous admission prevents camera callbacks spawning an unbounded queue of Tasks.
 public final class LatestFrameQueue<Frame: Sendable>: @unchecked Sendable {

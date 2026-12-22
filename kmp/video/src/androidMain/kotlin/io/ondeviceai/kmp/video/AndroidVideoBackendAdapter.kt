@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.video
 
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
@@ -20,8 +25,13 @@ internal actual fun platformDefaultVideoBackends(context: OnDeviceAIContext): Li
     emptyList()
 
 /**
- * Adapts any native Android [NativeVideoSuperResolutionBackend] into the unified KMP
- * [VideoBackendProvider] SPI so callers can select it via [io.ondeviceai.kmp.core.BackendPreference].
+ * 将原生 Android [NativeVideoSuperResolutionBackend] 适配为统一 KMP [VideoBackendProvider]，
+ * 使其可通过 [io.ondeviceai.kmp.core.BackendPreference] 与其他平台后端统一调度。
+ *
+ * @param delegate 原生 Android 视频超分后端。
+ * @param engineFamily 跨平台引擎家族名。
+ * @param kind 后端执行类型。
+ * @param requiresModelAssets 是否需要外部模型资产。
  */
 class AndroidVideoBackendAdapter(
     private val delegate: NativeVideoSuperResolutionBackend,

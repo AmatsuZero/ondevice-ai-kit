@@ -1,27 +1,64 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.core
 
+/**
+ * [BackendResolver.resolve] 的确定性解析结果。
+ */
 sealed interface BackendResolution {
+    /**
+     * 已命中可用后端。
+     *
+     * @property backend 最终选中的后端描述。
+     * @property fellBack 是否经由优先级链回退命中（首选项不可用时为 `true`）。
+     */
     data class Selected(
         val backend: CapabilityBackendInfo,
         val fellBack: Boolean = false,
     ) : BackendResolution
 
+    /** 未命中可用后端，但策略允许回退到原始输出（仅适用于可降级管线）。 */
     data object FallbackOriginal : BackendResolution
 
+    /**
+     * 严格模式下未命中可用后端而被拒绝。
+     *
+     * @property error 对应的结构化错误（[OnDeviceAIError.BackendNotRegistered] 或 [OnDeviceAIError.BackendUnavailable]）。
+     */
     data class Rejected(val error: OnDeviceAIError) : BackendResolution
 }
 
 /**
- * Deterministic backend selection resolver shared across all KMP capabilities.
- * Strict requests never silently switch to another backend.
+ * 所有 KMP 能力门面共用的确定性后端选择器。
+ * 严格模式下绝不静默切换至其他后端。
  */
 object BackendResolver {
+    /**
+     * 根据 [preference] 从已注册后端列表中解析目标后端。
+     *
+     * @param backends 当前已注册并探测过状态的后端列表。
+     * @param preference 调用方指定的后端选择偏好。
+     * @param defaultBackendId 可选的默认后端 ID，仅在 [BackendPreference.Auto] 下生效。
+     * @return 解析结果：[BackendResolution.Selected]、[BackendResolution.FallbackOriginal] 或 [BackendResolution.Rejected]。
+     */
     fun resolve(
         backends: List<CapabilityBackendInfo>,
         preference: BackendPreference,
         defaultBackendId: String? = null,
     ): BackendResolution = resolveInternal(backends, preference, defaultBackendId, forceStrict = false)
 
+    /**
+     * 快捷判断给定 [preference] 下是否存在可用后端。
+     * 仅当 [resolve] 返回 [BackendResolution.Selected] 时返回 `true`（[BackendResolution.FallbackOriginal] 视为不可用）。
+     *
+     * @param backends 当前已注册并探测过状态的后端列表。
+     * @param preference 目标选择偏好，默认为 [BackendPreference.Auto]。
+     * @param defaultBackendId 可选的默认后端 ID。
+     * @return 若能选中可用后端则返回 `true`。
+     */
     fun isAvailable(
         backends: List<CapabilityBackendInfo>,
         preference: BackendPreference = BackendPreference.Auto,

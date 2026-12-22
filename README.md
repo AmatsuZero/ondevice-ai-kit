@@ -1,172 +1,212 @@
 # OnDevice AI Kit
 
-面向多 App 复用的跨平台端侧 AI SDK（Android API 26+ / iOS 15+）。现已提供**零 Swift 胶水的 Kotlin Multiplatform（KMP）统一门面 SDK（`io.ondeviceai:kmp-*`）**，通过私有 Nexus Maven 分发；同时保留底层 Android / Apple 原生独立模块以兼容原生工程。
+面向多 App 复用的跨平台端侧 AI SDK（Android API 26+ / iOS 15+）。
 
-## SDK 文档导航
+项目提供**零 Swift 胶水的 Kotlin Multiplatform（KMP）统一门面 SDK（`io.ondeviceai:kmp-*`）**，业务方只需在 `commonMain` 引入 Maven 依赖即可同时接入双端能力，无需拷贝 `.swift` 胶水代码或额外接入 SwiftPM；同时保留底层 Android / Apple 原生模块以兼容纯原生工程。
 
-- **[SDK 架构设计](docs/sdk/architecture.md)** — 四层架构、12 个 KMP 模块拓扑、iOS 内嵌静态 CBridge 原理、统一 `BackendPreference` 路由与 Lease 生命周期
-- **[KMP SDK 接入与使用指南](docs/sdk/usage-guide.md)** — 私有 Nexus 匿名配置、`commonMain` 依赖按需裁剪、各能力完整示例与本地/远端发布命令
-- **[KMP SDK API 参考手册](docs/sdk/api-reference.md)** — 全部 12 个模块公开 API 签名、错误模型与内置 `backendId` / `engineFamily` / `kind` 速查表
-- **[KMP 模块速览](kmp/README.md)** · **[独立零 Swift 消费样例](examples/kmp-consumer)**
+## 核心特性
 
-## KMP SDK 快速接入（推荐，零 Swift 胶水）
+- **零 Swift 胶水 KMP 接入**：iOS 原生实现与 Metal 着色器通过静态 CBridge 直接内嵌进 `.klib`，业务工程零 Swift 桥接代码。
+- **统一显式后端路由**：所有能力共用 `BackendPreference`（`Auto` / `ByKind(SYSTEM|MODEL|SHADER|VENDOR)` / `Explicit(id)` / `Priority(order)`），默认严格模式（`FallbackPolicy.STRICT`），绝不静默降级或切换后端。
+- **按需裁剪、解耦重型运行时**：核心契约与可选重型后端（LiteRT、ML Kit、CuNNy、Sherpa ONNX、OpenCV、MLX VLM 等）分模块独立分发。
+- **严格生命周期与资源所有权**：支持协程取消与关闭排空（`close()` 等待底层任务结束）；文件产出采用 `OutputLease` 租约模式，交付后独立于客户端生命周期，由调用方显式调用 `release()` 清理。
+- **纯离线可控**：模型资产校验/安装与系统权限（相机、麦克风、语音识别等）由宿主管理，SDK 不隐式弹窗或下载可执行代码。
 
-业务 KMP 工程只需在 `settings.gradle.kts` 配置 UGreen 内部 Nexus（匿名 HTTPS，无需凭据），即可在 `commonMain` 直接依赖 `io.ondeviceai:kmp-*:0.2.0-SNAPSHOT`（当前已发布至 `maven-ugreenhome-snapshot`，共 24 模块 / 60 坐标）：
+## KMP SDK 模块一览
+
+> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.2.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；详见 [kmp/README.md](kmp/README.md)。
+
+| Gradle 模块 | Maven 坐标 | 能力说明 | Android 后端 | iOS 后端（内嵌静态库） |
+| --- | --- | --- | --- | --- |
+| `:kmp:kmp-core` | `io.ondeviceai:kmp-core` | 上下文、后端偏好/解析器、错误模型与逐帧 `FrameBuffer` 契约 | `OnDeviceAIContext(Context)` | `libODAIKitCoreCBridge.a` |
+| `:kmp:kmp-video` | `io.ondeviceai:kmp-video` | 离线视频超分 `VideoSuperResolutionClient` 与逐帧 `FrameSRClient` | `android:video` 契约 | `libODAIKitVideoCBridge.a`（VideoToolbox 4×，iOS 26+） |
+| `:kmp:kmp-video-cunny` | `io.ondeviceai:kmp-video-cunny` | 离线视频 CuNNy 2× 超分（零模型） | GLES 3.1 + EGL + MediaCodec | `libODAIKitVideoCuNNyCBridge.a`（Metal，iOS 15+） |
+| `:kmp:kmp-video-litert` | `io.ondeviceai:kmp-video-litert` | 可选端侧模型超分插件 | LiteRT ESRGAN 4× | 空实现（返回 `null`） |
+| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr` | 播放时实时超分控制器 `RealtimeSuperResolutionController` 与能力探测 | GLES 3.1 `GlesCuNNyShaderEngine` + `.comp` | `libODAIKitRealtimeSRCBridge.a`（内嵌 Metal 着色器） |
+| `:kmp:kmp-face` | `io.ondeviceai:kmp-face` | 人脸检测 `FaceDetectionClient` | `android:face` 契约 | `libODAIKitFaceCBridge.a`（Apple Vision） |
+| `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit` | 可选人脸检测插件 | Bundled ML Kit | 空实现（返回 `null`） |
+| `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech` | 语音 TTS 与文件/麦克风 ASR `SpeechClient` | `android:speech` 契约 | `libODAIKitSpeechCBridge.a`（AVSpeech / SFSpeech） |
+| `:kmp:kmp-speech-system` | `io.ondeviceai:kmp-speech-system` | 可选系统语音插件 | Android 系统 TTS / ASR | 空实现（返回 `null`） |
+| `:kmp:kmp-voice-effects` | `io.ondeviceai:kmp-voice-effects` | 离线变声 `VoiceEffectsClient` | `android.windowed-pitch`（DSP） | `libODAIKitVoiceEffectsCBridge.a`（`apple.time-pitch`） |
+| `:kmp:kmp-multimodal` | `io.ondeviceai:kmp-multimodal` | 图文/视频多模态问答 `MultimodalClient`（流式 `Flow`） | 纯契约门面（零重型依赖） | 纯契约门面（零重型依赖） |
+| `:kmp:kmp-identity` | `io.ondeviceai:kmp-identity` | 人脸身份与活体 `IdentityClient`（默认 `UNVERIFIED` 安全边界） | 纯契约门面 | `libODAIKitIdentityCBridge.a`（默认 `UNVERIFIED`） |
+
+## 快速开始（KMP 业务工程）
+
+### 1. 配置私有 Nexus 仓库（匿名 HTTPS）
 
 ```kotlin
 // settings.gradle.kts
-maven {
-    url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
-    content { includeGroup("io.ondeviceai") }
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
+            content { includeGroup("io.ondeviceai") }
+        }
+        // 正式版本可使用 maven-ugreenhome-release 或只读聚合仓 UgreenHome-Maven-group
+        google()
+        mavenCentral()
+    }
 }
-
-// commonMain dependencies（按需裁剪）
-implementation("io.ondeviceai:kmp-core:0.2.0-SNAPSHOT")
-implementation("io.ondeviceai:kmp-video:0.2.0-SNAPSHOT")
-implementation("io.ondeviceai:kmp-video-cunny:0.2.0-SNAPSHOT")  // 双端 CuNNy 2x（Metal / GLES 3.1，零模型）
-implementation("io.ondeviceai:kmp-video-litert:0.2.0-SNAPSHOT") // 可选：Android LiteRT ESRGAN 4x
 ```
 
-所有能力支持通过 `BackendPreference` 显式指定 **系统（`SYSTEM`） / 着色器（`SHADER`） / 端侧模型（`MODEL`） / 精确 ID / 优先级链**，默认严格模式不静默回退；详见 [使用指南](docs/sdk/usage-guide.md)。
+### 2. 按需添加依赖（`commonMain`）
 
----
+```kotlin
+val odaiVersion = "0.2.0-SNAPSHOT" // 以实际发布版本为准（联调快照或正式版）
 
-## 许可与项目状态
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("io.ondeviceai:kmp-core:$odaiVersion")
+            implementation("io.ondeviceai:kmp-video:$odaiVersion")
+            implementation("io.ondeviceai:kmp-video-cunny:$odaiVersion")  // 双端 CuNNy 2×（零模型）
+            implementation("io.ondeviceai:kmp-video-litert:$odaiVersion") // 可选：Android LiteRT ESRGAN 4×
+        }
+    }
+}
+```
 
-项目自身代码采用[内部使用许可](LICENSE)，允许获授权组织内部使用、修改及分发，不授予公开发布或对外分发许可。
-第三方依赖、模型和素材继续遵循各自许可；本许可不代表生产验收或发布批准。
+> 若业务 iOS 工程已通过 KMP SDK 引入 `io.ondeviceai:kmp-*`，请勿同时链接同名 `apple/` SwiftPM 包，以避免静态库符号冲突。
 
-分阶段状态与下一工作包见 [ROADMAP](docs/ROADMAP.md)。按原始阶段停止点复核，当前基础里程碑 **10/12**（P4、P11 未完成）；历史检查点中的 5/12 已被此口径取代，详见[逐阶段证据](docs/validation/roadmap-progress-audit-20261026.md)。完整 SDK/Demo 扩展交付、独立审查和统一真机验收仍在进行，10/12 不表示整体完成百分比。
+### 3. 初始化与调用示例
 
-当前实现：iOS 15+ Vision 人脸检测/语义关键点、Android API 26+ bundled ML Kit 人脸检测；可选的 Apple AVSpeech TTS、Apple 文件/麦克风 ASR、Android 系统 TTS，以及 Android on-device ASR 模块；任务取消/关闭、1+1 最新帧队列；带 SHA256 校验、原子安装、revision lease 的模型目录与 HTTPS 下载协调器；原生 benchmark JSON 与分组报告工具。
+```kotlin
+// 平台入口创建一次上下文
+// androidMain: val aiContext = OnDeviceAIContext(applicationContext)
+// iosMain:     val aiContext = OnDeviceAIContext()
 
-身份模块现已提供独立原生契约、加密存储/删除、1:1/1:N 引擎、活体会话、KMP bridge 与 Demo 控件；生产身份模型、PAD 后端和校准尚未启用。播放时超分通过 [RealtimeVideoSR](kmp-binding/REALTIME-SR.md) 让业务列出并切换当前播放器支持的后端。离线文件超分使用独立的视频契约，见 [Apple VideoToolbox](docs/validation/video-bridge-demo.md) 和 [Android LiteRT 文件导出](docs/validation/android-video-sr-demo.md)。VLM已新增双端Multimodal纯契约/client与可裁剪本地分发，可选Apple MLXVLM后端已在独立apple-mlx包接入并通过固定单图SDK设备套件，见[MLXVLM后端验证](docs/validation/apple-mlxvlm-backend.md)；语音已有双端 KMP bridge、共享页面和原生 host，并接入默认统一 CMP Demo。iOS ASR 已实现文件与可主动结束输入的麦克风路径，均强制 on-device；麦克风真机录音尚未验收，见[麦克风验证](docs/validation/ios-microphone-asr.md)。第三方云端后端未交付。现代真机的双端 TTS 与 iOS 文件 ASR Demo 闭环已通过；Android ASR 仍缺资源，最低系统/自然质量与追加独立审查待补，见[语音 Demo 验证](docs/validation/speech-demo-bridge.md)。它们按[设计](docs/superpowers/specs/2026-10-15-ondevice-ai-sdk-design.md)分阶段接入；高系统能力作为可选 backend，不提高基础 SDK 的 iOS 15 下限。动态加载指模型资产与已链接后端的实例生命周期，不下载执行代码。
+val videoClient = VideoSuperResolutionClient.create(
+    context = aiContext,
+    extraBackends = listOfNotNull(
+        createCuNNyVideoBackend(aiContext),
+        createLiteRtEsrganVideoBackend(modelPath, outputDir),
+    ),
+)
 
-当前 Demo 提供人脸检测、独立“身份与活体”、语音与视频控件，iOS 默认工程使用统一 CMP 页面；身份默认显示 UNVERIFIED，宿主注入真实授权、策略与后端后才可运行。后续 SDK/Demo 能力和调研→探针→模块接入的范围见 [功能路线图](docs/ROADMAP.md#当前范围与后续功能)。iOS15 与 Android 真机验收已按用户安排登记为 [等待设备 TODO](docs/ROADMAP.md#等待设备的-todo)，待设备提供后恢复。
+// 显式选择后端类型（默认 STRICT 模式，不可用时报错而非静默回退）
+val result = videoClient.process(
+    request = VideoSuperResolutionRequest(inputPath = inputPath, scaleFactor = 2),
+    preference = BackendPreference.Explicit("cunny"),
+)
+try {
+    // 使用 result.output.outputPath
+} finally {
+    result.output.release()
+}
+```
 
-## 原生接入
+完整示例见 [examples/kmp-consumer](examples/kmp-consumer) 与 [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md)。
 
-Swift Package 路径 `apple`：按需选择 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal` products；参见 `examples/ios-native` 与 `examples/ios-speech-native`。`ODAIKitAppleSpeech` 才引入 AVFAudio，语音调用可用 `.default` 或 `.explicit(backendId)`，显式选择不会静默回退。`VisionFaceDetector.detect(input:options:)` 返回 upright、左上原点、归一化坐标；无人脸是成功空集合。调用结束前 SDK 保持输入引用；调用方不要修改输入。`close()` 等待实际底层工作结束。
+## 原生接入与可选扩展
 
-Android 模块为 `android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,multimodal}`；参见 `examples/android-native` 与 `examples/android-speech`。`examples:android-speech` 用 `contract`、`systemTts`、`systemAsr` 三个 flavor 证明依赖可裁剪；宿主负责 `RECORD_AUDIO` 权限。Bitmap 在 detect 返回前不可修改或 recycle。bundled ML Kit 包含模型，首次推理无需下载；无 Google Play Services 设备仍需真机验证。人脸 trackingId 不代表身份。
+- **Apple 原生（Swift Package）**：路径 `apple/`，提供 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal`、`ODAIKitVoiceEffects` 等 products；参考 `examples/ios-*`。
+- **Android 原生模块**：`android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,voice-effects,multimodal}`；参考 `examples/android-*`。
+- **独立增强/实验包**（不随 KMP 24 模块基线发布）：
+  - `apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ 真机）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
+  - `android/backend-sherpa-asr`（Sherpa ONNX ASR）— 见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
+  - `android/backend-opencv-identity` / `apple-opencv/`（OpenCV 身份诊断）
+  - `android/backend-litertlm`（LiteRT-LM 实验模块）
+  - WeMM 视频理解 Demo（`ODAI_WEMM_VIDEO_DEMO=1`）— 见 [时序覆盖说明](docs/validation/w6-video-temporal-coverage-20261127.md) 与 [夹具说明](demo/iosApp/UITests/Fixtures/WeMM/README.md)
 
-## 构建与测试
+## 目录结构
 
-需要 Xcode、完整 JDK 17+、Android SDK platform 36；Gradle 9.4.1、Kotlin 2.4.0、AGP 9.1.0、Compose Multiplatform 1.11.1 已固定。设置 `ANDROID_HOME`/`local.properties` 与 `JAVA_HOME`。`scripts/gradle-local.py` 复用现有代理环境，不写全局配置；可用 `ODAI_GRADLE_BIN` 指向已缓存的固定 Gradle。普通入口也可使用 `./gradlew`。
+```text
+ondevice-ai-kit/
+├── kmp/                 # 12 个 KMP SDK 门面模块（推荐接入入口）
+├── apple-cbridge/       # iOS C ABI 静态桥接层（8 个静态库源码 + Metal 着色器与声明）
+├── apple/               # Apple 原生 SwiftPM SDK 模块与单测
+├── android/             # Android 原生 SDK 模块与可选后端
+├── kmp-binding/         # 旧版回调式 KMP 桥接（过渡期兼容保留）
+├── demo/                # 统一 Compose Multiplatform Demo（androidApp / iosApp / shared）
+├── examples/            # 独立消费样例（kmp-consumer / ios-* / android-*）
+├── config/copyright/    # Copyright 模板（Spotless 与 IntelliJ/Android Studio 配置）
+├── docs/                # 架构文档、接入指南、API 手册、路线图与验收记录
+├── scripts/             # 构建、验证、发布、生成 Xcode 工程与版权配置脚本
+└── tools/               # 离线测试、benchmark 报告与 CI 辅助工具
+```
+
+## 文档导航
+
+| 文档 | 内容 |
+| --- | --- |
+| [SDK 架构设计](docs/sdk/architecture.md) | 四层架构、12 模块拓扑、静态 CBridge 原理、后端路由与 Lease 生命周期 |
+| [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md) | Nexus 配置、按需裁剪依赖、各能力完整示例与发布流程 |
+| [KMP SDK API 参考手册](docs/sdk/api-reference.md) | 全部模块公开 API 签名、错误模型与内置后端速查表 |
+| [KMP 模块速览](kmp/README.md) | KMP 子模块坐标表与 Nexus 发布说明 |
+| [路线图](docs/ROADMAP.md) | 阶段状态、后续规划与等待真机验收的 TODO |
+| [第三方声明](THIRD_PARTY_NOTICES.md) | 依赖清单、CuNNy LGPL-3.0-or-later 等嵌入式着色器合规说明 |
+| [Benchmark 协议](docs/validation/benchmark.md) | 性能测量方法、报告工具与[设备矩阵](docs/validation/device-matrix.md) |
+
+## 构建、测试与 API 文档
+
+### 环境要求
+
+- **JDK 17+**、**Android SDK platform 36**（设置 `JAVA_HOME`、`ANDROID_HOME` 或 `local.properties`）
+- **Xcode**（iOS / CBridge 构建与测试）
+- **Python 3.12+**（离线纯 Python 守门测试）
+- 已固定版本：Gradle 9.4.1、Kotlin 2.4.0、AGP 9.1.0、Compose Multiplatform 1.11.1、Dokka 2.3.1、Spotless 8.1.0
+
+### 常用命令
 
 ```sh
-./scripts/verify-kmp-sdk.sh       # 零 Swift KMP SDK 全量验证（8×2 Apple CBridge + 12 模块单测 + 独立消费者）
-./scripts/publish-kmp-nexus.sh --version 0.2.0 --dry-run  # Nexus 发布前闭包与消费者演练
+# 1. 生成 KMP SDK 的 Dokka HTML API 文档（输出至 build/dokka/html/index.html）
+./gradlew :dokkaGenerate
+
+# 2. SDK 全量验证 / 分发演练
+./scripts/verify-kmp-sdk.sh
+./scripts/publish-kmp-nexus.sh --version 0.2.0 --dry-run
+
+# 3. 平台与离线测试
+make test-offline           # 离线纯 Python 测试（tools/ci-pure-tests.txt）
+make test-kotlin            # Android JVM 单测（backend-sherpa-asr 需传 SHERPA_REPO）
 ./scripts/verify-apple.sh
 ./scripts/verify-android.sh
-make test-offline                 # 离线测试子集（tools/ci-pure-tests.txt，本地与两端 CI 共用入口）
+
+# 4. Copyright 校验与一键补齐
+./gradlew spotlessCheck             # 校验 kmp/ 与 android/ 的 Kotlin 版权头
+./gradlew spotlessApply             # 自动补齐 Kotlin 版权头
+python3 scripts/copyright_headers.py           # 校验全部 SDK 源码（含 Swift / C / H）
+python3 scripts/copyright_headers.py --apply   # 自动补齐全部 SDK 源码
+
+# 5. Demo 构建
+./gradlew :demo:androidApp:assembleDebug
+./gradlew :demo:shared:linkDebugFrameworkIosSimulatorArm64  # 真机改为 IosArm64
 ```
 
-`make test-offline` 是 CI 守门入口，跑 51 个模块 / 574 tests 的离线纯 Python 测试，需要 `make` + Python 3.12（镜像已自带）。默认用 `python3`；若要走 uv 锁定解释器，用 `make test-offline PYTHON="uv run python"`。跑本机全量测试（含依赖 ffmpeg/ruby/Xcode 的用例）仍用 `python3 -m unittest discover -s tools/tests -v`。
+> **关于 iOS Demo 工程**：`demo/iosApp/OnDeviceAIDemo.xcodeproj` 已迁移至零 SwiftPM 方案，仅链接单一 `ODAIKitDemo.framework`；如需重新生成可执行 `ruby scripts/generate-xcode-projects.rb`。其他体验工程（如 Speech / W6 视频理解 / W9 变声）见 [scripts/generate-speech-demo.rb](scripts/generate-speech-demo.rb)。
 
-`make test-kotlin` 跑 Android JVM 单测（15 个模块，清单在 `tools/ci-kotlin-modules.txt`），需 JDK 17+ 与 Android SDK platform 36；GitHub Actions 的 ubuntu-latest 已预装这些，作为独立 CI job 运行。其中 `backend-sherpa-asr` 依赖不在公共 Maven 仓库的 sherpa-onnx AAR：CI 用 `python3 tools/prepare_sherpa_asr.py --aar-only --output /tmp/sherpa-aar` 从公网 GitHub release 下载并校验，再 `make test-kotlin SHERPA_REPO=/tmp/sherpa-aar/m2` 传入（AAR 按 sha256 缓存，仅首次下载）。本地跑全量需同样先准备 AAR 并传 `SHERPA_REPO`，否则该模块会因找不到 AAR 而编译失败。Kotlin/Native 的 iOS 测试（`kmp-binding` + `demo/shared` 的 `iosSimulatorArm64Test`）已作为正式 CI job `ios-native-tests` 在 GitLab 的 macOS runner #9 上随 push main / MR 自动运行（脚本 `tools/probe/ios-native-probe.sh`，带 NAS 缓存与 per-job 进程清理）。真机/听感/通知关联/复审/签名及依赖 xcodegen 的 Apple 工具测试仍需人工或本机验收，不在流水线内。
+## Copyright 与新建文件自动头注释
 
-Xcode 工程已提交。`demo/iosApp` 现已迁移至零 SwiftPM 方案，不再直接链接本地 SwiftPM `ODAIKit*` 包与旧 `IOS*Bridge.swift`，仅链接单一 `ODAIKitDemo.framework`（内嵌全部 Apple CBridge 静态库）。需要重新生成时执行 `ruby scripts/generate-xcode-projects.rb`。iOS Demo 构建前先执行 `./gradlew :demo:shared:linkDebugFrameworkIosSimulatorArm64`（真机改为 `IosArm64`），再打开 `demo/iosApp/OnDeviceAIDemo.xcodeproj`。Demo 支持 Apple Silicon 模拟器与 arm64 真机；纯原生接入工程仍可独立消费 `apple/` SwiftPM 包而不依赖 KMP。Demo 和 UI 测试默认使用 UGREEN GROUP LIMITED（`4X996UV8LC`）自动签名，真机运行需本机已有对应开发证书和匹配设备的描述文件；重新生成时可用 `ODAI_DEVELOPMENT_TEAM` 覆盖团队。
+本项目自研 SDK 源码统一使用以下版权头（自动跳过第三方着色器与声明文件，如 CuNNy `.comp` / `.metal` 及 `notices/`）：
 
-Android Demo：`./gradlew :demo:androidApp:assembleDebug`。照片、相机和 benchmark 入口均调用真实原生后端。系统权限由 Demo 管理；SDK 不主动弹权限。benchmark 使用 5 次预热、30 次采样，记录实际后端和测量方法；未测内存/能耗为 null。
+- Kotlin（`.kt`）：
+  ```kotlin
+  /*
+   * Copyright (c) 2026 AmatsuZero. All rights reserved.
+   * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+   */
+  ```
+- Swift / C / Header（`.swift` / `.h` / `.c`）：
+  ```swift
+  //
+  // Copyright (c) 2026 AmatsuZero. All rights reserved.
+  // SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+  //
+  ```
 
-语音 Demo：Android APK 的“语音”页包含系统 TTS 与仅麦克风 ASR，宿主管理 `RECORD_AUDIO`。iOS 不修改现有 Xcode 工程，先构建两份共享 framework，再生成到尚不存在的目录：
+由于 `.idea/` 不纳入版本控制，新克隆仓库后可执行以下命令一键启用：
 
 ```sh
-./gradlew :demo:shared:linkDebugFrameworkIosSimulatorArm64 :demo:shared:linkDebugFrameworkIosArm64
-ODAI_SPEECH_DEMO_DIR=artifacts/SpeechDemo-new ruby scripts/generate-speech-demo.rb
-open artifacts/SpeechDemo-new/SpeechDemo.xcodeproj
+bash scripts/setup-copyright.sh --with-hook
 ```
 
-生成器可用 `ODAI_DEVELOPMENT_TEAM` 传入已有 team；不创建签名账户/资产。新工程包含实际 App UI 测试，旧工程仍保留旧入口。后端列表不等于语言资源就绪；取消按钮会等待 native drain 后才恢复操作。生成的 iOS 工程支持文件/麦克风输入：文件只请求 Speech 权限，麦克风依次请求 Speech 和录音权限；“结束录音并识别”等待最终结果，“取消”丢弃结果。宿主显式提供独占 audio-session lease，采集结束并 drain 后恢复 category/mode/options。当前真机证据、Android 资源与审查缺口见[语音 Demo 验证](docs/validation/speech-demo-bridge.md)和[麦克风验证](docs/validation/ios-microphone-asr.md)。
+该脚本会完成两件事：
+1. 将 [config/copyright/idea/](config/copyright/idea/) 下的版权模板写入本地 `.idea/copyright/`，此后在 IntelliJ IDEA / Android Studio 中**新建 `.kt` / `.swift` 文件将自动插入版权头**（使用动态年份 `$today.year`）。
+2. 将 Git `core.hooksPath` 指向 `.githooks/`，在 `git commit` 前自动通过 `scripts/copyright_headers.py` 检查新增/修改的 SDK 源码文件。
 
-视频 Demo：“视频 → 播放时增强”在 Android/iOS 使用同一个 CMP 页面，统一选片、播放/暂停、后端选择与状态。Android 嵌入复用的 MediaCodec/GLES 会话，支持原画、AUTO、CuNNy、Spatial；iOS 使用独立 AVPlayer/NV12/Metal 链路，按设备能力提供 System、Spatial、CuNNy，不链接整套 UHPlayerSDK。540p/1080p、≤30 fps、BT.709 SDR 的合适输入可尝试 2× 超分；不满足条件、增强超时或渲染失败时播放原画。页面分别展示用户选择、确认上屏的后端和原画回退；模拟器不提供上屏时间时保留“等待播放器确认上屏”。双端模拟器与构建证据、真机及性能缺口见[实时超分 Demo 验证](docs/validation/unified-realtime-sr-demo-20261121.md)。
+## 项目状态与许可
 
-“视频文件超分”已迁移至 KMP SDK（`VideoSuperResolutionClient`），在统一 CMP 页面主路径直接提供 **`BackendPreference` 能力选择（自动 / 系统超分 / CuNNy 2× 着色器 / 端侧模型 / 显式后端）与 `2×` / `4×` 倍率切换**，并在结果卡片展示实际执行后端。iOS 同时挂载 `apple.videotoolbox.sr`（系统 4×，iOS 26+ 真机）与 `cunny.x2`（Metal 2×，iOS 15+ 开箱即用）；Android 同时挂载 `cunny.x2`（GLES 3.1 2×，开箱即用零模型）与可选 `litert.esrgan.x4`（需导入 `ESRGAN.tflite`）。取消等待 native drain，输出由显式清理或离页释放，播放/分享有独立副本；历史验收记录见[接入修复验证](docs/validation/unified-ios-file-sr-20261122.md)与[视频文件 Demo 验证](docs/validation/video-bridge-demo.md)。
-
-### W6 统一 Demo 视频理解（iOS）
-
-在已构建两套 KMP framework 的工作树中，设置 `WEMM_LLAMA_SOURCE` 指向含 `88aaf325a7026ac1127d0897394b0a3d6413dc2a` 的本地 llama.cpp 检出。以下命令使用 CMake 和 Xcode 构建独立 App `io.ondeviceai.w6.unifiedvideo`，最低 iOS 16.4。真机采用 Metal，模拟器采用 CPU。
-
-```sh
-w6_build=$(mktemp -d)
-for sdk in iphoneos iphonesimulator; do
-  python3 scripts/build-wemm-native.py --source "$WEMM_LLAMA_SOURCE" \
-    --sdk "$sdk" --output "$w6_build/$sdk" || exit 1
-done
-xcodebuild -create-xcframework \
-  -library "$w6_build/iphoneos/libODAIWeMMNative.a" -headers "$w6_build/iphoneos/include" \
-  -library "$w6_build/iphonesimulator/libODAIWeMMNative.a" -headers "$w6_build/iphonesimulator/include" \
-  -output "$w6_build/ODAIWeMMNative.xcframework"
-ODAI_VIDEO_DEMO=1 ODAI_MULTIMODAL_DEMO=1 ODAI_WEMM_VIDEO_DEMO=1 \
-  ODAI_WEMM_NATIVE_XCFRAMEWORK="$w6_build/ODAIWeMMNative.xcframework" \
-  ODAI_WEMM_NATIVE_NOTICE="$w6_build/iphoneos/NOTICE" \
-  ODAI_SPEECH_DEMO_DIR="$w6_build/demo" ruby scripts/generate-speech-demo.rb
-```
-
-打开生成的 `SpeechDemo.xcodeproj`。在「模型 → 视频理解 → 准备模型」选择本地文件夹，其中只放 `tencent/WeMM-Video-2B-GGUF` 修订版 `395e99f987a73915273943d4510e23004df7cede` 的 `language.gguf` 与 `mmproj.gguf`。校验完成后，在「探索 → 实验室 → 视频理解」选择影片并输入问题。页面显示实际后端、模型修订和输出，生成期间可取消。
-
-当前后端沿整片均匀取 8 帧，采样间隔中的短动作可能完全看不到。需要核对某几秒时，可以先截取那一段再选入 Demo。仅在问题里写时间不会改变取帧位置。[32 秒短片与五分钟长片的对照](docs/validation/w6-video-temporal-coverage-20261127.md)
-
-W6 页面验收使用独立标识的 App 和 XCTest Runner。设置 `ODAI_WEMM_UI_FIXTURES=1` 可从同一生成器运行空模型、导入恢复、时序问答、取消和视频错误提示。见[夹具及真机运行步骤](demo/iosApp/UITests/Fixtures/WeMM/README.md)。
-
-在 Mac 上按默认 32 token 评测 12 段生活短视频，WeMM 的可回答题得 20/40 分，证据不足题得 6/8 分。逐题结果、同输入的 Qwen 基线及评分边界见[开放问答 v1.1 对照](docs/validation/w6-video-open-qa-v1.1.md)。
-
-## 本地分发
-
-W9 变声的当前本地验证、交付清单和设备缺口见 [R 报告](docs/validation/w9-r-delivery-20261117.md)。Apple 分发工程需先用 `ruby scripts/generate-distribution-project.rb` 重新生成，再执行打包；生成器会更新 SDK 的 `apple/OnDeviceAIKit.xcodeproj`，有未提交内容时应在新的完整源码副本中执行。W9 已有双切片 XCFramework 与独立链接证据，仍未完成真机和最终发布接受。iOS Demo 使用 `ODAI_VOICE_EFFECTS_DEMO=1` 生成到新目录；Android Demo 已有独立变声入口。
-
-```sh
-./gradlew :android:sdk-core:publishToMavenLocal :android:model-store:publishToMavenLocal :android:face:publishToMavenLocal :android:backend-mlkit:publishToMavenLocal
-./gradlew :examples:android-native:assembleDebug -PusePublishedSdk=true
-./scripts/package-apple.sh
-ruby scripts/generate-binary-consumer.rb
-```
-
-语音模块的本地分发和消费者验证：
-
-```sh
-python3 scripts/gradle-local.py :android:speech:publishToMavenLocal :android:backend-system-tts:publishToMavenLocal :android:backend-system-asr:publishToMavenLocal
-python3 scripts/gradle-local.py :examples:android-speech:assemble -PusePublishedSdk=true
-ODAI_ARTIFACTS_DIR=artifacts/P6/current/apple sh scripts/package-apple.sh
-ODAI_ARTIFACTS_DIR=artifacts/P6/current/apple ruby scripts/generate-binary-consumer.rb --speech
-xcodebuild -project artifacts/P6/current/apple/SpeechBinaryConsumer/SpeechBinaryConsumer.xcodeproj -scheme SpeechBinaryConsumer -destination 'generic/platform=iOS Simulator' -derivedDataPath artifacts/P6/current/apple/SpeechBinaryBuild CODE_SIGNING_ALLOWED=NO build
-```
-
-Maven 坐标为 `io.ondeviceai:speech:0.1.0-SNAPSHOT`、`io.ondeviceai:backend-system-tts:0.1.0-SNAPSHOT` 和 `io.ondeviceai:backend-system-asr:0.1.0-SNAPSHOT`；人脸坐标仍见上方命令。Swift products 是 `ODAIKitSpeech`（契约）和 `ODAIKitAppleSpeech`（Apple TTS 与文件/麦克风 ASR 后端）。XCFramework 位于被忽略的 `artifacts/xcframeworks` 或指定的 `ODAI_ARTIFACTS_DIR`，含 iOS arm64 与 simulator arm64。打包脚本拒绝覆盖既有 XCFramework；重新打包前使用新的输出目录。当前只完成本地分发和独立消费者编译，没有发布远端制品或签名版本。
-
-身份模块的本地分发与独立消费者：
-
-```sh
-./gradlew :android:sdk-core:publishToMavenLocal :android:model-store:publishToMavenLocal :android:identity:publishToMavenLocal
-./gradlew :examples:android-identity-native:assembleDebug -PusePublishedSdk=true
-ruby scripts/generate-distribution-project.rb
-ODAI_ARTIFACTS_DIR=artifacts/P10/identity-example sh scripts/package-apple.sh
-ODAI_ARTIFACTS_DIR=artifacts/P10/identity-example ruby scripts/generate-binary-consumer.rb --identity
-xcodebuild -project artifacts/P10/identity-example/IdentityBinaryConsumer/IdentityBinaryConsumer.xcodeproj -scheme IdentityBinaryConsumer -destination 'generic/platform=iOS Simulator' -derivedDataPath artifacts/P10/identity-example/IdentityBinaryBuild CODE_SIGNING_ALLOWED=NO build
-```
-
-Identity 只依赖 Core 与 ModelStore，独立消费者见 `examples/ios-identity-native`、`examples/android-identity-native`。`identity-artifact.json` 记录真实二进制/interface hash、模型与策略绑定类型、当前模型/校准空缺；生产后端、模型资产和校准策略由独立工作包接入。生成 consumer 和打包均拒绝覆盖既有输出。Ruby/xcodeproj 与 json gem 需要使用同一 Ruby 环境；工具测试可用 `RUBY` 指定该环境的可执行文件。分发证据见 [P10 验证](docs/validation/p10-face-identity.md)。
-
-视频基础模块：Swift `ODAIKitVideo` 只依赖 Core，Android `io.ondeviceai:video:0.1.0-SNAPSHOT` 使用 Core 与现有协程库。`VideoProcessingClient` 接收默认 ID 和宿主提供的后端，支持严格 Default/Explicit 选择、进度、取消/drain 与共享 close。请求默认保留音轨，不支持的倍率或音轨策略会拒绝。成功结果中的 output lease 由调用方持有，使用结束后调用 `release()`；client.close 不删除已交付的输出。输入文件需保持到处理及取消排空结束。分发与验证见[视频 SDK 基础记录](docs/validation/video-sdk-foundation.md)。可选 `ODAIKitAppleVideo` 只依赖 Core/Video，注册 `AppleVideoToolboxBackend()` 后提供 `apple.videotoolbox.sr`：仅非模拟器 iOS26+、模型已 ready、320×180/24fps/1…48帧/BT.709 SDR 输入、4×，输出1280×720 HEVC/MOV。默认 `.preserve` 支持无音轨或单条44.1/48kHz单/双声道AAC（零起点、与视频等长、无空白编辑段）；不兼容音频明确拒绝，`.discard` 显式丢弃。其他系统/模拟器返回 unavailable，不下载模型、不提高基础系统下限。九XCFramework与真实设备成功/取消/重入证据见[AppleVideo 验证](docs/validation/apple-video-backend.md)；音轨保留与设备证据见[音频验证](docs/validation/apple-video-audio.md)；基础/VT首包独立审查继续保留；KMP/Demo 已实现且本地门禁通过，新 Demo UI、独立审查与质量验收仍待补。
-
-多模态基础模块：Swift ODAIKitMultimodal 与 Android `io.ondeviceai:multimodal:0.1.0-SNAPSHOT` 只依赖 Core（Android 另用既有协程库）。单图+prompt、默认128输出预算、model/runtime identity、累计文本、严格后端选择、cancel/drain/共享close已实现；构造请求不读图片，close不撤销返回文本。独立 Apple MLXVLM 后端/ModelStore lease 已接入，并有固定单图设备生成/取消/重入/close、1 warm-up + 30 samples benchmark，以及固定合成短视频 native/KMP/Demo 生命周期证据。Android 当前完成类型化 video contract/client 与 Demo 的明确 unavailable 路径，尚无生产 VLM/video backend；自然质量、Metal/GPU 峰值、energy、最低系统、增强 binary archive 与独立全范围审查仍未收口。见[后端验证](docs/validation/apple-mlxvlm-backend.md)、[视频 Demo 验证](docs/validation/multimodal-video-demo.md)和[Android 视频契约验证](docs/validation/android-multimodal-video-contract.md)。
-
-    rtk proxy ./gradlew :android:sdk-core:publishToMavenLocal :android:multimodal:publishToMavenLocal
-    rtk proxy ./gradlew :examples:android-multimodal-native:assembleDebug -PusePublishedSdk=true
-    rtk proxy env ODAI_ARTIFACTS_DIR=artifacts/Multimodal-new sh scripts/package-apple.sh
-    rtk proxy env ODAI_ARTIFACTS_DIR=artifacts/Multimodal-new ruby scripts/generate-binary-consumer.rb --multimodal
-
-十XCFramework、Core+Multimodal-only iOS15 device/simulator编译链接及Android Maven真实消费见[多模态基础验证](docs/validation/multimodal-sdk-foundation.md)。样例位于examples/ios-multimodal-native、examples/android-multimodal-native，演示链接与明确unavailable。Apple总门禁可用ODAI_MULTIMODAL_CONSUMER_PROJECT指定新MultimodalBinaryConsumer.xcodeproj，未指定会报告binary consumer未验。
-
-## Benchmark 与验收
-
-```sh
-python3 tools/benchmark_report.py run.json --output report.json
-```
-
-仅合并设备、OS、后端、模型、输入、预处理和测量方法一致的数据；缺失阶段保持 null，无综合评分。参见[协议](docs/validation/benchmark.md)、[验收记录](docs/validation/acceptance.md)、[设备矩阵](docs/validation/device-matrix.md)。构建通过不等于 iOS 15/API 26 真机验收通过。
-
-GitHub 主仓：<https://github.com/AmatsuZero/ondevice-ai-kit>；极狐镜像：<https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit>。按[同步说明](docs/validation/remote-sync.md)显式同步分支/tag；未配置自动 CI 镜像。
-
-可选MLX增强source package：路径apple-mlx，product ODAIKitAppleMLXVLM，仅arm64 iOS18+物理设备实际推理。使用SmolVLM2Model.manifest()安装已有本地资产到ModelStore，acquire后传入MLXVLMBackend(lease:)；成功初始化后lease由backend持有，调用方不能提前close。增强包保持与基础apple包分离。用 `python3 tools/generate_mlxvlm_consumer.py artifacts/MLXVLMConsumer-fresh` 生成独立消费者；生成不会下载依赖或模型，离线构建需现有固定缓存。详见[验证和限制](docs/validation/apple-mlxvlm-backend.md)。
+- **里程碑状态**：按原始阶段停止点复核，基础里程碑 **10/12**（P4、P11 未完成），完整记录见 [ROADMAP](docs/ROADMAP.md) 与 [逐阶段证据](docs/validation/roadmap-progress-audit-20261026.md)。构建通过不等同于最低系统（iOS 15 / API 26）真机验收通过。
+- **许可说明**：项目自身代码采用[内部使用许可](LICENSE)（`SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal`），仅限获授权组织内部使用、修改与分发。第三方依赖与嵌入式着色器（含 CuNNy LGPL-3.0-or-later）遵循各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **代码仓库**：GitHub 主仓 <https://github.com/AmatsuZero/ondevice-ai-kit> · GitLab 镜像 <https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit>（同步说明见 [remote-sync.md](docs/validation/remote-sync.md)）。

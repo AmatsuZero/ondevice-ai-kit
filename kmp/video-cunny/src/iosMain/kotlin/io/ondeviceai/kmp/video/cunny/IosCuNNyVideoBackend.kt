@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package io.ondeviceai.kmp.video.cunny
@@ -40,6 +45,7 @@ import platform.Foundation.NSLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** iOS 平台实现：创建基于内嵌 Metal 计算着色器的 CuNNy 2× 离线视频超分后端。 */
 actual fun createCuNNyVideoBackend(
     context: OnDeviceAIContext,
     outputDirPath: String?,

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.video
 
 import io.ondeviceai.kmp.core.BackendPreference
@@ -22,7 +27,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** KMP facade for asynchronous per-frame super-resolution backends. */
+/**
+ * 异步逐帧视频超分 KMP 门面客户端。
+ * 负责维护帧 lease 移交、超时回退原画、generation 过期结果丢弃以及关闭时的在途提交等待。
+ *
+ * @param backends 注册的逐帧超分后端列表，`backendId` 不可为空或重复。
+ * @param defaultBackendId 可选的默认后端 ID。
+ * @param dispatcher 用于驱动超时调度的协程调度器。
+ */
 class FrameSRClient(
     backends: List<FrameSRBackend>,
     private val defaultBackendId: String? = null,
@@ -80,6 +92,7 @@ class FrameSRClient(
         }
     }
 
+    /** 刷新并缓存所有已注册逐帧后端的可用性快照。 */
     suspend fun listBackends(): List<CapabilityBackendInfo> = refreshMutex.withLock {
         ensureOpen()
         val infos = orderedBackends.map { it.availability() }
@@ -90,11 +103,15 @@ class FrameSRClient(
         infos
     }
 
+    /** 刷新可用性后，判断指定 [preference] 下是否存在可用的逐帧超分后端。 */
     suspend fun isAvailable(
         preference: BackendPreference = BackendPreference.Auto,
     ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
 
-    /** Reads the latest availability snapshot; call [listBackends] or [isAvailable] to refresh it. */
+    /**
+     * 基于最近一次缓存的可用性快照诊断指定输入帧是否受支持；
+     * 调用前需至少调用过一次 [listBackends] 或 [isAvailable] 以刷新快照。
+     */
     fun diagnose(
         frame: FrameBuffer,
         preference: BackendPreference = BackendPreference.Auto,
@@ -125,7 +142,16 @@ class FrameSRClient(
         }
     }
 
-    /** Returns false when the frame was not accepted and remains wholly caller-owned. */
+    /**
+     * 提交单帧进行异步超分处理。
+     *
+     * @param frame 输入帧缓冲区。返回 `false` 时该帧仍完全归调用方所有；返回 `true` 时内部已通过 `acquire()` 持有独立租约。
+     * @param preference 后端选择偏好，默认为 [BackendPreference.Auto]。
+     * @param timeoutMs 超时毫秒数，超时后将以 `fellBack = true` 回调 `null` 输出并丢弃后续迟到结果。
+     * @param generation 调用方单调递增的代次标识；切换参数或重置时递增可自动丢弃旧代次回调。
+     * @param callback 处理完成或超时回调。
+     * @return 若成功被选中后端接纳则返回 `true`，否则返回 `false`。
+     */
     fun submit(
         frame: FrameBuffer,
         preference: BackendPreference = BackendPreference.Auto,
@@ -190,6 +216,7 @@ class FrameSRClient(
         }
     }
 
+    /** 关闭客户端，等待所有在途 `submit` 交接与处理完成后释放全部后端；可重复安全调用。 */
     suspend fun close() = closeMutex.withLock {
         if (state.value.closed) return@withLock
         updateState { current -> Transition(current.copy(closed = true), Unit) }

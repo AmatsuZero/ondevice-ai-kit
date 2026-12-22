@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 #if os(iOS) && !targetEnvironment(simulator)
 @preconcurrency import AVFoundation
 import CoreImage

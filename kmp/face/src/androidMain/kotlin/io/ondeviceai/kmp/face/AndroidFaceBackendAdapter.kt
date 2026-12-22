@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.face
 
 import android.graphics.BitmapFactory
@@ -14,6 +19,14 @@ import io.ondeviceai.kmp.core.toKmpStatus
 internal actual fun platformDefaultFaceBackends(context: OnDeviceAIContext): List<FaceBackendProvider> =
     emptyList()
 
+/**
+ * 将原生 Android [FaceDetector] 适配为统一 KMP [FaceBackendProvider]。
+ *
+ * @param delegate 原生 Android 人脸检测器实现。
+ * @param engineFamily 跨平台引擎家族名。
+ * @param kind 后端执行类型。
+ * @param requiresModelAssets 是否需要外部模型资产。
+ */
 class AndroidFaceBackendAdapter(
     private val delegate: FaceDetector,
     override val engineFamily: String,

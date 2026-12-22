@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.core
 /** Owns a processing frame until complete(), including after close().
  * Release callbacks run after state is committed and outside the monitor, so they may reenter.

@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 #ifndef ODAI_IDENTITY_CBRIDGE_H
 #define ODAI_IDENTITY_CBRIDGE_H
 

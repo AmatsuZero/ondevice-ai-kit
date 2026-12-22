@@ -1,3 +1,8 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+//
+
 import Foundation
 /// Keep this lease alive while the backend reads any model file; close after backend completion.
 public final class ModelLease: @unchecked Sendable {

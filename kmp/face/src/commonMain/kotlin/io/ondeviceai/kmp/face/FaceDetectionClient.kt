@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.face
 
 import io.ondeviceai.kmp.core.BackendPreference
@@ -12,6 +17,13 @@ import kotlinx.coroutines.sync.withLock
 
 internal expect fun platformDefaultFaceBackends(context: OnDeviceAIContext): List<FaceBackendProvider>
 
+/**
+ * 跨平台人脸检测统一门面客户端。
+ * 支持通过 [BackendPreference] 显式选择系统框架（如 iOS Apple Vision）或模型插件（如 Android ML Kit）。
+ *
+ * @param backends 注册的人脸检测后端列表，`backendId` 不可为空或重复。
+ * @param defaultBackendId 可选的默认后端 ID，必须存在于 [backends] 中。
+ */
 class FaceDetectionClient(
     backends: List<FaceBackendProvider>,
     private val defaultBackendId: String? = null,
@@ -34,6 +46,7 @@ class FaceDetectionClient(
         backendMap = backends.associateBy { it.backendId }
     }
 
+    /** 实时查询所有已注册人脸检测后端的可用性快照。 */
     suspend fun listBackends(): List<CapabilityBackendInfo> {
         ensureOpen()
         return orderedBackends.map { backend ->
@@ -43,10 +56,19 @@ class FaceDetectionClient(
         }
     }
 
+    /** 判断指定 [preference] 下是否存在可用的人脸检测后端。 */
     suspend fun isAvailable(
         preference: BackendPreference = BackendPreference.Auto,
     ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
 
+    /**
+     * 执行单图人脸检测。
+     *
+     * @param request 检测请求（包含本地图片路径及是否输出关键点）。
+     * @param preference 后端选择偏好，默认为 [BackendPreference.Auto]。
+     * @return 包含人脸列表及实际执行后端元信息的 [FaceDetectionResult]。
+     * @throws OnDeviceAIError 若客户端已关闭、目标后端未注册/不可用或输入无效。
+     */
     suspend fun detect(
         request: FaceDetectionRequest,
         preference: BackendPreference = BackendPreference.Auto,
@@ -76,6 +98,7 @@ class FaceDetectionClient(
         )
     }
 
+    /** 关闭客户端并依次释放所有已注册后端；可重复安全调用。 */
     suspend fun close() {
         val shouldClose = stateMutex.withLock {
             if (closed) return@withLock false
@@ -101,6 +124,13 @@ class FaceDetectionClient(
     }
 
     companion object {
+        /**
+         * 创建预装配平台默认后端（如 iOS `apple.vision.face`）的人脸检测客户端。
+         *
+         * @param context 跨平台上下文句柄。
+         * @param defaultBackendId 可选的默认后端 ID。
+         * @param extraBackends 额外挂载的可选后端插件（如 `listOfNotNull(createMlKitFaceBackend())`）。
+         */
         fun create(
             context: OnDeviceAIContext,
             defaultBackendId: String? = null,

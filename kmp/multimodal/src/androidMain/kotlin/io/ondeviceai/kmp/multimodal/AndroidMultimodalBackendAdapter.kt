@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+ */
+
 package io.ondeviceai.kmp.multimodal
 
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
@@ -11,6 +16,14 @@ import io.ondeviceai.multimodal.MultimodalVideoGenerationBackend
 import io.ondeviceai.multimodal.MultimodalVideoRequest as NativeVideoRequest
 import java.io.File
 
+/**
+ * 将原生 Android [MultimodalGenerationBackend]（以及可选的 [MultimodalVideoGenerationBackend]）
+ * 适配为统一 KMP [MultimodalBackendProvider]。
+ *
+ * @param delegate 原生 Android 多模态后端实现。
+ * @param engineFamily 跨平台引擎家族名。
+ * @param kind 后端执行类型，默认为 [CapabilityProviderKind.MODEL]。
+ */
 class AndroidMultimodalBackendAdapter(
     private val delegate: MultimodalGenerationBackend,
     override val engineFamily: String,
