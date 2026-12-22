@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Copyright (c) 2026 AmatsuZero. All rights reserved.
-# SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+# SPDX-License-Identifier: Apache-2.0
 #
 
 set -euo pipefail

@@ -184,14 +184,14 @@ python3 scripts/copyright_headers.py --apply   # 自动补齐全部 SDK 源码
   ```kotlin
   /*
    * Copyright (c) 2026 AmatsuZero. All rights reserved.
-   * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+   * SPDX-License-Identifier: Apache-2.0
    */
   ```
 - Swift / C / Header（`.swift` / `.h` / `.c`）：
   ```swift
   //
   // Copyright (c) 2026 AmatsuZero. All rights reserved.
-  // SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+  // SPDX-License-Identifier: Apache-2.0
   //
   ```
 
@@ -208,5 +208,5 @@ bash scripts/setup-copyright.sh --with-hook
 ## 项目状态与许可
 
 - **里程碑状态**：按原始阶段停止点复核，基础里程碑 **10/12**（P4、P11 未完成），完整记录见 [ROADMAP](docs/ROADMAP.md) 与 [逐阶段证据](docs/validation/roadmap-progress-audit-20261026.md)。构建通过不等同于最低系统（iOS 15 / API 26）真机验收通过。
-- **许可说明**：项目自身代码采用[内部使用许可](LICENSE)（`SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal`），仅限获授权组织内部使用、修改与分发。第三方依赖与嵌入式着色器（含 CuNNy LGPL-3.0-or-later）遵循各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **许可说明**：项目自身代码采用 [Apache License 2.0](LICENSE)（`SPDX-License-Identifier: Apache-2.0`）。第三方依赖与嵌入式着色器（含 CuNNy LGPL-3.0-or-later）遵循各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - **代码仓库**：GitHub 主仓 <https://github.com/AmatsuZero/ondevice-ai-kit> · GitLab 镜像 <https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit>（同步说明见 [remote-sync.md](docs/validation/remote-sync.md)）。

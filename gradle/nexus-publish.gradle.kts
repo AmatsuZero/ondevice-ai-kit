@@ -65,8 +65,8 @@ afterEvaluate {
                 }
                 licenses {
                     license {
-                        name.set("Internal Use License")
-                        url.set("https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/LICENSE")
+                        name.set("The Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
                     }
                     if (project.name in setOf("kmp-realtime-sr", "kmp-video-cunny")) {
                         license {

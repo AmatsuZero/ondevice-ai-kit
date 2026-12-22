@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #
 # Copyright (c) 2026 AmatsuZero. All rights reserved.
-# SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal
+# SPDX-License-Identifier: Apache-2.0
 #
 
 """Check or apply copyright headers on SDK source files (Kotlin, Swift, C/C headers).
@@ -20,18 +20,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 KOTLIN_HEADER = (
     "/*\n"
     " * Copyright (c) 2026 AmatsuZero. All rights reserved.\n"
-    " * SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal\n"
+    " * SPDX-License-Identifier: Apache-2.0\n"
     " */\n\n"
 )
 
 SWIFT_HEADER = (
     "//\n"
     "// Copyright (c) 2026 AmatsuZero. All rights reserved.\n"
-    "// SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal\n"
+    "// SPDX-License-Identifier: Apache-2.0\n"
     "//\n\n"
 )
 
-EXPECTED_MARKER = "SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal"
+EXPECTED_MARKER = "SPDX-License-Identifier: Apache-2.0"
 
 SDK_ROOTS = (
     "kmp",

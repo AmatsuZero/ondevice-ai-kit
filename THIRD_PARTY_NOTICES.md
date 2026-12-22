@@ -3,7 +3,7 @@
 This document records the project license, all third-party runtime dependencies, and all embedded third-party assets shipped by the **24-module / 60-coordinate zero-Swift-glue KMP SDK** (`io.ondeviceai:kmp-*` and its 12 Android backing modules).
 
 > **Project Own License**
-> Original project code and compiled forms are governed by [LICENSE](LICENSE) (`SPDX-License-Identifier: LicenseRef-OnDeviceAI-Internal`). Internal distribution within the authorized organization must retain `LICENSE`, this `THIRD_PARTY_NOTICES.md`, and all applicable third-party licenses/notices below. External distribution outside the authorized organization is not granted by `LICENSE`.
+> Original project code and compiled forms are governed by [LICENSE](LICENSE) (`SPDX-License-Identifier: Apache-2.0`). Distributions must retain `LICENSE`, this `THIRD_PARTY_NOTICES.md`, and all applicable third-party licenses/notices below. Third-party dependencies and embedded shaders (including CuNNy LGPL-3.0-or-later) remain subject to their own licenses.
 
 ---
 
