@@ -12,7 +12,7 @@ def prepare(root, output):
     root, output = Path(root), Path(output)
     if output.exists() or output.is_symlink():
         raise ValueError('refusing to replace existing generated sources')
-    directory = root / 'android/backend-litert-sr/src/main/kotlin/io/ondeviceai/litertsr'
+    directory = root / 'native/android/backend-litert-sr/src/main/kotlin/io/ondeviceai/litertsr'
     sources = {name: (directory / name).read_bytes() for name in NAMES}
     text = sources['AndroidSrMedia.kt'].decode()
     marker = '.name)\n    }\n    private fun readRgb'

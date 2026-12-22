@@ -21,8 +21,8 @@ kotlin {
         compilations.getByName("main") {
             cinterops.create("odaiIdentityCBridge") {
                 definitionFile.set(file("src/nativeInterop/cinterop/odai_identity_cbridge.def"))
-                includeDirs(rootProject.file("apple-cbridge/identity/include"))
-                val archiveDir = rootProject.file("apple-cbridge/build/iphoneos")
+                includeDirs(rootProject.file("native/apple-cbridge/identity/include"))
+                val archiveDir = rootProject.file("native/apple-cbridge/build/iphoneos")
                 extraOpts("-libraryPath", archiveDir.absolutePath)
                 tasks.named(interopProcessingTaskName) {
                     inputs.file(archiveDir.resolve("libODAIKitIdentityCBridge.a"))
@@ -35,8 +35,8 @@ kotlin {
         compilations.getByName("main") {
             cinterops.create("odaiIdentityCBridge") {
                 definitionFile.set(file("src/nativeInterop/cinterop/odai_identity_cbridge.def"))
-                includeDirs(rootProject.file("apple-cbridge/identity/include"))
-                val archiveDir = rootProject.file("apple-cbridge/build/iphonesimulator")
+                includeDirs(rootProject.file("native/apple-cbridge/identity/include"))
+                val archiveDir = rootProject.file("native/apple-cbridge/build/iphonesimulator")
                 extraOpts("-libraryPath", archiveDir.absolutePath)
                 tasks.named(interopProcessingTaskName) {
                     inputs.file(archiveDir.resolve("libODAIKitIdentityCBridge.a"))

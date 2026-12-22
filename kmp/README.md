@@ -9,7 +9,7 @@
 ## 架构要点
 
 - **KMP 消费接入**：支持的模块可由业务工程在 `commonMain` 引入 `io.ondeviceai:kmp-*` Maven 依赖。若 iOS framework 的公开 API 暴露 SDK 依赖类型，宿主还需按模块接入配置 `api` / `export` 并用 Swift 编译验证；逐帧帧句柄与播放器 adapter 的 iOS 导出仍须在 shared 集成任务中单独验收。
-- **iOS 内嵌静态桥接**：`apple-cbridge/` 通过薄 `@_cdecl` C ABI 封装 `apple/Sources/ODAIKit*` 原生 Swift 引擎与 Metal 着色器，由 `scripts/build-kmp-apple-cbridge.sh` 编译 `iphoneos` / `iphonesimulator` 共 **8 个静态库**（`ODAIKitCore` 独立归属 `kmp-core`，各能力与着色器互不重复符号），并通过 Kotlin/Native `cinterop` (`staticLibraries`) 直接内嵌进对应架构 `.klib`。
+- **iOS 内嵌静态桥接**：`native/apple-cbridge/` 通过薄 `@_cdecl` C ABI 封装 `native/apple/Sources/ODAIKit*` 原生 Swift 引擎与 Metal 着色器，由 `scripts/build-kmp-apple-cbridge.sh` 编译 `iphoneos` / `iphonesimulator` 共 **8 个静态库**（`ODAIKitCore` 独立归属 `kmp-core`，各能力与着色器互不重复符号），并通过 Kotlin/Native `cinterop` (`staticLibraries`) 直接内嵌进对应架构 `.klib`。
 - **按需裁剪**：核心契约与可选重型后端（LiteRT、ML Kit、CuNNy、Sherpa、MLX、OpenCV）分模块发布，不强绑重型运行时。
 - **统一显式后端选择**：所有能力共用 `BackendPreference`（`Auto` / `ByKind(SYSTEM|MODEL|SHADER)` / `Explicit(id)` / `Priority(order)`），默认 `FallbackPolicy.STRICT`，绝不静默切换后端。
 

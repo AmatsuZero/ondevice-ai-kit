@@ -14,7 +14,7 @@ files/
   model-card.txt
 ```
 
-`manifest.json` 是 SDK 原生 `ModelManifest` JSON，必须包含实际文件字节数和 SHA-256、来源 revision、许可及归属；`files/` 只能包含该 manifest 列出的文件。要求 `backendId=litertlm.android`、`capability=multimodal.image`、`formatVersion=litertlm-model-v1`、`processing.inputSignature=image-file+text-prompt-v1`，backend version 范围覆盖 `0.18.1`，OS/架构匹配设备。参见 [ModelManifest](../../../../android/model-store/src/main/kotlin/io/ondeviceai/modelstore/ModelManifest.kt)。
+`manifest.json` 是 SDK 原生 `ModelManifest` JSON，必须包含实际文件字节数和 SHA-256、来源 revision、许可及归属；`files/` 只能包含该 manifest 列出的文件。要求 `backendId=litertlm.android`、`capability=multimodal.image`、`formatVersion=litertlm-model-v1`、`processing.inputSignature=image-file+text-prompt-v1`，backend version 范围覆盖 `0.18.1`，OS/架构匹配设备。参见 [ModelManifest](../../../../native/android/model-store/src/main/kotlin/io/ondeviceai/modelstore/ModelManifest.kt)。
 
 `demo-model.json`：
 

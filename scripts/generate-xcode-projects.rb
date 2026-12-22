@@ -70,7 +70,7 @@ def create_project(root, relative, name, products, package_path, source)
   scheme.add_build_target(target); scheme.set_launch_target(target)
   scheme.save_as(project_path, target.name, true) unless File.exist?(File.join(project_path, "xcshareddata/xcschemes/#{target.name}.xcscheme"))
 end
-create_project(root, 'examples/ios-native', 'NativeConsumer', ['ODAIKitCore', 'ODAIKitFace', 'ODAIKitAppleVision'], '../../apple', ['NativeConsumerApp.swift'])
+create_project(root, 'examples/ios-native', 'NativeConsumer', ['ODAIKitCore', 'ODAIKitFace', 'ODAIKitAppleVision'], '../../native/apple', ['NativeConsumerApp.swift'])
 voice_sources = %w[RealtimeVoiceAudio.swift RealtimeVoiceAudioUnit.cpp ../realtimevoice/RealtimeVoice.cpp WalkieLink.swift WalkieAudio.swift]
 create_project(root, 'demo/iosApp', 'OnDeviceAIDemo',
   [], nil,

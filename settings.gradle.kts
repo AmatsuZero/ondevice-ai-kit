@@ -54,20 +54,44 @@ include(":android:video", ":android:multimodal")
 include(":android:voice-effects")
 include(":android:model-store", ":android:face", ":android:backend-mlkit", ":android:speech", ":android:backend-system-tts", ":android:backend-system-asr")
 include(":android:backend-litertlm")
-include(":demo:shared", ":demo:androidApp")
-include(":examples:android-native")
-include(":examples:android-speech")
-
-include(":examples:android-identity-native")
-
-include(":examples:android-multimodal-native")
-include(":examples:android-litertlm-native")
-include(":probes:android-litertlm")
-
 include(":android:backend-litert-sr")
 include(":android:backend-sherpa-asr")
 include(":android:backend-opencv-identity")
-if (providers.gradleProperty("enableSrQualityProbe").orNull == "true") include(":probes:android-sr-quality")
+project(":android").projectDir = file("native/android")
+listOf(
+    "sdk-core",
+    "identity",
+    "video",
+    "multimodal",
+    "voice-effects",
+    "model-store",
+    "face",
+    "backend-mlkit",
+    "speech",
+    "backend-system-tts",
+    "backend-system-asr",
+    "backend-litertlm",
+    "backend-litert-sr",
+    "backend-sherpa-asr",
+    "backend-opencv-identity",
+).forEach { name ->
+    project(":android:$name").projectDir = file("native/android/$name")
+}
+
+include(":demo:shared", ":demo:androidApp")
+include(":examples:android-native")
+include(":examples:android-speech")
+include(":examples:android-identity-native")
+include(":examples:android-multimodal-native")
+include(":examples:android-litertlm-native")
+include(":probes:android-litertlm")
+project(":probes").projectDir = file("research/probes")
+project(":probes:android-litertlm").projectDir = file("research/probes/android-litertlm")
+
+if (providers.gradleProperty("enableSrQualityProbe").orNull == "true") {
+    include(":probes:android-sr-quality")
+    project(":probes:android-sr-quality").projectDir = file("research/probes/android-sr-quality")
+}
 
 if (providers.gradleProperty("enableRealtimeSrDemo").orNull == "true") {
     include(":examples:android-realtime-sr")

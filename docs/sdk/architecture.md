@@ -98,7 +98,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    SwiftSrc["apple/Sources/ODAIKit*/*.swift\n+ apple-cbridge/*/*.swift (@_cdecl)"]
+    SwiftSrc["native/apple/Sources/ODAIKit*/*.swift\n+ native/apple-cbridge/*/*.swift (@_cdecl)"]
     SwiftC["scripts/build-kmp-apple-cbridge.sh\nswiftc -wmo -runtime-compatibility-version none"]
     Archive["8 × libODAIKit*CBridge.a\n(iphoneos + iphonesimulator)"]
     CInterop["Kotlin/Native cinterop\nstaticLibraries = libODAIKit*CBridge.a"]
@@ -167,5 +167,5 @@ flowchart TD
 ## 6. 与旧版原生分发的关系
 
 - **推荐新业务接入**：直接使用 `io.ondeviceai:kmp-*`（本文档体系）。
-- **纯原生接入保留**：`apple/`（SwiftPM / XCFramework）与 `android/*` 原生模块继续保留并由 KMP SDK 复用底层实现。
+- **纯原生接入保留**：`native/apple/`（SwiftPM / XCFramework）与 `native/android/*` 原生模块继续保留并由 KMP SDK 复用底层实现。
 - **已退役**：旧版回调式桥接 `kmp-binding/`（含 `player-apple/`）与旧 `examples/android-sr-aar-consumer` 已彻底移除；仓库内统一 Demo（`demo/shared` + `demo/androidApp` + `demo/iosApp`）与 `examples/android-realtime-sr` 已直接迁移至新 `io.ondeviceai:kmp-*` 门面。

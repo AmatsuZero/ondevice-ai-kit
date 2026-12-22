@@ -13,7 +13,7 @@ done
 mkdir -p "$artifacts_root/archives" "$artifacts_root/xcframeworks"
 for platform in iphoneos iphonesimulator; do
  if [ "$platform" = iphoneos ]; then destination='generic/platform=iOS'; else destination='generic/platform=iOS Simulator'; fi
- xcodebuild -project apple/OnDeviceAIKit.xcodeproj -scheme SDKDistribution -configuration Release -destination "$destination" -archivePath "$artifacts_root/archives/$platform.xcarchive" CODE_SIGNING_ALLOWED=NO archive > "$artifacts_root/archives/$platform.log" 2>&1 || { tail -40 "$artifacts_root/archives/$platform.log"; exit 1; }
+ xcodebuild -project native/apple/OnDeviceAIKit.xcodeproj -scheme SDKDistribution -configuration Release -destination "$destination" -archivePath "$artifacts_root/archives/$platform.xcarchive" CODE_SIGNING_ALLOWED=NO archive > "$artifacts_root/archives/$platform.log" 2>&1 || { tail -40 "$artifacts_root/archives/$platform.log"; exit 1; }
 done
 for product in $products; do
  output="$artifacts_root/xcframeworks/$product.xcframework"

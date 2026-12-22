@@ -206,11 +206,11 @@ if not group_dir.is_dir():
 required_repo_notices = [
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
-    "apple-cbridge/realtime-sr/notices/CuNNy.metal.txt",
-    "apple-cbridge/realtime-sr/notices/LGPL-3.0.txt",
-    "apple-cbridge/realtime-sr/notices/GPL-3.0.txt",
-    "apple-cbridge/realtime-sr/notices/PROVENANCE.json",
-    "apple-cbridge/realtime-sr/notices/README.txt",
+    "native/apple-cbridge/realtime-sr/notices/CuNNy.metal.txt",
+    "native/apple-cbridge/realtime-sr/notices/LGPL-3.0.txt",
+    "native/apple-cbridge/realtime-sr/notices/GPL-3.0.txt",
+    "native/apple-cbridge/realtime-sr/notices/PROVENANCE.json",
+    "native/apple-cbridge/realtime-sr/notices/README.txt",
 ]
 missing_repo_notices = [p for p in required_repo_notices if not (repo_root / p).is_file()]
 if missing_repo_notices:

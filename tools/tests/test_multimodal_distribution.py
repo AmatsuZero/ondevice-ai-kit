@@ -19,7 +19,7 @@ class MultimodalDistributionTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ["generate-distribution-project.rb", "generate-binary-consumer.rb", "package-apple.sh"]:
             shutil.copy(ROOT / "scripts" / script, self.root / "scripts")
-        shutil.copytree(ROOT / "apple", self.root / "apple",
+        shutil.copytree(ROOT / "native/apple", self.root / "native/apple",
                         ignore=shutil.ignore_patterns(".build"))
         shutil.copytree(ROOT / "examples", self.root / "examples",
                         ignore=shutil.ignore_patterns("build", ".gradle"))
@@ -51,12 +51,12 @@ puts JSON.generate(project.targets.to_h { |t| [t.name, {
     def testDistributionIncludesAllMultimodalSourcesOnlyCoreAndScheme(self):
         generated = self.run_script("generate-distribution-project.rb")
         self.assertEqual(generated.returncode, 0, generated.stderr)
-        project = self.root / "apple/OnDeviceAIKit.xcodeproj"
+        project = self.root / "native/apple/OnDeviceAIKit.xcodeproj"
         targets = self.inspect(project)
         self.assertIn("ODAIKitMultimodal", targets)
         target = targets["ODAIKitMultimodal"]
-        expected = sorted(str(p.relative_to(self.root / "apple")) for p in
-                          (self.root / "apple/Sources/ODAIKitMultimodal").glob("*.swift"))
+        expected = sorted(str(p.relative_to(self.root / "native/apple")) for p in
+                          (self.root / "native/apple/Sources/ODAIKitMultimodal").glob("*.swift"))
         self.assertEqual(sorted(target["sources"]), expected)
         self.assertEqual(target["dependencies"], ["ODAIKitCore"])
         self.assertEqual(sorted(target["frameworks"]), ["Foundation.framework", "ODAIKitCore.framework"])

@@ -14,8 +14,8 @@ def _tracked_package_files() -> list[Path]:
     result = subprocess.run(
         [
             "git", "ls-files", "-z", "--",
-            "apple/Package.swift", "apple/Sources", "apple/Tests",
-            "apple-mlx/Package.swift", "apple-mlx/Package.resolved", "apple-mlx/Sources", "apple-mlx/Tests",
+            "native/apple/Package.swift", "native/apple/Sources", "native/apple/Tests",
+            "native/apple-mlx/Package.swift", "native/apple-mlx/Package.resolved", "native/apple-mlx/Sources", "native/apple-mlx/Tests",
         ],
         cwd=ROOT,
         check=True,
@@ -30,12 +30,13 @@ def _copy_portable_packages(output: Path) -> dict:
         source = ROOT / relative
         if source.is_symlink() or not source.is_file():
             raise ValueError(f"portable source contains unsupported file: {relative}")
-        destination = output / "packages" / relative
+        dest_rel = relative.relative_to("native") if relative.parts[0] == "native" else relative
+        destination = output / "packages" / dest_rel
         destination.parent.mkdir(parents=True, exist_ok=True)
         data = source.read_bytes()
         destination.write_bytes(data)
         files.append({
-            "path": str(Path("packages") / relative),
+            "path": str(Path("packages") / dest_rel),
             "sha256": hashlib.sha256(data).hexdigest(),
         })
     lock = output / "packages/apple-mlx/Package.resolved"
@@ -55,14 +56,14 @@ def generate(output: Path, *, portable_source: bool = False) -> None:
     source = example / 'MLXVLMConsumerApp.swift'
     measurements = example / 'BenchmarkMeasurements.swift'
     video_suite = example / 'VideoFixtureSuite.swift'
-    lock = ROOT / 'apple-mlx/Package.resolved'
+    lock = ROOT / 'native/apple-mlx/Package.resolved'
     spec = (example / 'project.yml').read_text()
     if portable_source:
-        spec = spec.replace('path: ../../apple-mlx', 'path: packages/apple-mlx')
-        spec = spec.replace('path: ../../apple', 'path: packages/apple')
+        spec = spec.replace('path: ../../native/apple-mlx', 'path: packages/apple-mlx')
+        spec = spec.replace('path: ../../native/apple', 'path: packages/apple')
     else:
-        spec = spec.replace('path: ../../apple-mlx', 'path: ' + json.dumps(str(ROOT / 'apple-mlx')))
-        spec = spec.replace('path: ../../apple', 'path: ' + json.dumps(str(ROOT / 'apple')))
+        spec = spec.replace('path: ../../native/apple-mlx', 'path: ' + json.dumps(str(ROOT / 'native/apple-mlx')))
+        spec = spec.replace('path: ../../native/apple', 'path: ' + json.dumps(str(ROOT / 'native/apple')))
     if not source.is_file() or not measurements.is_file() or not video_suite.is_file() or not lock.is_file():
         raise ValueError('consumer source or fixed package lock missing')
     output.mkdir(parents=True, exist_ok=True)

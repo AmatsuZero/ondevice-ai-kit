@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - 'kmp/**'
-      - 'apple-cbridge/**'
-      - 'apple/Sources/**'
+      - 'native/apple-cbridge/**'
+      - 'native/apple/Sources/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle/libs.versions.toml'

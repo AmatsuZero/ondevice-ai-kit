@@ -7,7 +7,7 @@ client even when its caller is cancelled. The host supplies the model directory
 and grants microphone permission; building this example does not record audio.
 
 From the repository root, prepare the pinned runtime/models as described in the
-[backend README](../../android/backend-sherpa-asr/README.md), then publish SDK
+[backend README](../../native/android/backend-sherpa-asr/README.md), then publish SDK
 AARs into a worktree-local repository:
 
 ```sh

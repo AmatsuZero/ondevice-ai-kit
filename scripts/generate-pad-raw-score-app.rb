@@ -6,7 +6,7 @@ require 'fileutils'
 root = File.expand_path('..', __dir__)
 directory = File.expand_path(ENV.fetch('ODAI_PAD_APP_DIR'), root)
 abort('Refusing to replace existing PAD app output') if File.exist?(directory)
-native = File.join(root, 'apple-opencv/Vendor/opencv2.xcframework/ios-arm64')
+native = File.join(root, 'native/apple-opencv/Vendor/opencv2.xcframework/ios-arm64')
 abort('Prepare the approved OpenCV static XCFramework first') unless File.file?(File.join(native, 'libopencv2.a'))
 FileUtils.mkdir_p(directory)
 project = Xcodeproj::Project.new(File.join(directory, 'PadRawScore.xcodeproj'))

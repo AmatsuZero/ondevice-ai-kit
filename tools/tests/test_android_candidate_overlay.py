@@ -8,7 +8,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GENERATOR = ROOT / 'probes/android-candidate-report/generate.py'
+GENERATOR = ROOT / 'research/probes/android-candidate-report/generate.py'
 SOURCES = {
     'asr-lifecycle': ROOT / 'demo/androidApp/src/sherpaasrAndroidTest/kotlin/io/ondeviceai/demo/SherpaAsrLifecycleInstrumentation.kt',
     'sr': ROOT / 'demo/androidApp/src/litertsrAndroidTest/kotlin/io/ondeviceai/demo/VideoSrInstrumentation.kt',

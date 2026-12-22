@@ -15,7 +15,7 @@ for camera_mode in 5 6; do
         demo/iosApp/CameraSource.swift demo/iosApp/DemoController.swift \
         demo/iosApp/IOSFaceBridge.swift demo/iosApp/CameraLifecycle.swift \
         demo/iosApp/PhotoSubmission.swift \
-        probes/ios-camera-lifecycle/CameraConcurrencyContract.swift > "$camera_log" 2>&1; then
+        research/probes/ios-camera-lifecycle/CameraConcurrencyContract.swift > "$camera_log" 2>&1; then
         cat "$camera_log"
         exit 1
     fi

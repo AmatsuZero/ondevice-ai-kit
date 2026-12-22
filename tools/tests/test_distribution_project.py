@@ -18,9 +18,9 @@ class DistributionProjectTests(unittest.TestCase):
         self.root = Path(temporary.name)
         (self.root / "scripts").mkdir()
         shutil.copy(ROOT / "scripts/generate-distribution-project.rb", self.root / "scripts")
-        shutil.copytree(ROOT / "apple/Sources", self.root / "apple/Sources")
-        self.project = self.root / "apple/OnDeviceAIKit.xcodeproj"
-        shutil.copytree(ROOT / "apple/OnDeviceAIKit.xcodeproj", self.project)
+        shutil.copytree(ROOT / "native/apple/Sources", self.root / "native/apple/Sources")
+        self.project = self.root / "native/apple/OnDeviceAIKit.xcodeproj"
+        shutil.copytree(ROOT / "native/apple/OnDeviceAIKit.xcodeproj", self.project)
         self.ruby = os.environ.get("RUBY", "ruby")
 
     def generate(self):
@@ -66,15 +66,15 @@ puts JSON.generate({
         )
         self.assertEqual(inspected.returncode, 0, inspected.stderr)
         target = json.loads(inspected.stdout)
-        expected = sorted(str(path.relative_to(self.root / "apple")) for path in
-                          (self.root / "apple/Sources/ODAIKitIdentity").glob("*.swift"))
+        expected = sorted(str(path.relative_to(self.root / "native/apple")) for path in
+                          (self.root / "native/apple/Sources/ODAIKitIdentity").glob("*.swift"))
         self.assertTrue(expected)
         self.assertEqual(sorted(target["sources"]), expected)
         self.assertEqual(sorted(target["dependencies"]), ["ODAIKitCore", "ODAIKitModelStore"])
 
     def testMissingAsrSourceRejectsGenerationWithoutSavingProject(self):
         before = (self.project / "project.pbxproj").read_bytes()
-        (self.root / "apple" / ASR_SOURCE).unlink()
+        (self.root / "native/apple" / ASR_SOURCE).unlink()
         generated = self.generate()
         self.assertNotEqual(generated.returncode, 0)
         self.assertIn(ASR_SOURCE, generated.stderr)
@@ -97,8 +97,8 @@ puts JSON.generate({
         )
         self.assertEqual(inspected.returncode, 0, inspected.stderr)
         target = json.loads(inspected.stdout)
-        expected = sorted(str(path.relative_to(self.root / "apple")) for path in
-                          (self.root / "apple/Sources/ODAIKitVideo").glob("*.swift"))
+        expected = sorted(str(path.relative_to(self.root / "native/apple")) for path in
+                          (self.root / "native/apple/Sources/ODAIKitVideo").glob("*.swift"))
         self.assertTrue(expected)
         self.assertEqual(sorted(target["sources"]), expected)
         self.assertEqual(target["dependencies"], ["ODAIKitCore"])
@@ -130,8 +130,8 @@ puts JSON.generate({
         )
         self.assertEqual(inspected.returncode, 0, inspected.stderr)
         target = json.loads(inspected.stdout)
-        expected = sorted(str(path.relative_to(self.root / "apple")) for path in
-                          (self.root / "apple/Sources/ODAIKitAppleVideo").glob("*.swift"))
+        expected = sorted(str(path.relative_to(self.root / "native/apple")) for path in
+                          (self.root / "native/apple/Sources/ODAIKitAppleVideo").glob("*.swift"))
         self.assertTrue(expected)
         self.assertEqual(sorted(target["sources"]), expected)
         self.assertEqual(sorted(target["dependencies"]), ["ODAIKitCore", "ODAIKitVideo"])
@@ -158,13 +158,13 @@ puts JSON.generate(targets)
 
         # Check ODAIKitVoiceEffects has correct sources and no dependencies
         voice_effects = targets['ODAIKitVoiceEffects']
-        self.assertEqual(sorted(voice_effects['sources']), sorted(str(path.relative_to(self.root / 'apple')) for path in (self.root / 'apple/Sources/ODAIKitVoiceEffects').glob('*.swift')))
+        self.assertEqual(sorted(voice_effects['sources']), sorted(str(path.relative_to(self.root / 'native/apple')) for path in (self.root / 'native/apple/Sources/ODAIKitVoiceEffects').glob('*.swift')))
         self.assertEqual(voice_effects['dependencies'], [])
 
         # Check ODAIKitAppleVoiceEffects has correct sources, exactly one dependency on VoiceEffects,
         # and exactly one AVFoundation.framework link
         apple_voice_effects = targets['ODAIKitAppleVoiceEffects']
-        self.assertEqual(sorted(apple_voice_effects['sources']), sorted(str(path.relative_to(self.root / 'apple')) for path in (self.root / 'apple/Sources/ODAIKitAppleVoiceEffects').glob('*.swift')))
+        self.assertEqual(sorted(apple_voice_effects['sources']), sorted(str(path.relative_to(self.root / 'native/apple')) for path in (self.root / 'native/apple/Sources/ODAIKitAppleVoiceEffects').glob('*.swift')))
         self.assertEqual(apple_voice_effects['dependencies'], ['ODAIKitVoiceEffects'])
         avfoundation_count = apple_voice_effects['frameworks'].count('AVFoundation.framework')
         self.assertEqual(avfoundation_count, 1)

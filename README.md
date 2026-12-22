@@ -67,7 +67,7 @@ kotlin {
 }
 ```
 
-> 若业务 iOS 工程已通过 KMP SDK 引入 `io.ondeviceai:kmp-*`，请勿同时链接同名 `apple/` SwiftPM 包，以避免静态库符号冲突。
+> 若业务 iOS 工程已通过 KMP SDK 引入 `io.ondeviceai:kmp-*`，请勿同时链接同名 `native/apple/` SwiftPM 包，以避免静态库符号冲突。
 
 ### 3. 初始化与调用示例
 
@@ -100,13 +100,13 @@ try {
 
 ## 原生接入与可选扩展
 
-- **Apple 原生（Swift Package）**：路径 `apple/`，提供 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal`、`ODAIKitVoiceEffects` 等 products；参考 `examples/ios-*`。
-- **Android 原生模块**：`android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,voice-effects,multimodal}`；参考 `examples/android-*`。
-- **独立增强/实验包**（不随 KMP 24 模块基线发布）：
-  - `apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ 真机）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
-  - `android/backend-sherpa-asr`（Sherpa ONNX ASR）— 见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
-  - `android/backend-opencv-identity` / `apple-opencv/`（OpenCV 身份诊断）
-  - `android/backend-litertlm`（LiteRT-LM 实验模块）
+- **Apple 原生（Swift Package）**：路径 `native/apple/`，提供 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal`、`ODAIKitVoiceEffects` 等 products；参考 `examples/ios-*`。
+- **Android 原生模块**：`native/android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,voice-effects,multimodal}`；参考 `examples/android-*`。
+- **独立增强/实验包**（不随 KMP 24 模块基线发布，待 C 阶段插件化）：
+  - `native/apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ 真机）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
+  - `native/android/backend-sherpa-asr`（Sherpa ONNX ASR）— 见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
+  - `native/android/backend-opencv-identity` / `native/apple-opencv/`（OpenCV 身份诊断）
+  - `native/android/backend-litertlm`（LiteRT-LM 实验模块）
   - WeMM 视频理解 Demo（`ODAI_WEMM_VIDEO_DEMO=1`）— 见 [时序覆盖说明](docs/validation/w6-video-temporal-coverage-20261127.md) 与 [夹具说明](demo/iosApp/UITests/Fixtures/WeMM/README.md)
 
 ## 目录结构
@@ -114,11 +114,18 @@ try {
 ```text
 ondevice-ai-kit/
 ├── kmp/                 # 12 个 KMP SDK 门面模块（推荐接入入口）
-├── apple-cbridge/       # iOS C ABI 静态桥接层（8 个静态库源码 + Metal 着色器与声明）
-├── apple/               # Apple 原生 SwiftPM SDK 模块与单测
-├── android/             # Android 原生 SDK 模块与可选后端
+├── native/              # 底层原生实现（KMP 内部复用，外部不直接依赖）
+│   ├── android/         # Android 原生 SDK 模块与可选后端
+│   ├── apple/           # Apple 原生 SwiftPM SDK 模块与单测
+│   ├── apple-cbridge/   # iOS C ABI 静态桥接层（8 个静态库源码 + Metal 着色器与声明）
+│   ├── apple-mlx/       # 可选原生后端（MLX VLM，待 C 阶段插件化）
+│   └── apple-opencv/    # 可选原生后端（OpenCV 身份诊断，待 C 阶段插件化）
 ├── demo/                # 统一 Compose Multiplatform Demo（androidApp / iosApp / shared）
 ├── examples/            # 独立消费样例（kmp-consumer / ios-* / android-*）
+├── fixtures/            # 契约与人脸测试夹具
+├── research/            # 历史实验探针与基准（非 SDK 源码）
+│   ├── probes/          # 实验/报告探针
+│   └── benchmark/       # 基准 schema 与 p11 数据
 ├── config/copyright/    # Copyright 模板（Spotless 与 IntelliJ/Android Studio 配置）
 ├── docs/                # 架构文档、接入指南、API 手册、路线图与验收记录
 ├── scripts/             # 构建、验证、发布、生成 Xcode 工程与版权配置脚本
@@ -163,7 +170,7 @@ make test-kotlin            # Android JVM 单测（backend-sherpa-asr 需传 SHE
 ./scripts/verify-android.sh
 
 # 4. Copyright 校验与一键补齐
-./gradlew spotlessCheck             # 校验 kmp/ 与 android/ 的 Kotlin 版权头
+./gradlew spotlessCheck             # 校验 kmp/ 与 native/android/ 的 Kotlin 版权头
 ./gradlew spotlessApply             # 自动补齐 Kotlin 版权头
 python3 scripts/copyright_headers.py           # 校验全部 SDK 源码（含 Swift / C / H）
 python3 scripts/copyright_headers.py --apply   # 自动补齐全部 SDK 源码

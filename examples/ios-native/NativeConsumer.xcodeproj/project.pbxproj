@@ -327,7 +327,7 @@
 /* Begin XCLocalSwiftPackageReference section */
 		F6D1DF20C43B5B3CDA3D380F /* XCLocalSwiftPackageReference "apple" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../apple;
+			relativePath = ../../native/apple;
 		};
 /* End XCLocalSwiftPackageReference section */
 

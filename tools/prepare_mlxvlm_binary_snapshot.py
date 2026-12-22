@@ -26,6 +26,8 @@ def _included(path: str) -> bool:
     if path == "LICENSE":
         return True
     parts = Path(path).parts
+    if len(parts) >= 3 and parts[0] == "native" and parts[1] in {"apple", "apple-mlx"}:
+        parts = parts[1:]
     if len(parts) < 2 or parts[0] not in {"apple", "apple-mlx"}:
         return False
     if len(parts) == 2 and parts[1] in {"Package.swift", "Package.resolved", "diagnostic-patches.json"}:
@@ -45,7 +47,7 @@ def snapshot(root: Path, source_commit: str, output: Path) -> Path:
     resolved = _git(root, "rev-parse", "--verify", f"{source_commit}^{{commit}}").decode().strip()
     if resolved.lower() != source_commit.lower():
         raise ValueError("source_commit does not resolve to the requested exact commit")
-    tree = _git(root, "ls-tree", "-r", "-z", source_commit, "--", "apple", "apple-mlx", "LICENSE")
+    tree = _git(root, "ls-tree", "-r", "-z", source_commit, "--", "native/apple", "native/apple-mlx", "LICENSE")
     entries: list[tuple[str, bytes]] = []
     for item in tree.split(b"\0"):
         if not item:
@@ -60,7 +62,8 @@ def snapshot(root: Path, source_commit: str, output: Path) -> Path:
         if kind != "blob":
             raise ValueError(f"unsupported tracked package object at {path}: {kind}")
         data = _git(root, "cat-file", "blob", object_id)
-        entries.append((path, data))
+        logical = path[len("native/"):] if path.startswith("native/") else path
+        entries.append((logical, data))
 
     package_paths = {name for name, _ in entries}
     for required in ("apple/Package.swift", "apple-mlx/Package.swift", "apple-mlx/Package.resolved"):

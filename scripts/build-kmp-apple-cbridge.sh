@@ -2,12 +2,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT_ROOT="${ODAI_CBRIDGE_OUT:-$ROOT/apple-cbridge/build}"
+OUT_ROOT="${ODAI_CBRIDGE_OUT:-$ROOT/native/apple-cbridge/build}"
 
 generate_shader_c() {
   local out_c="$1"
-  python3 - "$ROOT/apple-cbridge/realtime-sr/shaders/PlaybackEnhancementCuNNy.metal" \
-            "$ROOT/apple-cbridge/realtime-sr/shaders/PlaybackEnhancementSpatial.metal" \
+  python3 - "$ROOT/native/apple-cbridge/realtime-sr/shaders/PlaybackEnhancementCuNNy.metal" \
+            "$ROOT/native/apple-cbridge/realtime-sr/shaders/PlaybackEnhancementSpatial.metal" \
             "$out_c" <<'PY'
 import sys
 from pathlib import Path
@@ -58,13 +58,13 @@ build_slice() {
     -module-name ODAIKitCore \
     -emit-module -emit-module-path "$mod_dir/ODAIKitCore.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitCore.o" \
-    "$ROOT"/apple/Sources/ODAIKitCore/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitCore/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitCoreCBridge \
     -I "$mod_dir" \
     -emit-object -o "$obj_dir/ODAIKitCoreCBridge.o" \
-    "$ROOT/apple-cbridge/core/ODAIKitCoreCBridge.swift"
+    "$ROOT/native/apple-cbridge/core/ODAIKitCoreCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitCoreCBridge.a" \
     "$obj_dir/ODAIKitCore.o" \
@@ -76,21 +76,21 @@ build_slice() {
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitVideo.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitVideo.o" \
-    "$ROOT"/apple/Sources/ODAIKitVideo/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitVideo/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitAppleVideo \
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitAppleVideo.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitAppleVideo.o" \
-    "$ROOT"/apple/Sources/ODAIKitAppleVideo/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitAppleVideo/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitVideoCBridge \
     -I "$mod_dir" \
-    -I "$ROOT/apple-cbridge/video/include" \
+    -I "$ROOT/native/apple-cbridge/video/include" \
     -emit-object -o "$obj_dir/ODAIKitVideoCBridge.o" \
-    "$ROOT/apple-cbridge/video/ODAIKitVideoCBridge.swift"
+    "$ROOT/native/apple-cbridge/video/ODAIKitVideoCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitVideoCBridge.a" \
     "$obj_dir/ODAIKitVideo.o" \
@@ -105,9 +105,9 @@ build_slice() {
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitRealtimeSRCBridge \
-    -I "$ROOT/apple-cbridge/realtime-sr/include" \
+    -I "$ROOT/native/apple-cbridge/realtime-sr/include" \
     -emit-object -o "$obj_dir/ODAIKitRealtimeSRCBridge.o" \
-    "$ROOT/apple-cbridge/realtime-sr/ODAIKitRealtimeSRCBridge.swift"
+    "$ROOT/native/apple-cbridge/realtime-sr/ODAIKitRealtimeSRCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitRealtimeSRCBridge.a" \
     "$obj_dir/odai_realtime_sr_shaders.o" \
@@ -119,21 +119,21 @@ build_slice() {
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitFace.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitFace.o" \
-    "$ROOT"/apple/Sources/ODAIKitFace/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitFace/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitAppleVision \
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitAppleVision.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitAppleVision.o" \
-    "$ROOT"/apple/Sources/ODAIKitAppleVision/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitAppleVision/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitFaceCBridge \
     -I "$mod_dir" \
-    -I "$ROOT/apple-cbridge/face/include" \
+    -I "$ROOT/native/apple-cbridge/face/include" \
     -emit-object -o "$obj_dir/ODAIKitFaceCBridge.o" \
-    "$ROOT/apple-cbridge/face/ODAIKitFaceCBridge.swift"
+    "$ROOT/native/apple-cbridge/face/ODAIKitFaceCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitFaceCBridge.a" \
     "$obj_dir/ODAIKitFace.o" \
@@ -146,21 +146,21 @@ build_slice() {
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitSpeech.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitSpeech.o" \
-    "$ROOT"/apple/Sources/ODAIKitSpeech/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitSpeech/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitAppleSpeech \
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitAppleSpeech.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitAppleSpeech.o" \
-    "$ROOT"/apple/Sources/ODAIKitAppleSpeech/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitAppleSpeech/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitSpeechCBridge \
     -I "$mod_dir" \
-    -I "$ROOT/apple-cbridge/speech/include" \
+    -I "$ROOT/native/apple-cbridge/speech/include" \
     -emit-object -o "$obj_dir/ODAIKitSpeechCBridge.o" \
-    "$ROOT/apple-cbridge/speech/ODAIKitSpeechCBridge.swift"
+    "$ROOT/native/apple-cbridge/speech/ODAIKitSpeechCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitSpeechCBridge.a" \
     "$obj_dir/ODAIKitSpeech.o" \
@@ -173,21 +173,21 @@ build_slice() {
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitVoiceEffects.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitVoiceEffects.o" \
-    "$ROOT"/apple/Sources/ODAIKitVoiceEffects/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitVoiceEffects/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitAppleVoiceEffects \
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitAppleVoiceEffects.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitAppleVoiceEffects.o" \
-    "$ROOT"/apple/Sources/ODAIKitAppleVoiceEffects/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitAppleVoiceEffects/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitVoiceEffectsCBridge \
     -I "$mod_dir" \
-    -I "$ROOT/apple-cbridge/voice-effects/include" \
+    -I "$ROOT/native/apple-cbridge/voice-effects/include" \
     -emit-object -o "$obj_dir/ODAIKitVoiceEffectsCBridge.o" \
-    "$ROOT/apple-cbridge/voice-effects/ODAIKitVoiceEffectsCBridge.swift"
+    "$ROOT/native/apple-cbridge/voice-effects/ODAIKitVoiceEffectsCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitVoiceEffectsCBridge.a" \
     "$obj_dir/ODAIKitVoiceEffects.o" \
@@ -199,9 +199,9 @@ build_slice() {
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitVideoCuNNyCBridge \
     -I "$mod_dir" \
-    -I "$ROOT/apple-cbridge/video-cunny/include" \
+    -I "$ROOT/native/apple-cbridge/video-cunny/include" \
     -emit-object -o "$obj_dir/ODAIKitVideoCuNNyCBridge.o" \
-    "$ROOT/apple-cbridge/video-cunny/ODAIKitVideoCuNNyCBridge.swift"
+    "$ROOT/native/apple-cbridge/video-cunny/ODAIKitVideoCuNNyCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitVideoCuNNyCBridge.a" \
     "$obj_dir/ODAIKitVideoCuNNyCBridge.o"
@@ -212,21 +212,21 @@ build_slice() {
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitModelStore.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitModelStore.o" \
-    "$ROOT"/apple/Sources/ODAIKitModelStore/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitModelStore/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitIdentity \
     -I "$mod_dir" \
     -emit-module -emit-module-path "$mod_dir/ODAIKitIdentity.swiftmodule" \
     -emit-object -o "$obj_dir/ODAIKitIdentity.o" \
-    "$ROOT"/apple/Sources/ODAIKitIdentity/*.swift
+    "$ROOT"/native/apple/Sources/ODAIKitIdentity/*.swift
 
   xcrun swiftc "${common_flags[@]}" \
     -module-name ODAIKitIdentityCBridge \
     -I "$mod_dir" \
-    -I "$ROOT/apple-cbridge/identity/include" \
+    -I "$ROOT/native/apple-cbridge/identity/include" \
     -emit-object -o "$obj_dir/ODAIKitIdentityCBridge.o" \
-    "$ROOT/apple-cbridge/identity/ODAIKitIdentityCBridge.swift"
+    "$ROOT/native/apple-cbridge/identity/ODAIKitIdentityCBridge.swift"
 
   xcrun libtool -static -o "$slice_dir/libODAIKitIdentityCBridge.a" \
     "$obj_dir/ODAIKitModelStore.o" \

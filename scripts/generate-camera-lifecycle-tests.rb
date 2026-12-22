@@ -11,9 +11,9 @@ abort('Sustained camera validation requires physical-device mode') if sustained 
 platform = device ? 'iosArm64' : 'iosSimulatorArm64'
 framework = File.join(root, "demo/shared/build/bin/#{platform}/debugFramework/ODAIKitDemo.framework")
 sources = %w[DemoController IOSFaceBridge CameraSource CameraLifecycle PhotoSubmission].map { |name| "demo/iosApp/#{name}.swift" }
-sources += %w[CameraOwnerReleaseTests CameraSourceCloseTests CameraHardwareReleaseTests].map { |name| "probes/ios-camera-lifecycle/#{name}.swift" }
-sources << 'probes/ios-camera-lifecycle/CameraControllerSustainedTests.swift' if sustained
-([framework, File.join(root, 'apple')] + sources.map { |source| File.expand_path(source, root) }).each do |path|
+sources += %w[CameraOwnerReleaseTests CameraSourceCloseTests CameraHardwareReleaseTests].map { |name| "research/probes/ios-camera-lifecycle/#{name}.swift" }
+sources << 'research/probes/ios-camera-lifecycle/CameraControllerSustainedTests.swift' if sustained
+([framework, File.join(root, 'native/apple')] + sources.map { |source| File.expand_path(source, root) }).each do |path|
   abort("Missing input: #{path}") unless File.exist?(path)
 end
 FileUtils.mkdir_p(File.dirname(directory))
@@ -43,7 +43,7 @@ end
 target = project.new_target(:unit_test_bundle, 'CameraLifecycleTests', :ios, '15.0')
 target.add_dependency(host) if host
 package = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
-package.relative_path = File.join(root, 'apple')
+package.relative_path = File.join(root, 'native/apple')
 project.root_object.package_references << package
 %w[ODAIKitCore ODAIKitFace ODAIKitAppleVision].each do |name|
   dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)

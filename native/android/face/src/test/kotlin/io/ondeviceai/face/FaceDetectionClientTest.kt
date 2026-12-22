@@ -29,7 +29,7 @@ private class FixtureBackend(override val backendId: String, private val availab
 
 class FaceDetectionClientTest {
     @Test fun sharedSelectionContractAndNoFallback() = runBlocking {
-        val fixture = JSONObject(File("../../fixtures/contracts/backend-selection.json").readText())
+        val fixture = JSONObject(File("../../../fixtures/contracts/backend-selection.json").readText())
         val localId = fixture.getString("defaultBackendId")
         val cloudId = fixture.getString("alternateBackendId")
         val local = FixtureBackend(localId)

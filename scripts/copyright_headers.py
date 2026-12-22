@@ -35,10 +35,10 @@ EXPECTED_MARKER = "SPDX-License-Identifier: Apache-2.0"
 
 SDK_ROOTS = (
     "kmp",
-    "android",
-    "apple/Sources",
-    "apple/Tests",
-    "apple-cbridge",
+    "native/android",
+    "native/apple/Sources",
+    "native/apple/Tests",
+    "native/apple-cbridge",
 )
 
 EXCLUDED_PARTS = {
@@ -56,9 +56,9 @@ def is_excluded(path: Path) -> bool:
         return True
     rel = path.relative_to(REPO_ROOT).as_posix()
     # Keep third-party or generated paths untouched.
-    if rel.startswith("apple-cbridge/realtime-sr/notices/"):
+    if rel.startswith("native/apple-cbridge/realtime-sr/notices/"):
         return True
-    if rel.startswith("apple-cbridge/realtime-sr/shaders/"):
+    if rel.startswith("native/apple-cbridge/realtime-sr/shaders/"):
         return True
     if rel.startswith("kmp/realtime-sr/src/androidMain/assets/"):
         return True

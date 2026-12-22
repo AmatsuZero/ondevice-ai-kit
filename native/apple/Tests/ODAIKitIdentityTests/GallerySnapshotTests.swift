@@ -8,7 +8,7 @@ import XCTest
 
 final class GallerySnapshotTests: XCTestCase {
     func testSharedCanonicalSnapshotsMatchIndependentDigests() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/gallery-snapshots.json"))) as? [String: Any])
         let records = try XCTUnwrap(fixture["records"] as? [[String: String]])
         XCTAssertEqual(records.count, 2)

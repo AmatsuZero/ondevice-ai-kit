@@ -50,7 +50,7 @@ final class IdentityContractsTests: XCTestCase {
         XCTAssertThrowsError(try IdentityScoreFields(score: 0.8, metric: "cosine", threshold: .infinity))
     }
     func testCanonicalFixtureAndStableErrorsMatchSharedFile() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json"))) as! [String: Any]
         XCTAssertEqual(Set(IdentityErrorCode.allCases.map(\.rawValue)), Set(fixture["errorCodes"] as! [String]))
         let candidate = try CandidateRef(id: "candidate-1", storeId: "store-1")
@@ -125,7 +125,7 @@ final class IdentityContractsTests: XCTestCase {
         XCTAssertThrowsError(try LivenessProof(id: "proof", issuerId: "store", sessionId: "session", nonce: "nonce", purpose: "auth", captureDigest: String(repeating: "a", count: 64), policy: PADPolicyRef(id: "pad", revision: "v1"), modelBinding: ModelBinding(kind: .model, id: "fixture", revision: "v1"), authorizationEpoch: 1, issuedAtMillis: -1, expiresAtMillis: 200))
     }
     func testCompleteWireFixturesAndAllErrorEnvelopes() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json"))) as! [String: Any]
         let space = try makeSpace(revision: "v1")
         let template = try TemplateRef(id: "template-1", embeddingSpaceId: space, authorizationEpoch: Int64.max, revision: "r1")

@@ -17,17 +17,17 @@ class MLXVLMBinarySnapshotTests(unittest.TestCase):
         repo.mkdir()
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         sources = {
-            "apple/Package.swift": b"committed base manifest\n",
-            "apple/Sources/Base.swift": b"committed base source\n",
-            "apple-mlx/Package.swift": b"committed enhanced manifest\n",
-            "apple-mlx/Sources/Enhanced.swift": b"committed enhanced source\n",
-            "apple-mlx/Package.resolved": (ROOT / "apple-mlx/Package.resolved").read_bytes(),
+            "native/apple/Package.swift": b"committed base manifest\n",
+            "native/apple/Sources/Base.swift": b"committed base source\n",
+            "native/apple-mlx/Package.swift": b"committed enhanced manifest\n",
+            "native/apple-mlx/Sources/Enhanced.swift": b"committed enhanced source\n",
+            "native/apple-mlx/Package.resolved": (ROOT / "native/apple-mlx/Package.resolved").read_bytes(),
         }
         for name, data in sources.items():
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        subprocess.run(["git", "-C", str(repo), "add", "apple", "apple-mlx"], check=True)
+        subprocess.run(["git", "-C", str(repo), "add", "native/apple", "native/apple-mlx"], check=True)
         subprocess.run([
             "git", "-C", str(repo), "-c", "user.name=Snapshot Test",
             "-c", "user.email=snapshot@example.invalid", "commit", "-qm", "fixture"
@@ -39,9 +39,9 @@ class MLXVLMBinarySnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repo, commit = self.make_repo(root)
-            tracked = repo / "apple-mlx/Sources/Enhanced.swift"
+            tracked = repo / "native/apple-mlx/Sources/Enhanced.swift"
             tracked.write_bytes(b"dirty enhanced source\n")
-            untracked = repo / "apple-mlx/Sources/Untracked.swift"
+            untracked = repo / "native/apple-mlx/Sources/Untracked.swift"
             untracked.write_bytes(b"must not ship\n")
             output = root / "snapshot"
             self.assertEqual(snapshot(repo, commit, output), output)
@@ -66,8 +66,8 @@ class MLXVLMBinarySnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repo, _ = self.make_repo(root)
-            (repo / "apple-mlx/Package.resolved").write_bytes(b"wrong lock\n")
-            subprocess.run(["git", "-C", str(repo), "add", "apple-mlx/Package.resolved"], check=True)
+            (repo / "native/apple-mlx/Package.resolved").write_bytes(b"wrong lock\n")
+            subprocess.run(["git", "-C", str(repo), "add", "native/apple-mlx/Package.resolved"], check=True)
             subprocess.run([
                 "git", "-C", str(repo), "-c", "user.name=Snapshot Test",
                 "-c", "user.email=snapshot@example.invalid", "commit", "-qm", "wrong lock"

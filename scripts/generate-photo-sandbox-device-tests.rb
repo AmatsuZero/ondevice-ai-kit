@@ -8,9 +8,9 @@ abort('Refusing to replace existing sandbox device output') if File.exist?(direc
 fixture_dir = File.expand_path(ENV.fetch('ODAI_PHOTO_PICKER_FIXTURE_DIR', 'artifacts/verification/p4-picker-sandbox-device/fixtures'), root)
 framework = File.join(root, 'demo/shared/build/bin/iosArm64/debugFramework/ODAIKitDemo.framework')
 sources = %w[DemoController IOSFaceBridge CameraSource CameraLifecycle PhotoSubmission].map { |name| "demo/iosApp/#{name}.swift" }
-sources << 'probes/ios-photo-picker/PhotoSandboxDeviceHost.swift'
-test_source = 'probes/ios-photo-picker/PhotoSandboxDeviceUITests.swift'
-inputs = [framework, File.join(root, 'apple'), fixture_dir] + (sources + [test_source]).map { |path| File.join(root, path) }
+sources << 'research/probes/ios-photo-picker/PhotoSandboxDeviceHost.swift'
+test_source = 'research/probes/ios-photo-picker/PhotoSandboxDeviceUITests.swift'
+inputs = [framework, File.join(root, 'native/apple'), fixture_dir] + (sources + [test_source]).map { |path| File.join(root, path) }
 inputs.each { |path| abort("Missing input: #{path}") unless File.exist?(path) }
 fixtures = Dir[File.join(fixture_dir, 'exif-*.jpg')].sort
 abort('Expected exif-2.jpg, exif-6.jpg and exif-7.jpg') unless fixtures.map { |path| File.basename(path) } == %w[exif-2.jpg exif-6.jpg exif-7.jpg]
@@ -26,7 +26,7 @@ tests.source_build_phase.add_file_reference(project.main_group.new_file(File.joi
 fixtures.each { |fixture| host.resources_build_phase.add_file_reference(project.main_group.new_file(fixture)) }
 
 package = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
-package.relative_path = File.join(root, 'apple')
+package.relative_path = File.join(root, 'native/apple')
 project.root_object.package_references << package
 %w[ODAIKitCore ODAIKitFace ODAIKitAppleVision].each do |name|
   dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)

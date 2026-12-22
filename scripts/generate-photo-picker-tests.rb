@@ -7,9 +7,9 @@ directory = File.expand_path(ENV.fetch('ODAI_PHOTO_PICKER_TEST_DIR', 'artifacts/
 abort('Refusing to replace existing photo picker output') if File.exist?(directory) || File.symlink?(directory)
 framework = File.join(root, 'demo/shared/build/bin/iosSimulatorArm64/debugFramework/ODAIKitDemo.framework')
 sources = %w[DemoController IOSFaceBridge CameraSource CameraLifecycle PhotoSubmission].map { |name| "demo/iosApp/#{name}.swift" }
-sources << 'probes/ios-photo-picker/PhotoPickerHost.swift'
-test_source = 'probes/ios-photo-picker/PhotoPickerOrientationUITests.swift'
-([framework, File.join(root, 'apple')] + (sources + [test_source]).map { |path| File.join(root, path) }).each do |path|
+sources << 'research/probes/ios-photo-picker/PhotoPickerHost.swift'
+test_source = 'research/probes/ios-photo-picker/PhotoPickerOrientationUITests.swift'
+([framework, File.join(root, 'native/apple')] + (sources + [test_source]).map { |path| File.join(root, path) }).each do |path|
   abort("Missing input: #{path}") unless File.exist?(path)
 end
 FileUtils.mkdir_p(File.dirname(directory))
@@ -21,7 +21,7 @@ tests.add_dependency(host)
 sources.each { |source| host.source_build_phase.add_file_reference(project.main_group.new_file(File.join(root, source))) }
 tests.source_build_phase.add_file_reference(project.main_group.new_file(File.join(root, test_source)))
 package = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
-package.relative_path = File.join(root, 'apple')
+package.relative_path = File.join(root, 'native/apple')
 project.root_object.package_references << package
 %w[ODAIKitCore ODAIKitFace ODAIKitAppleVision].each do |name|
   dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)

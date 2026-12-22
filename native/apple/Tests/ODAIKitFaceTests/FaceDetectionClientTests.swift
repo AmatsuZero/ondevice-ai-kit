@@ -38,7 +38,7 @@ final class FaceDetectionClientTests: XCTestCase {
 
     func testSharedSelectionContractAndNoFallback() async throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../fixtures/contracts/backend-selection.json").standardizedFileURL
+            .appendingPathComponent("../../../../fixtures/contracts/backend-selection.json").standardizedFileURL
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         let defaultId = try XCTUnwrap(fixture["defaultBackendId"] as? String)
         let alternateId = try XCTUnwrap(fixture["alternateBackendId"] as? String)

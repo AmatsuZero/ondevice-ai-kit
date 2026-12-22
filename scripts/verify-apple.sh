@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p artifacts/verification
-swift test --package-path apple > artifacts/verification/swift-tests.log 2>&1 || { tail -60 artifacts/verification/swift-tests.log; exit 1; }
+swift test --package-path native/apple > artifacts/verification/swift-tests.log 2>&1 || { tail -60 artifacts/verification/swift-tests.log; exit 1; }
 # Some Swift toolchains print failed target summaries despite a successful process exit.
 if grep -Eq "Some test targets reported failures|Test Suite .* failed|error:" artifacts/verification/swift-tests.log; then tail -60 artifacts/verification/swift-tests.log; exit 1; fi
 tail -15 artifacts/verification/swift-tests.log

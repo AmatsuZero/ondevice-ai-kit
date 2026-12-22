@@ -452,7 +452,7 @@ final class GalleryCatalogTests: XCTestCase {
             policy: original.policy, aggregationPolicyId: aggregation)
     }
     private func loadFixture() throws -> [String: String] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/gallery-snapshots.json"))) as? [String: Any])
         return try XCTUnwrap((fields["records"] as? [[String: String]])?.first)
     }

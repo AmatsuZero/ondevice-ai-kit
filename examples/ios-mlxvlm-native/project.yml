@@ -4,9 +4,9 @@ options:
     iOS: '18.0'
 packages:
   AppleMLX:
-    path: ../../apple-mlx
+    path: ../../native/apple-mlx
   BaseSDK:
-    path: ../../apple
+    path: ../../native/apple
 targets:
   MLXVLMConsumer:
     type: application

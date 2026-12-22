@@ -12,7 +12,7 @@ import mlxvlm_video_report as report
 
 
 def valid_run():
-    manifest = json.loads((ROOT / "apple-mlx/Sources/ODAIKitAppleMLXVLM/Resources/smolvlm2-model.json").read_text())
+    manifest = json.loads((ROOT / "native/apple-mlx/Sources/ODAIKitAppleMLXVLM/Resources/smolvlm2-model.json").read_text())
     def time(value, timescale): return {"value": value, "timescale": timescale}
     metadata = {"snapshotSHA256": "9786524a69579ffd69d75c49048a566f31eaec090b1487b69aa4ce6d55e1ee51",
         "actualTimes": [time(v,14848) for v in [0,3584,7168,10752,14848,18432,22016,25600]],

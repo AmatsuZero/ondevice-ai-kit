@@ -2,8 +2,8 @@
 require 'xcodeproj'
 root=File.expand_path('..', __dir__)
 required_asr_source='Sources/ODAIKitAppleSpeech/AppleSpeechRecognizerBackend.swift'
-abort("Missing required source: #{required_asr_source}") unless File.file?(File.join(root,'apple',required_asr_source))
-project_path=File.join(root,'apple/OnDeviceAIKit.xcodeproj')
+abort("Missing required source: #{required_asr_source}") unless File.file?(File.join(root,'native/apple',required_asr_source))
+project_path=File.join(root,'native/apple/OnDeviceAIKit.xcodeproj')
 project=File.exist?(project_path) ? Xcodeproj::Project.open(project_path) : Xcodeproj::Project.new(project_path)
 names=['ODAIKitCore','ODAIKitModelStore','ODAIKitFace','ODAIKitAppleVision','ODAIKitSpeech','ODAIKitAppleSpeech','ODAIKitIdentity','ODAIKitVideo','ODAIKitAppleVideo','ODAIKitMultimodal','ODAIKitVoiceEffects','ODAIKitAppleVoiceEffects']
 targets={}
@@ -12,8 +12,8 @@ names.each do |name|
  target.build_configurations.each do |configuration|
   configuration.build_settings.merge!({'SWIFT_VERSION'=>'5.0','BUILD_LIBRARY_FOR_DISTRIBUTION'=>'YES','DEFINES_MODULE'=>'YES','SKIP_INSTALL'=>'NO','GENERATE_INFOPLIST_FILE'=>'YES','PRODUCT_BUNDLE_IDENTIFIER'=>"io.ondeviceai.#{name.downcase}",'INSTALL_PATH'=>'$(LOCAL_LIBRARY_DIR)/Frameworks','ARCHS'=>'arm64'})
  end
- Dir.glob(File.join(root,"apple/Sources/#{name}/*.swift")).sort.each do |source|
-  relative=source.delete_prefix(File.join(root,'apple/'))
+ Dir.glob(File.join(root,"native/apple/Sources/#{name}/*.swift")).sort.each do |source|
+  relative=source.delete_prefix(File.join(root,'native/apple/'))
   reference=project.files.find{|candidate| candidate.path==relative} || project.main_group.new_file(relative)
   target.source_build_phase.add_file_reference(reference) unless target.source_build_phase.files.any?{|build| build.file_ref==reference}
  end

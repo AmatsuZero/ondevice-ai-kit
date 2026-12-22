@@ -2,7 +2,7 @@
 <Workspace
    version = "1.0">
    <FileRef
-      location = "group:apple/OnDeviceAIKit.xcodeproj">
+      location = "group:native/apple/OnDeviceAIKit.xcodeproj">
    </FileRef>
    <FileRef
       location = "group:demo/iosApp/OnDeviceAIDemo.xcodeproj">

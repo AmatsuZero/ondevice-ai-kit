@@ -98,7 +98,7 @@ def validate(raw):
     _require(re.fullmatch(r"[0-9a-f]{40}", raw["sourceCommit"]), "invalid source commit")
     _require(re.fullmatch(r"iPhone[0-9]+,[0-9]+", raw["device"]), "requires physical iPhone identity")
     _require(type(raw["pid"]) is int and raw["pid"] > 0, "invalid PID")
-    manifest = json.loads((ROOT / "apple-mlx/Sources/ODAIKitAppleMLXVLM/Resources/smolvlm2-model.json").read_text())
+    manifest = json.loads((ROOT / "native/apple-mlx/Sources/ODAIKitAppleMLXVLM/Resources/smolvlm2-model.json").read_text())
     expected_files = [{k:f[k] for k in ("path","bytes","sha256")} for f in manifest["files"]]
     _require(raw["modelFiles"] == expected_files, "model file inventory mismatch")
     _keys(raw["gates"], GATES, "gates")

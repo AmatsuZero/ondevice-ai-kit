@@ -56,7 +56,7 @@ spotless {
     kotlin {
         target(
             "kmp/*/src/**/*.kt",
-            "android/*/src/**/*.kt",
+            "native/android/*/src/**/*.kt",
         )
         targetExclude("**/build/**")
         licenseHeaderFile(rootProject.file("config/copyright/kotlin.header"), "(package |@file:)")

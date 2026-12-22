@@ -37,10 +37,10 @@ class MLXVLMSourceBundleTests(unittest.TestCase):
                 (output / "packages/apple-mlx/Package.resolved").read_bytes()
             ).hexdigest())
             self.assertEqual((output / "packages/apple-mlx/Package.resolved").read_bytes(),
-                             (ROOT / "apple-mlx/Package.resolved").read_bytes())
+                             (ROOT / "native/apple-mlx/Package.resolved").read_bytes())
             resource = "apple-mlx/Sources/ODAIKitAppleMLXVLM/Resources/smolvlm2-model.json"
             self.assertEqual((output / "packages" / resource).read_bytes(),
-                             (ROOT / resource).read_bytes())
+                             (ROOT / "native" / resource).read_bytes())
             for entry in bundle["files"]:
                 path = output / entry["path"]
                 self.assertTrue(path.is_file(), entry["path"])
@@ -63,7 +63,7 @@ class MLXVLMSourceBundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "consumer"
             with tempfile.NamedTemporaryFile(
-                dir=ROOT / "apple-mlx/Sources/ODAIKitAppleMLXVLM",
+                dir=ROOT / "native/apple-mlx/Sources/ODAIKitAppleMLXVLM",
                 prefix="untracked-source-bundle-",
             ) as sentinel_file:
                 sentinel = Path(sentinel_file.name)
