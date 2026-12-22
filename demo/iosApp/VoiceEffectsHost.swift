@@ -115,7 +115,10 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
                 try await preparation()
                 let directory = root.appendingPathComponent("outputs", isDirectory: true)
                 try await Task.detached { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }.value
-                guard !closed else { return }
+                guard !closed else {
+                    try? FileManager.default.removeItem(at: root)
+                    return
+                }
                 let model = MainViewControllerKt.createIosVoiceEffectsViewModel(
                     outputDirPath: directory.path,
                     resolveInputPath: { [weak self] ref in self?.inputs.url(ref)?.path }
@@ -287,6 +290,10 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
                     defer { try? FileManager.default.removeItem(at: source) }
                     return try VoiceEffectsWave.store(VoiceEffectsWave.normalize(url: source), directory: directory)
                 }.value
+                guard !closed, generation == ticket else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
                 let old = model?.state.inputReference
                 let ref = inputs.register(url)
                 model?.selectInput(reference: ref, name: "录音.wav")

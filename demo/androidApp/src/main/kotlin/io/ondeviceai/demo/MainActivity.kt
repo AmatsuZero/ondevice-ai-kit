@@ -91,7 +91,11 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
     private val detector = MLKitFaceDetector()
     private val faceInputs = mutableMapOf<String, Pair<File, () -> Unit>>()
     private lateinit var faceModel: FaceViewModel
-    private lateinit var speechHost: SpeechHost
+    private var speechHostState by mutableStateOf<SpeechHost?>(null)
+    private var speechHost: SpeechHost
+        get() = checkNotNull(speechHostState) { "speechHost not initialized" }
+        set(value) { speechHostState = value }
+    private var terminalSink: DemoTerminalObserver? = null
     private var speechPickerReply: ((String?, String?, Boolean) -> Unit)? = null
     private val speechAudioPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val reply = speechPickerReply
@@ -399,7 +403,12 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                 extraAsrBackends = asr,
                 defaultAsrBackendId = DemoOfflineAsrFactory.defaultBackendId,
             )
-            speechHost = SpeechHost(
+            if (isDestroyed || isFinishing) {
+                runCatching { fullClient.close() }
+                return@launch
+            }
+            val previous = speechHostState
+            val fullHost = SpeechHost(
                 client = fullClient,
                 hasPermission = { ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
                 requestPermission = speechPermissionGate::request,
@@ -416,6 +425,9 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                 },
                 supportsFileInput = extraAsr.isNotEmpty(),
             )
+            fullHost.model.onTerminal = terminalSink
+            speechHost = fullHost
+            previous?.close()
         }
 
         voiceHost = VoiceEffectsHost(this)
@@ -448,6 +460,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                     override val playbackEnhancement get() = playbackHost
                     override val nowMillis get() = System.currentTimeMillis()
                     override fun setRecordSink(sink: DemoTerminalObserver?) {
+                        terminalSink = sink
                         this@MainActivity.faceModel.onTerminal = sink
                         speechHost.model.onTerminal = sink
                         videoHost.model.onTerminal = sink
@@ -517,7 +530,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
 
     private fun unifiedDemoIdle(): Boolean =
         !unifiedCleaning && (!::playbackHost.isInitialized || playbackHost.idle) && (!::voiceHost.isInitialized || voiceHost.idle) &&
-            (!::speechHost.isInitialized || speechHost.model.state.controlsEnabled) &&
+            (speechHostState?.model?.state?.controlsEnabled != false) &&
             (!::videoHost.isInitialized || (videoHost.model.state.controlsEnabled && videoHost.model.state.pendingReleases == 0)) &&
             (multimodalHost?.model?.state?.controlsEnabled != false) &&
             multimodalHost?.modelSetupBusy != true &&
@@ -526,7 +539,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
 
     private fun leaveUnifiedCapability(id: DemoCapabilityId) {
         when (id) {
-            DemoCapabilityId.ASR, DemoCapabilityId.TTS -> if (::speechHost.isInitialized) speechHost.leavePage()
+            DemoCapabilityId.ASR, DemoCapabilityId.TTS -> speechHostState?.leavePage()
             DemoCapabilityId.VOICE_EFFECTS -> voiceHost.leavePage()
             DemoCapabilityId.FACE_DETECTION -> { stopCamera(); faceModel.cancel(); identityModel.cancel() }
             DemoCapabilityId.IMAGE_UNDERSTANDING -> { multimodalHost?.cancelModelSetup(); multimodalHost?.leaveMultimodalPage() }
@@ -797,7 +810,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         if (::voiceHost.isInitialized && (unifiedModel?.route as? UnifiedDemoRoute.Capability)?.id == DemoCapabilityId.VOICE_EFFECTS) voiceHost.foreground()
         if (::videoHost.isInitialized) videoHost.foreground()
         super.onStart()
-        if (::speechHost.isInitialized) speechHost.onForeground()
+        speechHostState?.onForeground()
         multimodalHost?.onForeground()
     }
 
@@ -805,7 +818,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         if (::playbackHost.isInitialized) playbackHost.background()
         if (::voiceHost.isInitialized) voiceHost.background()
         identityRuntime?.stop()
-        if (::speechHost.isInitialized) speechHost.onBackground()
+        speechHostState?.onBackground()
         if (::videoHost.isInitialized) videoHost.background(preservePicker = videoPickerReply != null || videoImport?.isActive == true)
         multimodalHost?.background(preservePicker = multimodalPickerReply != null || multimodalImport?.isActive == true)
         super.onStop()
@@ -817,7 +830,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         if (::voiceHost.isInitialized) voiceHost.close()
         identityRuntime?.close()
         multimodalPickerReply = null; multimodalPickerFailure = null; multimodalImport?.cancel(); multimodalHost?.close()
-        if (::speechHost.isInitialized) speechHost.close()
+        speechHostState?.close()
         if (::videoHost.isInitialized) videoHost.close()
         videoPickerReply = null; videoImport?.cancel()
         speechPermissionGate.clear()

@@ -90,7 +90,9 @@ class VoiceEffectsViewModel(
     private val leases = mutableMapOf<String, VoiceEffectsOutputLease>()
     private val retired = mutableSetOf<String>()
     private val releasing = mutableSetOf<String>()
+    private val releaseJobs = mutableMapOf<String, Job>()
     private val holds = mutableMapOf<String, Int>()
+    private var finalized = false
 
     fun outputPath(reference: String): String? = leases[reference]?.outputPath
 
@@ -145,7 +147,7 @@ class VoiceEffectsViewModel(
     }
 
     fun setMediaBusy(value: Boolean) {
-        state = state.copy(mediaBusy = value)
+        if (!state.closed) state = state.copy(mediaBusy = value)
     }
 
     fun inputFailed(reason: String = "audioImportFailed") {
@@ -206,6 +208,7 @@ class VoiceEffectsViewModel(
         val count = holds[reference] ?: return
         if (count > 1) holds[reference] = count - 1 else holds.remove(reference)
         if (reference in retired) release(reference)
+        if (state.closed) finalizeCloseIfReady()
     }
 
     fun retryReleases() {
@@ -221,7 +224,17 @@ class VoiceEffectsViewModel(
         if (state.closed) return
         leavePage()
         state = state.copy(closed = true)
+        finalizeCloseIfReady()
+    }
+
+    private fun finalizeCloseIfReady() {
+        if (finalized || holds.isNotEmpty()) return
+        finalized = true
+        val inFlight = activeJob
+        val pendingReleases = releaseJobs.values.toList()
         scope.launch {
+            inFlight?.join()
+            pendingReleases.forEach { it.join() }
             runCatching { withContext(workDispatcher) { client.close() } }
             activeJob = null
             scope.cancel()
@@ -266,7 +279,7 @@ class VoiceEffectsViewModel(
         }
         state = state.copy(pendingReleases = retired.size)
         if ((holds[id] ?: 0) > 0 || !releasing.add(id)) return
-        scope.launch {
+        val job = scope.launch {
             try {
                 withContext(workDispatcher) { lease.release() }
                 leases -= id
@@ -279,7 +292,10 @@ class VoiceEffectsViewModel(
             } catch (error: Throwable) {
                 releasing -= id
                 state = state.copy(releaseFailure = DemoFailure.fromThrowable(error))
+            } finally {
+                releaseJobs.remove(id)
             }
         }
+        releaseJobs[id] = job
     }
 }

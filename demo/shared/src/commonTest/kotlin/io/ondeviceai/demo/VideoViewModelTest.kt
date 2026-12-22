@@ -42,16 +42,31 @@ class VideoViewModelTest {
         override val kind: CapabilityProviderKind,
         override val supportedScaleFactors: List<Int>,
         private val gate: CompletableDeferred<Unit>? = null,
+        private val releaseGate: CompletableDeferred<Unit>? = null,
     ) : VideoBackendProvider {
         val leases = mutableListOf<FakeLease>()
+        var closedCount = 0
+        var releaseCompletedBeforeClose = false
         override val supportedAudioPolicies = listOf(VideoAudioPolicy.PRESERVE, VideoAudioPolicy.DISCARD)
         override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, CapabilityStatus.AVAILABLE, null, "15", true)
         override suspend fun process(request: VideoSuperResolutionRequest, onProgress: ((VideoProcessingProgress) -> Unit)?): VideoOutputLease {
             onProgress?.invoke(VideoProcessingProgress(1, 2))
             gate?.await()
-            return FakeLease("/tmp/${backendId}.mp4").also { leases += it }
+            val path = "/tmp/${backendId}.mp4"
+            val counter = FakeLease(path).also { leases += it }
+            return object : VideoOutputLease {
+                override val outputPath = path
+                override val info = counter.info
+                override suspend fun release() {
+                    releaseGate?.await()
+                    counter.releases++
+                    releaseCompletedBeforeClose = closedCount == 0
+                }
+            }
         }
-        override suspend fun close() = Unit
+        override suspend fun close() {
+            closedCount++
+        }
     }
 
     @Test
@@ -105,5 +120,34 @@ class VideoViewModelTest {
         assertTrue(vm.state.closed)
         assertNull(vm.state.output)
         assertTrue(cunny.leases.all { it.releases == 1 })
+    }
+
+    @Test
+    fun closeWaitsForLeaseReleaseBeforeClosingClient() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val releaseGate = CompletableDeferred<Unit>()
+        val cunny = FakeVideoBackend("cunny.x2", "cunny", CapabilityProviderKind.SHADER, listOf(2), releaseGate = releaseGate)
+        val vm = VideoViewModel(
+            client = VideoSuperResolutionClient(listOf(cunny)),
+            resolveInputPath = { "/tmp/in.mp4" },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+        )
+
+        vm.selectVideo("v1", "in.mp4")
+        vm.process()
+        advanceUntilIdle()
+        assertEquals(VideoPhase.SUCCEEDED, vm.state.phase)
+
+        vm.close()
+        advanceUntilIdle()
+        assertTrue(vm.state.closed)
+        assertEquals(0, cunny.closedCount)
+
+        releaseGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, cunny.leases.single().releases)
+        assertTrue(cunny.releaseCompletedBeforeClose)
+        assertEquals(1, cunny.closedCount)
     }
 }

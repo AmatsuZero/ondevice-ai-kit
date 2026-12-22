@@ -49,6 +49,7 @@ class SpeechHost(
     )
     private var closed = false
     private var foreground = true
+    private var permissionGeneration = 0L
     private var pendingAudioPicker: ((String?, String?, Boolean) -> Unit)? = null
 
     val canManageAsrResources: Boolean
@@ -64,27 +65,27 @@ class SpeechHost(
 
     fun onBackground() {
         foreground = false
+        permissionGeneration++
         asrResources?.cancel()
         model.background()
     }
 
     fun close() {
         closed = true
+        permissionGeneration++
         pendingAudioPicker = null
         model.close()
     }
 
     override fun ensureMicrophonePermission(onResult: (Boolean) -> Unit) {
-        if (closed || !foreground) {
-            onResult(false)
-            return
-        }
+        if (closed || !foreground) return
         if (hasPermission()) {
             onResult(true)
             return
         }
+        val gen = permissionGeneration
         requestPermission { granted ->
-            if (!closed && foreground) onResult(granted) else onResult(false)
+            if (!closed && foreground && permissionGeneration == gen) onResult(granted)
         }
     }
 
@@ -131,6 +132,7 @@ class SpeechHost(
     }
 
     override fun leavePage() {
+        permissionGeneration++
         pendingAudioPicker = null
         model.leavePage()
     }

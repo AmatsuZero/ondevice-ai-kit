@@ -87,6 +87,7 @@ class VideoViewModel(
     private val leases = mutableMapOf<String, VideoOutputLease>()
     private val retired = mutableSetOf<String>()
     private val releasing = mutableSetOf<String>()
+    private val releaseJobs = mutableMapOf<String, Job>()
     private var userCustomizedScale = false
 
     fun outputPath(reference: String): String? = leases[reference]?.outputPath
@@ -250,11 +251,17 @@ class VideoViewModel(
 
     fun close() {
         if (state.closed) return
+        val inFlight = activeJob
+        val inFlightQuery = queryJob
         cancel()
         cancelQuery()
         clearOutput()
+        val pendingReleases = releaseJobs.values.toList()
         state = state.copy(closed = true)
         scope.launch {
+            inFlight?.join()
+            inFlightQuery?.join()
+            pendingReleases.forEach { it.join() }
             runCatching { withContext(workDispatcher) { client.close() } }
             activeJob = null
             scope.cancel()
@@ -306,7 +313,7 @@ class VideoViewModel(
         }
         if (!releasing.add(path)) return
         state = state.copy(pendingReleases = retired.size)
-        scope.launch {
+        val job = scope.launch {
             try {
                 withContext(workDispatcher) { lease.release() }
                 leases -= path
@@ -322,8 +329,11 @@ class VideoViewModel(
                     pendingReleases = retired.size,
                     releaseFailure = DemoFailure.fromThrowable(error),
                 )
+            } finally {
+                releaseJobs.remove(path)
             }
         }
+        releaseJobs[path] = job
     }
 
     private fun recommendedScale(

@@ -39,7 +39,8 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
     override val selectedMode: DemoRealtimeSRMode
         get() = toDemoMode(session.selectedMode)
     override val presentedMode: DemoRealtimeSRMode?
-        get() = DemoRealtimeSRMode.fromBackendId(session.srStatus.presentedBackendId)
+        get() = if (!session.isPresentationConfirmed) null
+        else DemoRealtimeSRMode.fromBackendId(session.srStatus.presentedBackendId)
     override val fallbackToOriginal: Boolean
         get() = session.srStatus.fellBackToOriginal
     val idle get() = !session.cleanupPending

@@ -21,6 +21,7 @@ final class SpeechHost: NSObject, @preconcurrency SpeechDemoActions {
     private var closed = false
     private var foreground = true
     private var pickerGeneration = 0
+    private var permissionGeneration = 0
     private var selectedAudio: String?
     let model: SpeechViewModel
 
@@ -84,17 +85,19 @@ final class SpeechHost: NSObject, @preconcurrency SpeechDemoActions {
     #endif
 
     func ensureMicrophonePermission(onResult: @escaping (KotlinBoolean) -> Void) {
-        guard !closed, foreground else { onResult(false); return }
+        guard !closed, foreground else { return }
+        let gen = permissionGeneration
         requestMicAuth { [weak self] granted in
-            guard let self, !self.closed, self.foreground else { onResult(false); return }
+            guard let self, !self.closed, self.foreground, self.permissionGeneration == gen else { return }
             onResult(KotlinBoolean(bool: granted))
         }
     }
 
     func ensureSpeechPermission(onResult: @escaping (KotlinBoolean) -> Void) {
-        guard !closed, foreground else { onResult(false); return }
+        guard !closed, foreground else { return }
+        let gen = permissionGeneration
         requestSpeechAuth { [weak self] granted in
-            guard let self, !self.closed, self.foreground else { onResult(false); return }
+            guard let self, !self.closed, self.foreground, self.permissionGeneration == gen else { return }
             onResult(KotlinBoolean(bool: granted))
         }
     }
@@ -130,12 +133,14 @@ final class SpeechHost: NSObject, @preconcurrency SpeechDemoActions {
 
     func leavePage() {
         pickerGeneration += 1
+        permissionGeneration += 1
         model.leavePage()
     }
 
     func background() {
         foreground = false
         pickerGeneration += 1
+        permissionGeneration += 1
         model.background()
     }
 
@@ -147,6 +152,7 @@ final class SpeechHost: NSObject, @preconcurrency SpeechDemoActions {
         guard !closed else { return }
         closed = true
         pickerGeneration += 1
+        permissionGeneration += 1
         model.close()
         inputs.close()
     }

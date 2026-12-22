@@ -80,6 +80,7 @@ class SpeechViewModel(
     private var currentCapability = DemoCapabilityId.TTS
     private var generation = 0L
     private var activeJob: Job? = null
+    private var finishJob: Job? = null
     private var microphoneActive = false
     private val queryGenerations = mutableMapOf<SpeechCapability, Long>()
     private val queryJobs = mutableMapOf<SpeechCapability, Job>()
@@ -184,7 +185,7 @@ class SpeechViewModel(
     fun finishInput() {
         if (activeJob == null || !microphoneActive || state.phase != SpeechPhase.RUNNING) return
         state = state.copy(phase = SpeechPhase.FINISHING, canFinishInput = false)
-        scope.launch {
+        finishJob = scope.launch {
             runCatching { withContext(workDispatcher) { client.finishMicrophone() } }
         }
     }
@@ -216,12 +217,19 @@ class SpeechViewModel(
 
     fun close() {
         if (state.closed) return
+        val inFlight = activeJob
+        val inFlightFinish = finishJob
+        val inFlightQueries = queryJobs.values.toList()
         state = state.copy(closed = true, asrResult = null, ttsResult = null, canFinishInput = false)
         cancel()
         cancelQueries()
         scope.launch {
+            inFlight?.join()
+            inFlightFinish?.join()
+            inFlightQueries.forEach { it.join() }
             runCatching { withContext(workDispatcher) { client.close() } }
             activeJob = null
+            finishJob = null
             microphoneActive = false
             scope.cancel()
         }

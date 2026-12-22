@@ -54,13 +54,28 @@ class RealtimePlaybackSession(
         val keepPreview = !isPlaying
         keepPreviewOnModeChange = keepPreview
         val accepted: Boolean
+        var resetScheduled = false
         try {
             if (mode == PlaybackMode.ORIGINAL) {
-                val outcome = controller.disable()
+                val previousMode = currentMode
+                val outcome = synchronized(controllerLock) {
+                    pendingMode = PlaybackMode.ORIGINAL
+                    applyResetInSelect = false
+                    try {
+                        controller.disable().also {
+                            if (it is RealtimeSRSelectionOutcome.Disabled) {
+                                currentMode = PlaybackMode.ORIGINAL
+                                resetScheduled = applyResetInSelect
+                            }
+                        }
+                    } finally {
+                        pendingMode = null
+                        applyResetInSelect = false
+                    }
+                }
                 accepted = outcome is RealtimeSRSelectionOutcome.Disabled
-                if (accepted) {
-                    currentMode = PlaybackMode.ORIGINAL
-                    if (sameMode && keepPreview) resetRendererForMode(PlaybackMode.ORIGINAL)
+                if (accepted && !resetScheduled && ((previousMode != mode) || (sameMode && keepPreview))) {
+                    resetRendererForMode(PlaybackMode.ORIGINAL)
                 }
             } else {
                 val preference = when (mode) {
@@ -70,15 +85,24 @@ class RealtimePlaybackSession(
                     PlaybackMode.ORIGINAL -> error("unreachable")
                 }
                 val previousMode = currentMode
-                val outcome = controller.select(preference)
-                accepted = outcome is RealtimeSRSelectionOutcome.Applied
-                if (accepted) {
-                    currentMode = mode
-                    if (previousMode != mode && (sameMode || keepPreview || outcome.generation == activeGeneration)) {
-                        resetRendererForMode(mode)
-                    } else if (sameMode && keepPreview) {
-                        resetRendererForMode(mode)
+                val outcome = synchronized(controllerLock) {
+                    pendingMode = mode
+                    applyResetInSelect = false
+                    try {
+                        controller.select(preference).also {
+                            if (it is RealtimeSRSelectionOutcome.Applied) {
+                                currentMode = mode
+                                resetScheduled = applyResetInSelect
+                            }
+                        }
+                    } finally {
+                        pendingMode = null
+                        applyResetInSelect = false
                     }
+                }
+                accepted = outcome is RealtimeSRSelectionOutcome.Applied
+                if (accepted && !resetScheduled && (previousMode != mode || (sameMode && keepPreview))) {
+                    resetRendererForMode(mode)
                 }
             }
         } finally {
@@ -102,6 +126,11 @@ class RealtimePlaybackSession(
     @Volatile private var started = false
     @Volatile private var codecEpoch = 0L
     @Volatile private var activeGeneration = 0L
+    @Volatile private var activeControllerGeneration = 0L
+    @Volatile private var hasConfirmedPresentation = false
+    private var pendingMode: PlaybackMode? = null
+    private var applyResetInSelect = false
+    private val controllerLock = Any()
     @Volatile var mediaPositionUs = 0L
     @Volatile private var savedMediaUs = 0L
     @Volatile var durationUs = 0L
@@ -127,6 +156,7 @@ class RealtimePlaybackSession(
         val eglFrameId: String,
         val backendId: String?,
         val enhancement: Boolean,
+        val controllerGeneration: Long,
         val submittedNs: Long
     )
     private val swaps = LinkedHashMap<FrameId, Swap>()
@@ -166,11 +196,12 @@ class RealtimePlaybackSession(
             override fun applyBackend(backendId: String?, generation: Long): Boolean {
                 val mode = when (backendId) {
                     RealtimeSRBackends.SPATIAL -> PlaybackMode.SPATIAL
-                    RealtimeSRBackends.CUNNY -> if (currentMode == PlaybackMode.AUTO) PlaybackMode.AUTO else PlaybackMode.CUNNY
+                    RealtimeSRBackends.CUNNY -> if ((pendingMode ?: currentMode) == PlaybackMode.AUTO) PlaybackMode.AUTO else PlaybackMode.CUNNY
                     null -> PlaybackMode.ORIGINAL
                     else -> return false
                 }
-                scheduleRendererReset(mode, generation)
+                applyResetInSelect = true
+                scheduleRendererReset(mode, generation, notifyStatus = false)
                 return true
             }
         }
@@ -179,31 +210,36 @@ class RealtimePlaybackSession(
     }
 
     private fun resetRendererForMode(mode: PlaybackMode) {
-        val nextGeneration = controller.status().generation
-        scheduleRendererReset(mode, nextGeneration)
+        val controllerGen = synchronized(controllerLock) { controller.status().generation }
+        scheduleRendererReset(mode, controllerGen, notifyStatus = true)
     }
 
-    private fun scheduleRendererReset(mode: PlaybackMode, generation: Long) {
+    private fun scheduleRendererReset(mode: PlaybackMode, controllerGeneration: Long, notifyStatus: Boolean = true) {
         val keepPreview = keepPreviewOnModeChange
         if (!keepPreview) pausedPreviewPtsUs = null
-        activeGeneration = generation
-        autoCadence.reset(generation)
+        val nextSessionGeneration = synchronized(controllerLock) {
+            activeControllerGeneration = controllerGeneration
+            hasConfirmedPresentation = false
+            activeGeneration += 1L
+            activeGeneration
+        }
+        autoCadence.reset(nextSessionGeneration)
         synchronized(swapLock) { swaps.clear() }
         worker.post {
             synchronized(rendererLock) {
                 val current = renderer
-                current?.reset(generation, keepPreview)
+                current?.reset(nextSessionGeneration, keepPreview)
                 if (keepPreview && current != null) {
                     val enhance = mode != PlaybackMode.ORIGINAL && inputEligibility.eligible
                     current.redrawPaused(
-                        generation,
+                        nextSessionGeneration,
                         enhance,
                         spatial = mode == PlaybackMode.SPATIAL && enhance,
                     )
                 }
             }
         }
-        refreshStatus()
+        if (notifyStatus) refreshStatus()
     }
 
     fun start() {
@@ -511,6 +547,7 @@ class RealtimePlaybackSession(
                         fields["enhancementRequested"] as? Boolean ?: (
                             backendId == RealtimeSRBackends.CUNNY || backendId == RealtimeSRBackends.SPATIAL
                         ),
+                        activeControllerGeneration,
                         nowNs
                     )
                 }
@@ -527,14 +564,18 @@ class RealtimePlaybackSession(
                         entry.key to entry.value
                     }
                 }
-                if (matchedSwap != null && matchedSwap.first == id && id.generation == activeGeneration &&
-                    controller.reportPresented(
-                        matchedSwap.first.generation,
-                        matchedSwap.first.sourceOrdinal.toLong(),
-                        matchedSwap.second.backendId,
-                        matchedSwap.second.enhancement,
-                    )
-                ) {
+                val accepted = matchedSwap != null && matchedSwap.first == id && synchronized(controllerLock) {
+                    id.generation == activeGeneration &&
+                        controller.reportPresented(
+                            matchedSwap.second.controllerGeneration,
+                            matchedSwap.first.sourceOrdinal.toLong(),
+                            matchedSwap.second.backendId,
+                            matchedSwap.second.enhancement,
+                        ).also { updated ->
+                            if (updated) hasConfirmedPresentation = true
+                        }
+                }
+                if (accepted && matchedSwap != null) {
                     srRendererUsed = matchedSwap.second.backendId == RealtimeSRBackends.CUNNY ||
                         matchedSwap.second.backendId == RealtimeSRBackends.SPATIAL
                     main.post {
@@ -593,7 +634,16 @@ class RealtimePlaybackSession(
             }
         }
     val selectedMode: PlaybackMode get() = currentMode
-    val srStatus: RealtimeSRStatus get() = openState.status(selectedMode, controller.status())
+    val isPresentationConfirmed: Boolean get() = hasConfirmedPresentation
+    val srStatus: RealtimeSRStatus
+        get() = synchronized(controllerLock) {
+            val raw = controller.status()
+            val normalized = if (hasConfirmedPresentation) raw else raw.copy(
+                presentedBackendId = null,
+                fellBackToOriginal = false,
+            )
+            openState.status(selectedMode, normalized)
+        }
     var srRendererUsed = false
         private set
     val cleanupPending: Boolean get() = pendingCloses.get() != 0
@@ -636,8 +686,11 @@ class RealtimePlaybackSession(
         mediaPositionUs = 0L
         durationUs = 0L
         renderer?.disarmPresentation()
-        controller.disable()
-        currentMode = PlaybackMode.ORIGINAL
+        synchronized(controllerLock) {
+            controller.disable()
+            currentMode = PlaybackMode.ORIGINAL
+            hasConfirmedPresentation = false
+        }
         resetRendererForMode(PlaybackMode.ORIGINAL)
         closeSession()
     }
