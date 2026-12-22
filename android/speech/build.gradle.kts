@@ -3,7 +3,6 @@ android { publishing { singleVariant("release") { withSourcesJar() } }; namespac
 dependencies {
     api(project(":android:sdk-core"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    testImplementation(project(":kmp-binding"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.4.0")
 }
 group="io.ondeviceai"; version="0.1.0-SNAPSHOT"

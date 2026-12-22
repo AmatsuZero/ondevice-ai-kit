@@ -23,7 +23,6 @@ dependencyResolutionManagement { repositories {
     google(); mavenCentral()
 } }
 rootProject.name = "ondevice-ai-kit"
-include(":kmp-binding")
 include(
     ":kmp:kmp-core",
     ":kmp:kmp-video",
