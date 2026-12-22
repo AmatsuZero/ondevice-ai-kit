@@ -77,7 +77,7 @@ pages:
       - .ci-gradle/wrapper/
       - .ci-konan/
   script:
-    - bash scripts/build-kmp-apple-cbridge.sh --simulator-only
+    - bash scripts/build-kmp-apple-cbridge.sh
     - make docs GRADLE="python3 scripts/gradle-local.py"
     - rm -rf public
     - cp -r build/dokka/html public

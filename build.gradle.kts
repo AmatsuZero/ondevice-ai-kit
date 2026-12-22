@@ -30,6 +30,14 @@ subprojects {
     }
     if (path in kmpSdkProjects) {
         apply(plugin = "org.jetbrains.dokka")
+        extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension>("dokka") {
+            val moduleDoc = project.file("Module.md")
+            if (moduleDoc.exists()) {
+                dokkaSourceSets.configureEach {
+                    includes.from(moduleDoc)
+                }
+            }
+        }
     }
 }
 
@@ -39,6 +47,9 @@ dependencies {
 
 dokka {
     moduleName.set("OnDevice AI Kit KMP SDK")
+    dokkaPublications.html {
+        includes.from(rootProject.file("kmp/MODULES.md"))
+    }
 }
 
 spotless {

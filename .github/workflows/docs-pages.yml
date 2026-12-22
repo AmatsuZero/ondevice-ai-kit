@@ -36,8 +36,8 @@ jobs:
           java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build Apple CBridge (simulator slice)
-        run: bash scripts/build-kmp-apple-cbridge.sh --simulator-only
+      - name: Build Apple CBridge (iphoneos + iphonesimulator)
+        run: bash scripts/build-kmp-apple-cbridge.sh
       - name: Generate Dokka HTML API documentation
         run: ./gradlew :dokkaGenerate --no-daemon --console=plain
       - name: Upload Pages artifact
