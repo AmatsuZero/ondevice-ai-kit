@@ -9,8 +9,8 @@ jobs:
   offline-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.12'
       # 统一走 Makefile 入口；uv 仅锁 Python 版本，无 pip install。
@@ -22,13 +22,13 @@ jobs:
   kotlin-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       # ubuntu-latest 预装 JDK 17 / Android SDK platform 36 + build-tools 36，无需 setup。
       # sherpa-onnx AAR 不在公共 Maven 仓库：从公网 GitHub release 下载（脚本带 size/sha256 校验），
       # 与内网 GitLab 无关（GitLab 只跑 Python，不跑 Kotlin）。按 AAR sha256 缓存 m2 避免每次下载 47MB。
       - name: Cache sherpa AAR maven repo
         id: sherpa-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: /tmp/sherpa-aar/m2
           key: sherpa-onnx-2.0.1-aar-a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7
