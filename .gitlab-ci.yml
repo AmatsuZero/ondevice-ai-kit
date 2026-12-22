@@ -51,8 +51,9 @@ ios-native-tests:
   after_script:
     - bash tools/probe/ios-native-cleanup.sh || echo "cleanup failed (non-fatal)"
 
-# 手动触发：生成 12 个 KMP 模块的 Dokka HTML API 文档并作为 artifact 保留。
-dokka-docs:
+# 手动触发：生成 12 个 KMP 模块的 Dokka HTML API 文档，同时作为 artifact 并发布到 GitLab Pages。
+# GitLab Pages 要求 job 名为 `pages` 且产物目录为 `public/`；若实例未启用 Pages，仍可在 Job Artifacts 下载浏览。
+pages:
   stage: publish
   tags:
     - macos
@@ -78,9 +79,11 @@ dokka-docs:
   script:
     - bash scripts/build-kmp-apple-cbridge.sh --simulator-only
     - make docs GRADLE="python3 scripts/gradle-local.py"
+    - rm -rf public
+    - cp -r build/dokka/html public
   artifacts:
     paths:
-      - build/dokka/html/
+      - public
     expire_in: 30 days
   after_script:
     - bash tools/probe/ios-native-cleanup.sh || echo "cleanup failed (non-fatal)"

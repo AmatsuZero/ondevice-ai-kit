@@ -1,0 +1,57 @@
+name: docs-pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'kmp/**'
+      - 'apple-cbridge/**'
+      - 'apple/Sources/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/kmp-publish.gradle.kts'
+      - 'Makefile'
+      - '.github/workflows/docs-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build Apple CBridge (simulator slice)
+        run: bash scripts/build-kmp-apple-cbridge.sh --simulator-only
+      - name: Generate Dokka HTML API documentation
+        run: ./gradlew :dokkaGenerate --no-daemon --console=plain
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/dokka/html
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

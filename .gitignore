@@ -24,3 +24,6 @@ AGENTS.md
 # NAS 缓存运行态目录（probe/正式 job 产生）
 .ci-gradle/
 .ci-konan/
+
+# GitLab Pages 输出目录
+/public/
