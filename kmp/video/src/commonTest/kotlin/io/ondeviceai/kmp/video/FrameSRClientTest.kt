@@ -223,6 +223,48 @@ class FrameSRClientTest {
     }
 
     @Test
+    fun staleGenerationCannotReplaceLatestGeneration() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        var latestResult: FrameSRResult? = null
+        var staleCallbackCount = 0
+
+        assertTrue(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 2L) { latestResult = it })
+        assertFalse(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 1L) { staleCallbackCount += 1 })
+
+        val latestOutput = TrackingFrameBuffer()
+        backend.complete(0, latestOutput)
+        runCurrent()
+
+        assertEquals(FrameSRResult(latestOutput, "shader.cunny", fellBack = false), latestResult)
+        assertEquals(0, staleCallbackCount)
+        assertEquals(1, backend.pending.size)
+        client.close()
+    }
+
+    @Test
+    fun rejectedNewGenerationStillInvalidatesOlderPendingResult() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val deliveredResults = mutableListOf<FrameSRResult>()
+
+        assertTrue(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 1L, callback = deliveredResults::add))
+        backend.closed = true
+        assertFalse(client.isAvailable())
+        assertFalse(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 2L, callback = deliveredResults::add))
+
+        val staleOutput = TrackingFrameBuffer()
+        backend.complete(0, staleOutput)
+        runCurrent()
+
+        assertTrue(deliveredResults.isEmpty())
+        assertEquals(1, staleOutput.releaseCount)
+        client.close()
+    }
+
+    @Test
     fun timeoutFallsBackButRetainsInputUntilBackendCompletion() = runTest {
         val backend = FakeBackend("shader.cunny")
         val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
@@ -365,6 +407,65 @@ class FrameSRClientTest {
         assertEquals(0, pendingFrame.releaseCount)
         assertEquals(1, pendingFrame.acquiredLeases.single().releaseCount)
         assertFalse(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 2L) {})
+    }
+
+    @Test
+    fun closeCanBeRetriedAfterCallerCancellation() = runTest {
+        val closeGate = CompletableDeferred<Unit>()
+        val acceptedFrames = mutableListOf<FrameBuffer>()
+        var closeStarted = 0
+        var closeCompleted = 0
+        val backend = object : FrameSRBackend {
+            override val backendId = "shader.cancellable-close"
+            override val kind = CapabilityProviderKind.SHADER
+
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = "shader",
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                unavailableReason = null,
+            )
+
+            override fun support(frame: FrameBuffer): FrameSupport = FrameSupport.Supported
+
+            override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+                acceptedFrames += frame
+                return true
+            }
+
+            override suspend fun close() {
+                closeStarted += 1
+                closeGate.await()
+                acceptedFrames.forEach(FrameBuffer::release)
+                acceptedFrames.clear()
+                closeCompleted += 1
+            }
+        }
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val input = TrackingFrameBuffer()
+        assertTrue(client.submit(input, timeoutMs = 100L, generation = 1L) {})
+
+        val firstClose = launch { client.close() }
+        runCurrent()
+        assertEquals(1, closeStarted)
+        assertEquals(0, input.acquiredLeases.single().releaseCount)
+        firstClose.cancel()
+        runCurrent()
+        assertEquals(0, input.acquiredLeases.single().releaseCount)
+
+        val retryClose = async { client.close() }
+        runCurrent()
+        assertEquals(2, closeStarted)
+        assertEquals(0, closeCompleted)
+        assertEquals(0, input.acquiredLeases.single().releaseCount)
+        closeGate.complete(Unit)
+        runCurrent()
+        retryClose.await()
+
+        assertEquals(1, closeCompleted)
+        assertEquals(1, input.acquiredLeases.single().releaseCount)
     }
 
     @Test
