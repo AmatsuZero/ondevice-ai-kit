@@ -38,9 +38,19 @@ dependencyResolutionManagement {
 
 ---
 
-## 3. 按需引入依赖（`commonMain`）
+## 3. 按需引入依赖（`commonMain`，类比 CocoaPods subspec）
 
-核心模块 `kmp-core` 为必选，其余能力与可选后端按需引入：
+每个 `io.ondeviceai:kmp-*` 坐标都是独立按需模块，**所有发布物均不含模型权重**，重型运行时（LiteRT / ML Kit）仅在显式引入对应可选模块时才传递拉取：
+
+| 业务需求 | 只需引入（`commonMain`） | 传递拉取的外部依赖 |
+| --- | --- | --- |
+| 只要播放时实时超分（双端零模型着色器） | `io.ondeviceai:kmp-realtime-sr`（已传递 `kmp-core`） | 仅 `kotlin-stdlib` + `kotlinx-coroutines` |
+| 只要离线视频超分（iOS VideoToolbox 系统后端） | `io.ondeviceai:kmp-video` | 仅 `kotlin-stdlib` + `kotlinx-coroutines` |
+| 离线视频 CuNNy 2×（双端零模型） | `io.ondeviceai:kmp-video-cunny`（已传递 `kmp-video`、`kmp-realtime-sr`） | 仅 `kotlin-stdlib` + `kotlinx-coroutines` |
+| 离线视频 LiteRT ESRGAN 4× | 额外加 `io.ondeviceai:kmp-video-litert` | Android 增加 `com.google.ai.edge.litert:litert:1.4.2`（不含模型） |
+| 人脸检测（Android ML Kit 插件） | `io.ondeviceai:kmp-face` + 可选 `io.ondeviceai:kmp-face-mlkit` | 仅插件在 Android 增加 `com.google.mlkit:face-detection:16.1.7` |
+
+核心模块 `kmp-core` 为基础契约，其余能力与可选后端按需引入：
 
 ```kotlin
 // shared/build.gradle.kts

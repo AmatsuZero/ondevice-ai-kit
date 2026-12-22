@@ -19,7 +19,7 @@ offline-tests:
     - make check-copyright
 
 # 苹果端原生测试正式 job（自动触发，与 Python/Kotlin job 并列）：
-# 在 runner #9 上跑 KMP iOS Native 测试（kmp-binding + demo/shared 的 commonTest），带 NAS 缓存与进程清理。
+# 在 runner #9 上跑 KMP iOS Native 测试（kmp/* 核心模块 + demo/shared），带 NAS 缓存与进程清理。
 # runner #9 与主工程共享，用 resource_group 串行；Apple 工具 Python 测试因 runner 缺 xcodegen 暂不纳入。
 ios-native-tests:
   stage: test

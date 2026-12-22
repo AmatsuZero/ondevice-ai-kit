@@ -1,6 +1,6 @@
 # OnDevice AI Kit — SDK 架构设计
 
-> 适用范围：零 Swift 胶水 KMP SDK（`io.ondeviceai:kmp-*`，版本 `0.2.0-SNAPSHOT` / `0.2.0+`）及底层 Android / Apple 原生实现。
+> 适用范围：零 Swift 胶水 KMP SDK（`io.ondeviceai:kmp-*`，版本 `0.3.0-SNAPSHOT` / `0.3.0+`）及底层 Android / Apple 原生实现。
 
 ## 1. 设计目标与核心原则
 
@@ -164,8 +164,8 @@ flowchart TD
 
 ---
 
-## 6. 与旧版原生分发 / `kmp-binding` 的关系
+## 6. 与旧版原生分发的关系
 
 - **推荐新业务接入**：直接使用 `io.ondeviceai:kmp-*`（本文档体系）。
 - **纯原生接入保留**：`apple/`（SwiftPM / XCFramework）与 `android/*` 原生模块继续保留并由 KMP SDK 复用底层实现。
-- **过渡期兼容**：`kmp-binding/`（旧版回调式桥接协议）与历史验证单测继续保留，保证存量工程零回归；仓库内统一 Demo（`demo/shared` + `demo/androidApp` + `demo/iosApp`）已迁移至新 KMP SDK 门面。
+- **已退役**：旧版回调式桥接 `kmp-binding/`（含 `player-apple/`）与旧 `examples/android-sr-aar-consumer` 已彻底移除；仓库内统一 Demo（`demo/shared` + `demo/androidApp` + `demo/iosApp`）与 `examples/android-realtime-sr` 已直接迁移至新 `io.ondeviceai:kmp-*` 门面。

@@ -86,8 +86,15 @@ echo "跑前相关进程数: $(wc -l < .ci-probe-state/pids-before.txt)"
 echo "=== 2) 构建 Apple CBridge iphonesimulator 静态库（供 :kmp:kmp-* cinterop）==="
 timeout 300 bash scripts/build-kmp-apple-cbridge.sh --simulator-only
 
-echo "=== 3) KMP iOS Native 测试（kmp-binding + demo/shared 的 commonTest）==="
-timeout 900 python3 scripts/gradle-local.py :kmp-binding:iosSimulatorArm64Test :demo:shared:iosSimulatorArm64Test \
+echo "=== 3) KMP iOS Native 测试（kmp/* 核心模块 + demo/shared）==="
+timeout 900 python3 scripts/gradle-local.py \
+  :kmp:kmp-core:iosSimulatorArm64Test \
+  :kmp:kmp-video:iosSimulatorArm64Test \
+  :kmp:kmp-realtime-sr:iosSimulatorArm64Test \
+  :kmp:kmp-face:iosSimulatorArm64Test \
+  :kmp:kmp-speech:iosSimulatorArm64Test \
+  :kmp:kmp-voice-effects:iosSimulatorArm64Test \
+  :demo:shared:iosSimulatorArm64Test \
   --no-daemon --console=plain
 
 echo "=== 跑后进程（供清理核对）==="

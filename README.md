@@ -14,7 +14,7 @@
 
 ## KMP SDK 模块一览
 
-> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.2.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；详见 [kmp/README.md](kmp/README.md)。
+> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.3.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；详见 [kmp/README.md](kmp/README.md)。
 
 | Gradle 模块 | Maven 坐标 | 能力说明 | Android 后端 | iOS 后端（内嵌静态库） |
 | --- | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ dependencyResolutionManagement {
 ### 2. 按需添加依赖（`commonMain`）
 
 ```kotlin
-val odaiVersion = "0.2.0-SNAPSHOT" // 以实际发布版本为准（联调快照或正式版）
+val odaiVersion = "0.3.0-SNAPSHOT" // 以实际发布版本为准（联调快照或正式版）
 
 kotlin {
     sourceSets {
@@ -117,7 +117,6 @@ ondevice-ai-kit/
 ├── apple-cbridge/       # iOS C ABI 静态桥接层（8 个静态库源码 + Metal 着色器与声明）
 ├── apple/               # Apple 原生 SwiftPM SDK 模块与单测
 ├── android/             # Android 原生 SDK 模块与可选后端
-├── kmp-binding/         # 旧版回调式 KMP 桥接（过渡期兼容保留）
 ├── demo/                # 统一 Compose Multiplatform Demo（androidApp / iosApp / shared）
 ├── examples/            # 独立消费样例（kmp-consumer / ios-* / android-*）
 ├── config/copyright/    # Copyright 模板（Spotless 与 IntelliJ/Android Studio 配置）
@@ -155,7 +154,7 @@ ondevice-ai-kit/
 
 # 2. SDK 全量验证 / 分发演练
 ./scripts/verify-kmp-sdk.sh
-./scripts/publish-kmp-nexus.sh --version 0.2.0 --dry-run
+./scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run
 
 # 3. 平台与离线测试
 make test-offline           # 离线纯 Python 测试（tools/ci-pure-tests.txt）
