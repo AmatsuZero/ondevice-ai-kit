@@ -1,14 +1,13 @@
+//
+// Copyright (c) 2026 AmatsuZero. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+//
+
 import Foundation
 import UIKit
 import ImageIO
 import UniformTypeIdentifiers
 import ODAIKitDemo
-
-final class SwiftBridgeTask: NSObject, BridgeTask {
-    private let action: () -> Void
-    init(_ action: @escaping () -> Void) { self.action = action }
-    func cancel() { action() }
-}
 
 /// Single-slot latest-frame queue for live camera face preview.
 final class DemoLatestFrameQueue<Element>: @unchecked Sendable {
@@ -67,152 +66,64 @@ struct DemoPreviewTransform {
     }
 }
 
-/// Thin iOS Face host adapter backed entirely by KMP SDK `KmpFaceBridge` from `ODAIKitDemo`.
-final class IOSFaceBridge: NSObject, FaceBridge {
-    struct InputEntry {
-        let image: CGImage
-        let finished: () -> Void
-        var fixture: String? = nil
-    }
-
+/// Manages temp image files for direct [FaceDetectionClient] / [FaceViewModel] execution on iOS.
+final class IOSFaceInputStore {
     private let tempDir: URL
     private let lock = NSLock()
     private var filePaths: [String: URL] = [:]
     private var finishedCallbacks: [String: () -> Void] = [:]
-    private lazy var kmpBridge: KmpFaceBridge = IosKmpDemoFactoriesKt.createIosKmpFaceBridge(
-        resolveInputPath: { [weak self] id in
-            self?.lock.lock(); defer { self?.lock.unlock() }
-            return self?.filePaths[id]?.path
-        },
-        onInputFinished: { [weak self] id in
-            guard let self else { return }
-            self.lock.lock()
-            let url = self.filePaths.removeValue(forKey: id)
-            let done = self.finishedCallbacks.removeValue(forKey: id)
-            self.lock.unlock()
-            if let url { try? FileManager.default.removeItem(at: url) }
-            if let done {
-                DispatchQueue.main.async { done() }
-            }
-        }
-    )
-
-    var inputs: [String: InputEntry] = [:]
-    var onResult: ((BridgeFaceResult) -> Void)?
-    var jobs: [UUID: Task<Void, Never>] = [:]
-    private var activeTasks: [UUID: BridgeTask] = [:]
     private var closed = false
 
-    override init() {
-        self.tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("odai-kmp-face-" + UUID().uuidString, isDirectory: true)
+    init() {
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("odai-face-inputs-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        super.init()
     }
 
-    func backendId() -> String { kmpBridge.backendId() }
-
-    func availability() -> BridgeAvailability {
-        closed ? BridgeAvailability(available: false, reason: "closed", backendId: backendId(), minimumOS: "15.0")
-            : kmpBridge.availability()
-    }
-
-    private func writeTempImage(_ image: CGImage, id: String) -> URL? {
-        let url = tempDir.appendingPathComponent("\(id).jpg")
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+    func register(image: CGImage, finished: @escaping () -> Void = {}) -> String? {
+        lock.lock()
+        let isClosed = closed
+        lock.unlock()
+        guard !isClosed else { finished(); return nil }
+        let id = UUID().uuidString
+        let url = tempDir.appendingPathComponent("\(id).png")
+        guard let data = UIImage(cgImage: image).pngData(), (try? data.write(to: url)) != nil else {
+            finished()
             return nil
-        }
-        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else {
-            try? FileManager.default.removeItem(at: url)
-            return nil
-        }
-        return url
-    }
-
-    func detect(inputId: String, selection: BridgeBackendSelection, callback: FaceCallback) -> BridgeTask {
-        guard !closed, let entry = inputs.removeValue(forKey: inputId) else {
-            callback.onError(message: closed ? "closed" : "missingInput")
-            return SwiftBridgeTask({})
-        }
-        guard let fileURL = writeTempImage(entry.image, id: inputId) else {
-            entry.finished()
-            callback.onError(message: "encodeFailed")
-            return SwiftBridgeTask({})
         }
         lock.lock()
-        filePaths[inputId] = fileURL
-        finishedCallbacks[inputId] = entry.finished
+        filePaths[id] = url
+        finishedCallbacks[id] = finished
         lock.unlock()
-
-        let taskId = UUID()
-        let wrappedCallback = CallbackProxy(
-            onResult: { [weak self] result in
-                self?.activeTasks.removeValue(forKey: taskId)
-                self?.onResult?(result)
-                callback.onResult(result: result)
-            },
-            onError: { [weak self] message in
-                self?.activeTasks.removeValue(forKey: taskId)
-                callback.onError(message: message)
-            },
-            onCancelled: { [weak self] in
-                self?.activeTasks.removeValue(forKey: taskId)
-                callback.onCancelled()
-            }
-        )
-        let native = kmpBridge.detect(inputId: inputId, selection: selection, callback: wrappedCallback)
-        activeTasks[taskId] = native
-        return SwiftBridgeTask { [weak self] in
-            self?.activeTasks.removeValue(forKey: taskId)
-            native.cancel()
-        }
+        return id
     }
 
-    func detectOnce(image: CGImage) async throws -> BridgeFaceResult {
-        let id = UUID().uuidString
-        return try await withCheckedThrowingContinuation { continuation in
-            self.inputs[id] = InputEntry(image: image, finished: {})
-            _ = self.detect(
-                inputId: id,
-                selection: BridgeBackendSelection(backendId: nil),
-                callback: CallbackProxy(
-                    onResult: { continuation.resume(returning: $0) },
-                    onError: { continuation.resume(throwing: NSError(domain: "KmpFaceBridge", code: 1, userInfo: [NSLocalizedDescriptionKey: $0])) },
-                    onCancelled: { continuation.resume(throwing: CancellationError()) }
-                )
-            )
+    func path(for id: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return filePaths[id]?.path
+    }
+
+    func finish(_ id: String) {
+        lock.lock()
+        let url = filePaths.removeValue(forKey: id)
+        let done = finishedCallbacks.removeValue(forKey: id)
+        lock.unlock()
+        if let url { try? FileManager.default.removeItem(at: url) }
+        if let done {
+            DispatchQueue.main.async { done() }
         }
     }
 
     func close() {
-        guard !closed else { return }
+        lock.lock()
         closed = true
-        inputs.removeAll()
-        stopTasks()
-        kmpBridge.close()
+        let urls = Array(filePaths.values)
+        let callbacks = Array(finishedCallbacks.values)
+        filePaths.removeAll()
+        finishedCallbacks.removeAll()
+        lock.unlock()
+        urls.forEach { try? FileManager.default.removeItem(at: $0) }
+        callbacks.forEach { cb in DispatchQueue.main.async { cb() } }
         try? FileManager.default.removeItem(at: tempDir)
     }
-
-    func stopTasks() {
-        jobs.values.forEach { $0.cancel() }
-        jobs.removeAll()
-        let tasks = Array(activeTasks.values)
-        activeTasks.removeAll()
-        tasks.forEach { $0.cancel() }
-    }
-}
-
-private final class CallbackProxy: NSObject, FaceCallback {
-    private let resultHandler: (BridgeFaceResult) -> Void
-    private let errorHandler: (String) -> Void
-    private let cancelHandler: () -> Void
-    init(onResult: @escaping (BridgeFaceResult) -> Void, onError: @escaping (String) -> Void, onCancelled: @escaping () -> Void) {
-        self.resultHandler = onResult
-        self.errorHandler = onError
-        self.cancelHandler = onCancelled
-    }
-    func onResult(result: BridgeFaceResult) { resultHandler(result) }
-    func onError(message: String) { errorHandler(message) }
-    func onCancelled() { cancelHandler() }
 }

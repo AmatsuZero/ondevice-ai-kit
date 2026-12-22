@@ -17,9 +17,9 @@ final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, R
   var isPlaying: Bool { controller.isPlaying }
   var inputName: String? { controller.inputName }
   var playbackStatus: String { controller.playbackStatus }
-  var supportedModes: [RealtimeSRMode] { controller.renderer?.supported ?? [.original] }
-  var selectedMode: RealtimeSRMode { controller.renderer?.selected ?? .original }
-  var presentedMode: RealtimeSRMode? { controller.renderer?.presented }
+  var supportedModes: [DemoRealtimeSRMode] { controller.renderer?.supported ?? [.original] }
+  var selectedMode: DemoRealtimeSRMode { controller.renderer?.selected ?? .original }
+  var presentedMode: DemoRealtimeSRMode? { controller.renderer?.presented }
   var fallbackToOriginal: Bool { controller.renderer?.fallback ?? false }
   var presentationController: UIViewController? {
     get { controller.presentationControllerHost }
@@ -34,7 +34,7 @@ final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, R
   func togglePlayback() { controller.togglePlayback() }
   func showOriginal() { _ = selectMode(mode: .original) }
   func showEnhancedPreview() { _ = selectMode(mode: .auto_) }
-  func selectMode(mode: RealtimeSRMode) -> Bool { controller.select(mode) }
+  func selectMode(mode: DemoRealtimeSRMode) -> Bool { controller.select(mode) }
   func enter() { controller.active = true }
   func background() { controller.background() }
   func foreground() { controller.foreground() }
@@ -120,7 +120,7 @@ private final class PlaybackEnhancementViewController: UIViewController, UIDocum
       player.play()
     }
   }
-  func select(_ mode: RealtimeSRMode) -> Bool { renderer?.select(mode) ?? (mode == .original) }
+  func select(_ mode: DemoRealtimeSRMode) -> Bool { renderer?.select(mode) ?? (mode == .original) }
   private func open(_ url: URL) {
     closeMedia()
     active = true

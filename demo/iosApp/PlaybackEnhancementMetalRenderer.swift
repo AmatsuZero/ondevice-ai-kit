@@ -18,12 +18,12 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
   private var lastPresented = 0.0
   private var outstanding = 0
   private var pendingDraw: (CVPixelBuffer, UHSRLuma?, Bool, UInt64)?
-  private(set) var selected: RealtimeSRMode = .original
-  private(set) var presented: RealtimeSRMode?
+  private(set) var selected: DemoRealtimeSRMode = .original
+  private(set) var presented: DemoRealtimeSRMode?
   private(set) var fallback = false
   private(set) var status = "选择 BT.709 SDR 视频以体验 2× 超分"
-  var supported: [RealtimeSRMode] {
-    let modes: [(RealtimeSRMode, UHRealtimeSRBackend)] = [
+  var supported: [DemoRealtimeSRMode] {
+    let modes: [(DemoRealtimeSRMode, UHRealtimeSRBackend)] = [
       (.spatial, .spatial), (.cunny, .cunny), (.system, .system),
     ]
     return [.original, .auto_] + modes.compactMap { engines[$0.1] == nil ? nil : $0.0 }
@@ -55,7 +55,7 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     view.accessibilityIdentifier = "playback-preview"
     view.isAccessibilityElement = true
   }
-  func select(_ mode: RealtimeSRMode) -> Bool {
+  func select(_ mode: DemoRealtimeSRMode) -> Bool {
     guard supported.contains(mode) else { return false }
     selected = mode
     invalidate()
@@ -243,7 +243,7 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     status = "系统原画播放：\(reason)；无上屏确认"
   }
 }
-extension RealtimeSRMode {
+extension DemoRealtimeSRMode {
   fileprivate var backend: UHRealtimeSRBackend? {
     switch self {
     case .system: return .system
@@ -254,7 +254,7 @@ extension RealtimeSRMode {
   }
 }
 extension UHRealtimeSRBackend {
-  fileprivate var mode: RealtimeSRMode {
+  fileprivate var mode: DemoRealtimeSRMode {
     switch self {
     case .system: return .system
     case .spatial: return .spatial
