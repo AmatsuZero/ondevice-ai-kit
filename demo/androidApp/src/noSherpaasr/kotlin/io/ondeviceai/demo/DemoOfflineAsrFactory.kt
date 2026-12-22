@@ -1,9 +1,9 @@
 package io.ondeviceai.demo
 
 import android.content.Context
-import io.ondeviceai.speech.SpeechRecognitionBackend
+import io.ondeviceai.kmp.speech.SpeechAsrBackendProvider
 
 internal object DemoOfflineAsrFactory {
     val defaultBackendId: String? = null
-    suspend fun create(context: Context): List<SpeechRecognitionBackend> = emptyList()
+    suspend fun create(context: Context): List<SpeechAsrBackendProvider> = emptyList()
 }

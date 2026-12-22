@@ -7,7 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import io.ondeviceai.binding.RealtimeSRMode
+import io.ondeviceai.realtimesr.PlaybackMode
 import io.ondeviceai.realtimesr.RealtimePlaybackSession
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -49,7 +49,7 @@ class PlaybackSessionInstrumentation : Instrumentation() {
                 })
                 current.setContentView(surface)
                 player.start(); player.resume()
-                check(player.selectRealtimeMode(RealtimeSRMode.CUNNY))
+                check(player.selectMode(PlaybackMode.CUNNY))
                 direct = true
             }
             check(ready.await(10, TimeUnit.SECONDS)) { "Surface not created" }
@@ -66,9 +66,9 @@ class PlaybackSessionInstrumentation : Instrumentation() {
                     !player.statusText.contains(failureMessage!!)
             }
             onMain {
-                check(player.selectedMode == RealtimeSRMode.CUNNY)
-                check(player.supportedModes == listOf(RealtimeSRMode.ORIGINAL))
-                check(player.srStatus.presentedBackend == null)
+                check(player.selectedMode == PlaybackMode.CUNNY)
+                check(player.supportedModes == listOf(PlaybackMode.ORIGINAL))
+                check(player.srStatus.presentedBackendId == null)
             }
             result.putString("directFallback", "requested=CUNNY; available=ORIGINAL; fallback=true; presented=null")
             result.putString("sameSourceRecovery", "old error cleared after codec configuration")
@@ -79,7 +79,7 @@ class PlaybackSessionInstrumentation : Instrumentation() {
             result.putString("eosReplay", "ended, then replayed from start")
             runOnMainSync { player.leave() }
             await("leave cleanup") { !player.hasVideo && !player.isPlaying && !player.cleanupPending }
-            check(onMain { player.srStatus.presentedBackend == null && !player.srStatus.fellBackToOriginal })
+            check(onMain { player.srStatus.presentedBackendId == null && !player.srStatus.fellBackToOriginal })
             result.putString("leave", "empty, paused, no pending cleanup or presentation")
             result.putString("probeStatus", "pass")
         } catch (error: Throwable) {

@@ -1,7 +1,5 @@
 package io.ondeviceai.demo
 
-import io.ondeviceai.binding.AndroidMultimodalInputLease
-import io.ondeviceai.binding.AndroidMultimodalInputProvider
 import java.io.File
 import java.io.IOException
 import java.nio.channels.Channels
@@ -13,7 +11,7 @@ import java.nio.file.StandardOpenOption.WRITE
 import java.util.UUID
 
 /** Host-owned bounded private copies; media decoding belongs to the backend. */
-class MultimodalInputStore(private val directory: File, private val maxBytes: Long = 32L * 1024 * 1024) : AndroidMultimodalInputProvider {
+class MultimodalInputStore(private val directory: File, private val maxBytes: Long = 32L * 1024 * 1024) {
     private val lock = Any()
     private val entries = mutableMapOf<String, Entry>()
     private var closed = false
@@ -80,12 +78,21 @@ class MultimodalInputStore(private val directory: File, private val maxBytes: Lo
         }
     }
 
-    override fun acquire(reference: String): AndroidMultimodalInputLease = synchronized(lock) {
+    interface Lease {
+        val file: File
+        suspend fun release()
+    }
+
+    fun filePath(reference: String): String? = synchronized(lock) {
+        if (closed) null else entries[reference]?.takeIf { it.selected }?.file?.absolutePath
+    }
+
+    fun acquire(reference: String): Lease = synchronized(lock) {
         check(!closed) { "Input store is closed" }
         val entry = entries[reference]
         require(entry != null && entry.selected) { "Unknown input reference" }
         entry.leases++
-        object : AndroidMultimodalInputLease {
+        object : Lease {
             override val file = entry.file
             private var released = false
 

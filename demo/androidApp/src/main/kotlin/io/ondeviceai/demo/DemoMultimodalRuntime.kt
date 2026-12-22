@@ -1,8 +1,6 @@
 package io.ondeviceai.demo
 
-import io.ondeviceai.binding.MultimodalBridge
-
 internal data class DemoMultimodalRuntime(
-    val bridge: MultimodalBridge,
+    val availabilityMessage: String = "当前构建未接入多模态后端",
     val modelSetup: MultimodalModelSetupDemoActions? = null,
 )

@@ -68,3 +68,39 @@ fun createIosSpeechClient(defaultAsrLocale: String = "zh-CN"): SpeechClient =
 
 fun createIosVoiceEffectsClient(outputDirPath: String?): VoiceEffectsClient =
     VoiceEffectsClient.create(context = OnDeviceAIContext(), outputDirPath = outputDirPath)
+
+fun createIosFaceViewModel(
+    resolveInputPath: (String) -> String?,
+    onInputFinished: (String) -> Unit,
+): FaceViewModel = FaceViewModel(
+    client = createIosFaceClient(),
+    resolveInputPath = resolveInputPath,
+    onInputFinished = onInputFinished,
+    defaultBackendId = "apple.vision.face",
+)
+
+fun createIosVideoViewModel(
+    outputDirPath: String?,
+    resolveInputPath: (String) -> String?,
+): VideoViewModel = VideoViewModel(
+    client = createIosVideoClient(outputDirPath),
+    resolveInputPath = resolveInputPath,
+)
+
+fun createIosSpeechViewModel(
+    defaultAsrLocale: String = "zh-CN",
+    resolveAudioPath: (String) -> String?,
+): SpeechViewModel = SpeechViewModel(
+    client = createIosSpeechClient(defaultAsrLocale),
+    resolveAudioPath = resolveAudioPath,
+    supportsFileInput = true,
+    supportsMicrophoneInput = true,
+)
+
+fun createIosVoiceEffectsViewModel(
+    outputDirPath: String?,
+    resolveInputPath: (String) -> String?,
+): VoiceEffectsViewModel = VoiceEffectsViewModel(
+    client = createIosVoiceEffectsClient(outputDirPath),
+    resolveInputPath = resolveInputPath,
+)

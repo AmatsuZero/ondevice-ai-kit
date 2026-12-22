@@ -1,15 +1,13 @@
 package io.ondeviceai.demo
 
-import io.ondeviceai.binding.AndroidVideoInputLease
-import io.ondeviceai.binding.AndroidVideoInputProvider
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.util.UUID
 
-/** Private media imports survive selection retirement until the processing lease is released. */
-class VideoInputStore(private val root: File, private val maxBytes: Long = 256L * 1024 * 1024) : AndroidVideoInputProvider {
+/** Private media imports survive selection retirement until removed or closed. */
+class VideoInputStore(private val root: File, private val maxBytes: Long = 256L * 1024 * 1024) {
     data class Input(val reference: String, val displayName: String)
     private class Entry(val file: File, var readers: Int = 0, var retired: Boolean = false)
     private val entries = mutableMapOf<String, Entry>()
@@ -50,14 +48,19 @@ class VideoInputStore(private val root: File, private val maxBytes: Long = 256L 
             }
         }
     }
+    interface Lease {
+        val file: File
+        suspend fun release()
+    }
+
     @Synchronized fun filePath(reference: String): String? =
         if (closed) null else entries[reference]?.takeUnless { it.retired }?.file?.absolutePath
 
-    @Synchronized override fun acquire(reference: String): AndroidVideoInputLease {
+    @Synchronized fun acquire(reference: String): Lease {
         check(!closed)
         val entry = checkNotNull(entries[reference]?.takeUnless { it.retired }) { "unknown video input" }
         entry.readers++
-        return object : AndroidVideoInputLease {
+        return object : Lease {
             override val file = entry.file
             private var released = false
             override suspend fun release() = synchronized(this@VideoInputStore) {
@@ -65,6 +68,7 @@ class VideoInputStore(private val root: File, private val maxBytes: Long = 256L 
             }
         }
     }
+
     @Synchronized fun remove(reference: String) { entries[reference]?.let { it.retired = true; collect(reference, it) } }
     @Synchronized fun close() {
         closed = true

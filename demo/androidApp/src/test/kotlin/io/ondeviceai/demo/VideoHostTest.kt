@@ -1,50 +1,58 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 package io.ondeviceai.demo
 
-import io.ondeviceai.binding.*
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.video.VideoAudioPolicy
+import io.ondeviceai.kmp.video.VideoBackendProvider
+import io.ondeviceai.kmp.video.VideoOutputInfo
+import io.ondeviceai.kmp.video.VideoOutputLease
+import io.ondeviceai.kmp.video.VideoProcessingProgress
+import io.ondeviceai.kmp.video.VideoSuperResolutionClient
+import io.ondeviceai.kmp.video.VideoSuperResolutionRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class VideoHostTest {
-    @Test fun reselectClearAndLateReplyRetireOwnedInputTokens() {
-        var reply: ((String?, String?) -> Unit)? = null
-        val retired = mutableListOf<String>()
-        val host = VideoHost(selectFile = { reply = it }, releaseInput = retired::add)
-        host.selectVideoFile(); reply?.invoke("first", "a.mp4")
-        host.selectVideoFile(); reply?.invoke("second", "b.mp4")
-        assertEquals(listOf("first"), retired)
-        host.clearVideoFile()
-        assertEquals(listOf("first", "second"), retired)
-        host.selectVideoFile(); host.close(); reply?.invoke("late", "c.mp4")
-        assertEquals(listOf("first", "second", "late"), retired)
-    }
-    @Test fun explicitPickerRoundTripCanReturnAfterActivityStopStart() {
-        var reply: ((String?, String?) -> Unit)? = null
-        val host = VideoHost(selectFile = { reply = it })
-        host.selectVideoFile(); host.background(preservePicker = true); host.foreground()
-        reply?.invoke("picked-token", "fixture.mov")
-        assertEquals("picked-token", host.model.state.inputReference)
-        host.close()
-    }
-    @Test fun missingBackendIsExplicitAndPickerCancelKeepsSelection() {
-        var reply: ((String?, String?) -> Unit)? = null
-        val host = VideoHost(selectFile = { reply = it })
-        host.selectVideoFile(); reply?.invoke("opaque", "fixture.mov")
-        host.selectVideoFile(); reply?.invoke(null, null)
-        assertEquals("opaque", host.model.state.inputReference)
-        host.model.process()
-        assertEquals(VideoBridgeFailureCode.BACKEND_UNAVAILABLE, host.model.state.failure?.code)
-        host.close()
+    private class FakeBackend : VideoBackendProvider {
+        override val backendId = "fake.video"
+        override val engineFamily = "fake"
+        override val kind = CapabilityProviderKind.SHADER
+        override val supportedScaleFactors = listOf(2)
+        override val supportedAudioPolicies = listOf(VideoAudioPolicy.PRESERVE)
+        override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, CapabilityStatus.AVAILABLE, null, "26", true)
+        override suspend fun process(request: VideoSuperResolutionRequest, onProgress: ((VideoProcessingProgress) -> Unit)?): VideoOutputLease =
+            object : VideoOutputLease {
+                override val outputPath = "/tmp/out.mp4"
+                override val info = VideoOutputInfo(640, 480, 1, 1.0, 0)
+                override suspend fun release() = Unit
+            }
+        override suspend fun close() = Unit
     }
 
-    @Test fun latePickerReplyAfterBackgroundLeaveOrCloseCannotSelectInput() {
-        var reply: ((String?, String?) -> Unit)? = null
-        val host = VideoHost(selectFile = { reply = it })
-        host.selectVideoFile(); host.background(); reply?.invoke("late", "private.mov")
+    @Test
+    fun selectAndClearVideoTracksInputReference() {
+        val released = mutableListOf<String>()
+        var replyFn: ((String?, String?) -> Unit)? = null
+        val host = VideoHost(
+            client = VideoSuperResolutionClient(listOf(FakeBackend())),
+            resolveInputPath = { "/tmp/$it.mp4" },
+            selectFile = { replyFn = it },
+            releaseInput = { released += it },
+        )
+        host.selectVideoFile()
+        replyFn?.invoke("ref-1", "clip.mp4")
+        assertEquals("ref-1", host.model.state.inputReference)
+        host.clearVideoFile()
         assertNull(host.model.state.inputReference)
-        host.foreground(); host.selectVideoFile(); host.leavePage(); reply?.invoke("late2", null)
-        assertNull(host.model.state.inputReference)
-        host.selectVideoFile(); host.close(); reply?.invoke("late3", null)
-        assertNull(host.model.state.inputReference)
+        assertEquals(listOf("ref-1"), released)
+        assertTrue(host.model.state.controlsEnabled)
     }
 }

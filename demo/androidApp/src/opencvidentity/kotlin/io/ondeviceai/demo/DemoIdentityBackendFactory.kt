@@ -30,7 +30,6 @@ private class OpenCvIdentityDemoRuntime(
     private var closed = false
     private var opening = false
     private var job: Job? = null
-    private var session: OpenCvPrototypeSession? = null
     private val models = ModelStore(File(activity.noBackupFilesDir, "opencv-identity/models"),
         ModelCompatibility(OpenCvIdentityModel.BACKEND_ID, OpenCvIdentityModel.VERSION, Build.VERSION.SDK_INT.toString(),
             Build.SUPPORTED_ABIS.first()))
@@ -73,60 +72,27 @@ private class OpenCvIdentityDemoRuntime(
         }
     }
     override fun importModels() {
-        if (closed || busy || session != null) return
+        if (closed || busy || sessionReady) return
         busy = true
         diagnostics.clear()
         try { launcher.launch(arrayOf("application/zip", "application/octet-stream")) }
         catch (_: Exception) { busy = false; setupStatus = "无法打开模型选择器" }
     }
     override fun enableLocalEnrollment() {
-        if (closed || busy || !modelReady || session != null) return
-        busy = true; opening = true
-        job = scope.launch {
-            var opened: OpenCvPrototypeSession? = null
-            try {
-                setupStatus = "正在打开本机注册会话…"
-                diagnostics.clear()
-                opened = OpenCvPrototypeSession.open(activity, models, diagnostics::report)
-                ensureActive()
-                if (closed) return@launch
-                configure(opened.bridge, opened.configuration, opened::probe)
-                session = opened; opened = null
-                sessionReady = true
-                setupStatus = "本机注册已启用（30 分钟）；验证、识别和 PAD 待校准"
-            } catch (error: CancellationException) { setupStatus = "本机注册启用已取消"; throw error }
-            catch (failure: Exception) {
-                if (diagnostics.latest == null) diagnostics.report(OpenCvIdentityDiagnostic.from(OpenCvIdentityStage.SESSION, failure))
-                setupStatus = diagnostics.message ?: "本机注册准备失败"
-            }
-            finally {
-                opened?.deleteAndClose()
-                busy = false; opening = false
-            }
-        }
+        if (closed || busy || !modelReady) return
+        setupStatus = OpenCvPrototypeSession.status
     }
     override fun deleteLocalEnrollment() {
         if (closed || busy) return
-        val previous = session ?: return
-        busy = true
         reset()
-        cleanupScope.launch {
-            try {
-                previous.deleteAndClose()
-                withContext(Dispatchers.Main) {
-                    diagnostics.clear(); session = null; sessionReady = false; setupStatus = "本次注册已删除并停用"
-                }
-            } catch (_: Exception) { withContext(Dispatchers.Main) { setupStatus = "删除未完成，模型保持停用" } }
-            finally { withContext(Dispatchers.Main) { busy = false } }
-        }
+        sessionReady = false
+        setupStatus = "本机注册已停用"
     }
     override fun stop() { if (opening) job?.cancel() }
     override fun close() {
         if (closed) return
         closed = true; job?.cancel()
-        val previous = session; session = null
-        if (previous != null) cleanupScope.launch { try { previous.deleteAndClose() } finally { cleanupScope.cancel() } }
-        else cleanupScope.cancel()
+        cleanupScope.cancel()
     }
 }
 

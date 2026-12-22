@@ -116,7 +116,7 @@ dependencies {
  implementation("androidx.camera:camera-camera2:1.5.1")
  implementation("androidx.camera:camera-lifecycle:1.5.1")
  implementation("androidx.camera:camera-view:1.5.1")
- implementation(project(":demo:shared"));implementation(project(":kmp-binding"));implementation(project(":android:backend-mlkit"))
+ implementation(project(":demo:shared"));implementation(project(":android:backend-mlkit"))
  implementation("androidx.activity:activity-compose:1.12.4")
  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
  implementation(project(":android:speech"))
