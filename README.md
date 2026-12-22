@@ -14,7 +14,7 @@
 
 ## KMP SDK 模块一览
 
-> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.3.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；详见 [kmp/README.md](kmp/README.md)。
+> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.4.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；详见 [kmp/README.md](kmp/README.md)。
 
 | Gradle 模块 | Maven 坐标 | 能力说明 | Android 后端 | iOS 后端（内嵌静态库） |
 | --- | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ dependencyResolutionManagement {
 ### 2. 按需添加依赖（`commonMain`）
 
 ```kotlin
-val odaiVersion = "0.3.0-SNAPSHOT" // 以实际发布版本为准（联调快照或正式版）
+val odaiVersion = "0.4.0-SNAPSHOT" // 以实际发布版本为准（联调快照或正式版）
 
 kotlin {
     sourceSets {
@@ -162,7 +162,7 @@ ondevice-ai-kit/
 
 # 2. SDK 全量验证 / 分发演练
 ./scripts/verify-kmp-sdk.sh
-./scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run
+./scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 
 # 3. 平台与离线测试
 make test-offline           # 离线纯 Python 测试（tools/ci-pure-tests.txt）

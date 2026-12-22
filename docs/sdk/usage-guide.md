@@ -18,7 +18,7 @@
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        // 1) 快照联调仓（0.3.0-SNAPSHOT）
+        // 1) 快照联调仓（0.4.0-SNAPSHOT）
         maven {
             url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
             content { includeGroup("io.ondeviceai") }
@@ -54,7 +54,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 // shared/build.gradle.kts
-val odaiVersion = "0.3.0-SNAPSHOT"
+val odaiVersion = "0.4.0-SNAPSHOT"
 
 kotlin {
     sourceSets {
@@ -426,7 +426,7 @@ bash scripts/verify-kmp-sdk.sh
 ```sh
 # 统一版本号打包全部 24 模块（60 坐标）到 build/nexus-staging/<ver>，
 # 校验正式版零 -SNAPSHOT 泄漏并用 examples/kmp-consumer 离线消费验证
-bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run
+bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 ```
 
 ### 6.3 上传至 UGreen 私有 Nexus
@@ -435,7 +435,7 @@ bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run
 # 上传凭据必须由运行环境通过环境变量注入；不要写入仓库、文档或命令历史。
 
 # 快照版本自动路由至 maven-ugreenhome-snapshot
-bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --upload
+bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --upload
 
 # 正式版本自动路由至 maven-ugreenhome-release（不可覆盖已发布版本，无删除权限）
 bash scripts/publish-kmp-nexus.sh --version 0.2.0 --upload
@@ -447,7 +447,7 @@ bash scripts/publish-kmp-nexus.sh --version 0.2.0 --upload
 ./gradlew -p examples/kmp-consumer \
   :testAndroidHostTest :iosSimulatorArm64Test \
   :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
-  -PuseNexusRepo=true -PodaiSdkVersion=0.3.0-SNAPSHOT --refresh-dependencies
+  -PuseNexusRepo=true -PodaiSdkVersion=0.4.0-SNAPSHOT --refresh-dependencies
 ```
 
 ---

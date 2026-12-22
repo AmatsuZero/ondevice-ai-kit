@@ -1,6 +1,6 @@
 # OnDevice AI Kit — KMP SDK API 参考手册
 
-> 对应版本：`0.3.0-SNAPSHOT` / `0.2.0+`（Maven Group：`io.ondeviceai`）。所有签名均与 `kmp/*/src/commonMain` 源码严格一致。
+> 对应版本：`0.4.0-SNAPSHOT` / `0.4.0+`（Maven Group：`io.ondeviceai`）。所有签名均与 `kmp/*/src/commonMain` 源码严格一致。
 
 ---
 

@@ -1,4 +1,4 @@
-# OnDevice AI Kit — KMP SDK (`0.3.0-SNAPSHOT`)
+# OnDevice AI Kit — KMP SDK (`0.4.0-SNAPSHOT`)
 
 面向 **KMP 业务工程** 的零 Swift 胶水多平台 SDK 门面与发布工程。
 
@@ -17,18 +17,18 @@
 
 | Gradle 模块 | Maven 坐标 | 说明 |
 | --- | --- | --- |
-| `:kmp:kmp-core` | `io.ondeviceai:kmp-core:0.3.0-SNAPSHOT` | `OnDeviceAIContext`、`CapabilityProviderKind`、`BackendPreference`、`BackendResolver`、`OnDeviceAIError` 与通用逐帧 `FrameBuffer` / `FrameSRBackend` 契约 |
-| `:kmp:kmp-video` | `io.ondeviceai:kmp-video:0.3.0-SNAPSHOT` | 离线视频门面 `VideoSuperResolutionClient` 与异步逐帧门面 `FrameSRClient`（帧 lease、超时回退、generation 过期丢弃） |
-| `:kmp:kmp-video-cunny` | `io.ondeviceai:kmp-video-cunny:0.3.0-SNAPSHOT` | 双端 CuNNy 2× 离线视频文件超分后端（`backendId = "cunny.x2"`, `kind = SHADER`）：iOS 使用 Metal + `AVAssetReader`/`AVAssetWriter`，Android 使用 GLES 3.1 + 离屏 EGL + `MediaCodec`/`MediaMuxer` |
-| `:kmp:kmp-video-litert` | `io.ondeviceai:kmp-video-litert:0.3.0-SNAPSHOT` | 可选 Android LiteRT ESRGAN 4× 模型后端插件（`kind = MODEL`，iOS 返回 `null`） |
-| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.3.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController`（支持 `SYSTEM` / `SHADER(cunny, spatial)` / `MODEL(litert)` 动态注册与代次帧序守卫）；Android 内置 GLES `GlesCuNNyShaderEngine` + `.comp`，iOS 内置 Metal CuNNy/Spatial 着色器与探测 |
-| `:kmp:kmp-face` | `io.ondeviceai:kmp-face:0.3.0-SNAPSHOT` | 人脸检测门面 `FaceDetectionClient`，iOS 内置 `apple.vision.face` 系统后端 |
-| `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit:0.3.0-SNAPSHOT` | 可选 Android bundled ML Kit 人脸检测插件（`kind = MODEL`，iOS 返回 `null`） |
-| `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech:0.3.0-SNAPSHOT` | 语音 TTS / ASR（文件 + 实时麦克风）门面 `SpeechClient`（支持 `finishMicrophone()`），iOS 内置 `apple.avspeech` 与 `apple.speech.recognizer` 系统后端 |
-| `:kmp:kmp-speech-system` | `io.ondeviceai:kmp-speech-system:0.3.0-SNAPSHOT` | 可选 Android 系统 TTS / 离线 ASR 后端插件（`kind = SYSTEM`，iOS 返回 `null`） |
-| `:kmp:kmp-voice-effects` | `io.ondeviceai:kmp-voice-effects:0.3.0-SNAPSHOT` | 多后端离线变声门面 `VoiceEffectsClient`，Android 内置 `android.windowed-pitch`（DSP），iOS 内置 `apple.time-pitch`（SYSTEM），支持按 `BackendPreference` 挂载 AI 变声模型 |
-| `:kmp:kmp-multimodal` | `io.ondeviceai:kmp-multimodal:0.3.0-SNAPSHOT` | 图文/视频多模态问答门面 `MultimodalClient`（流式 `Flow` + 显式后端选择），核心包零重型模型依赖 |
-| `:kmp:kmp-identity` | `io.ondeviceai:kmp-identity:0.3.0-SNAPSHOT` | 人脸身份与活体门面 `IdentityClient`（严格保留默认 `UNVERIFIED` 安全边界，未校准后端拒绝伪造分数） |
+| `:kmp:kmp-core` | `io.ondeviceai:kmp-core:0.4.0-SNAPSHOT` | `OnDeviceAIContext`、`CapabilityProviderKind`、`BackendPreference`、`BackendResolver`、`OnDeviceAIError` 与通用逐帧 `FrameBuffer` / `FrameSRBackend` 契约 |
+| `:kmp:kmp-video` | `io.ondeviceai:kmp-video:0.4.0-SNAPSHOT` | 离线视频门面 `VideoSuperResolutionClient` 与异步逐帧门面 `FrameSRClient`（帧 lease、超时回退、generation 过期丢弃） |
+| `:kmp:kmp-video-cunny` | `io.ondeviceai:kmp-video-cunny:0.4.0-SNAPSHOT` | 双端 CuNNy 2× 离线视频文件超分后端（`backendId = "cunny.x2"`, `kind = SHADER`）：iOS 使用 Metal + `AVAssetReader`/`AVAssetWriter`，Android 使用 GLES 3.1 + 离屏 EGL + `MediaCodec`/`MediaMuxer` |
+| `:kmp:kmp-video-litert` | `io.ondeviceai:kmp-video-litert:0.4.0-SNAPSHOT` | 可选 Android LiteRT ESRGAN 4× 模型后端插件（`kind = MODEL`，iOS 返回 `null`） |
+| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.4.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController`（支持 `SYSTEM` / `SHADER(cunny, spatial)` / `MODEL(litert)` 动态注册与代次帧序守卫）；Android 内置 GLES `GlesCuNNyShaderEngine` + `.comp`，iOS 内置 Metal CuNNy/Spatial 着色器与探测 |
+| `:kmp:kmp-face` | `io.ondeviceai:kmp-face:0.4.0-SNAPSHOT` | 人脸检测门面 `FaceDetectionClient`，iOS 内置 `apple.vision.face` 系统后端 |
+| `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit:0.4.0-SNAPSHOT` | 可选 Android bundled ML Kit 人脸检测插件（`kind = MODEL`，iOS 返回 `null`） |
+| `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech:0.4.0-SNAPSHOT` | 语音 TTS / ASR（文件 + 实时麦克风）门面 `SpeechClient`（支持 `finishMicrophone()`），iOS 内置 `apple.avspeech` 与 `apple.speech.recognizer` 系统后端 |
+| `:kmp:kmp-speech-system` | `io.ondeviceai:kmp-speech-system:0.4.0-SNAPSHOT` | 可选 Android 系统 TTS / 离线 ASR 后端插件（`kind = SYSTEM`，iOS 返回 `null`） |
+| `:kmp:kmp-voice-effects` | `io.ondeviceai:kmp-voice-effects:0.4.0-SNAPSHOT` | 多后端离线变声门面 `VoiceEffectsClient`，Android 内置 `android.windowed-pitch`（DSP），iOS 内置 `apple.time-pitch`（SYSTEM），支持按 `BackendPreference` 挂载 AI 变声模型 |
+| `:kmp:kmp-multimodal` | `io.ondeviceai:kmp-multimodal:0.4.0-SNAPSHOT` | 图文/视频多模态问答门面 `MultimodalClient`（流式 `Flow` + 显式后端选择），核心包零重型模型依赖 |
+| `:kmp:kmp-identity` | `io.ondeviceai:kmp-identity:0.4.0-SNAPSHOT` | 人脸身份与活体门面 `IdentityClient`（严格保留默认 `UNVERIFIED` 安全边界，未校准后端拒绝伪造分数） |
 
 ## 业务方调用示例（`commonMain`，零 Swift）
 
@@ -101,8 +101,8 @@ dependencyResolutionManagement {
 ### 2. 本地全量验证与 Nexus Dry-Run 演练
 
 ```sh
-# SDK 内部本地 Maven 验证（0.3.0-SNAPSHOT；不作为 shared 集成来源）
-./gradlew -PodaiSdkVersion=0.3.0-SNAPSHOT \
+# SDK 内部本地 Maven 验证（0.4.0-SNAPSHOT；不作为 shared 集成来源）
+./gradlew -PodaiSdkVersion=0.4.0-SNAPSHOT \
   :kmp:kmp-core:publishToMavenLocal :kmp:kmp-video:publishToMavenLocal
 
 # 完整 SDK 基线验证
@@ -110,7 +110,7 @@ bash scripts/verify-kmp-sdk.sh
 
 # Nexus 发布前 Dry-Run：统一版本号（含 12 个 Android 依赖 + 12 个 KMP 模块共 60 个坐标），
 # 校验构件闭包和独立消费者对 staging 目录的解析
-bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run
+bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 ```
 
 ### 3. 正式上传至私有 Nexus（本地或 GitLab CI 手动任务 `publish-kmp-nexus`）
@@ -118,7 +118,7 @@ bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --dry-run
 ```sh
 # 上传凭据由运行环境通过环境变量注入，绝不写入仓库、文档或命令历史。
 
-bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --upload
+bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --upload
 ```
 
 > 禁止覆盖已发布的正式版本；修复必须递增版本号。`-SNAPSHOT` 版本默认路由至 `maven-ugreenhome-snapshot`，如需指定其他 hosted 仓库可设置 `ODAI_NEXUS_SNAPSHOT_URL` / `ODAI_NEXUS_RELEASE_URL`（禁止指向 `*-group` 聚合仓）。
@@ -128,5 +128,5 @@ bash scripts/publish-kmp-nexus.sh --version 0.3.0-SNAPSHOT --upload
 ```sh
 ./gradlew -p examples/kmp-consumer :testAndroidHostTest :iosSimulatorArm64Test \
   :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
-  -PuseNexusRepo=true -PodaiSdkVersion=0.3.0-SNAPSHOT
+  -PuseNexusRepo=true -PodaiSdkVersion=0.4.0-SNAPSHOT
 ```
