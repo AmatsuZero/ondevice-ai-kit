@@ -1,7 +1,6 @@
 package io.ondeviceai.realtimesr
 
-import io.ondeviceai.binding.RealtimeSRMode
-import io.ondeviceai.binding.RealtimeSRStatus
+import io.ondeviceai.kmp.realtimesr.RealtimeSRStatus
 
 /** Open-result state is separate from display-confirmed frame state. */
 internal class PlaybackOpenState {
@@ -35,7 +34,9 @@ internal class PlaybackOpenState {
         error = null
     }
 
-    @Synchronized fun status(selected: RealtimeSRMode, confirmed: RealtimeSRStatus): RealtimeSRStatus =
-        confirmed.copy(fellBackToOriginal = confirmed.fellBackToOriginal ||
-            (directOutput && selected != RealtimeSRMode.ORIGINAL))
+    @Synchronized fun status(selected: PlaybackMode, confirmed: RealtimeSRStatus): RealtimeSRStatus =
+        confirmed.copy(
+            fellBackToOriginal = confirmed.fellBackToOriginal ||
+                (directOutput && selected != PlaybackMode.ORIGINAL),
+        )
 }

@@ -6,9 +6,16 @@ import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
-import io.ondeviceai.binding.RealtimeSRBackend
-import io.ondeviceai.binding.RealtimeSRMode
-import io.ondeviceai.binding.RealtimeVideoSR
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.core.UnavailableReason
+import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
+import io.ondeviceai.kmp.realtimesr.RealtimeSRRendererHost
+import io.ondeviceai.kmp.realtimesr.RealtimeSRSelectionOutcome
+import io.ondeviceai.kmp.realtimesr.RealtimeSRStatus
+import io.ondeviceai.kmp.realtimesr.RealtimeSuperResolutionController
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,38 +45,56 @@ class RealtimePlaybackSession(
         wasPlaying = true
         isPlaying = false
         lastAcceptedOrdinal = -1L
-        host.select(policy.mode)
+        resetRendererForMode(currentMode)
         requestOpen()
     }
 
-    fun selectMode(mode: PlaybackMode) {
-        val sameMode = policy.mode == mode
+    fun selectMode(mode: PlaybackMode): Boolean {
+        val sameMode = currentMode == mode
         val keepPreview = !isPlaying
         keepPreviewOnModeChange = keepPreview
+        val accepted: Boolean
         try {
-            val accepted = playbackControl.selectMode(
-                when (mode) {
-                    PlaybackMode.ORIGINAL -> RealtimeSRMode.ORIGINAL
-                    PlaybackMode.AUTO -> RealtimeSRMode.AUTO
-                    PlaybackMode.CUNNY -> RealtimeSRMode.CUNNY
-                    PlaybackMode.SPATIAL -> RealtimeSRMode.SPATIAL
+            if (mode == PlaybackMode.ORIGINAL) {
+                val outcome = controller.disable()
+                accepted = outcome is RealtimeSRSelectionOutcome.Disabled
+                if (accepted) {
+                    currentMode = PlaybackMode.ORIGINAL
+                    if (sameMode && keepPreview) resetRendererForMode(PlaybackMode.ORIGINAL)
                 }
-            )
-            if (accepted && sameMode && keepPreview) host.select(mode)
+            } else {
+                val preference = when (mode) {
+                    PlaybackMode.AUTO -> BackendPreference.Explicit(RealtimeSRBackends.CUNNY)
+                    PlaybackMode.CUNNY -> BackendPreference.Explicit(RealtimeSRBackends.CUNNY)
+                    PlaybackMode.SPATIAL -> BackendPreference.Explicit(RealtimeSRBackends.SPATIAL)
+                    PlaybackMode.ORIGINAL -> error("unreachable")
+                }
+                val previousMode = currentMode
+                val outcome = controller.select(preference)
+                accepted = outcome is RealtimeSRSelectionOutcome.Applied
+                if (accepted) {
+                    currentMode = mode
+                    if (previousMode != mode && (sameMode || keepPreview || outcome.generation == activeGeneration)) {
+                        resetRendererForMode(mode)
+                    } else if (sameMode && keepPreview) {
+                        resetRendererForMode(mode)
+                    }
+                }
+            }
         } finally {
             keepPreviewOnModeChange = false
         }
         refreshStatus()
+        return accepted
     }
 
-    private val policy = PresentationPolicy()
     private val autoCadence = AutoCadence()
     @Volatile private var autoCoolingDown = false
+    @Volatile private var currentMode: PlaybackMode = PlaybackMode.ORIGINAL
     private val main = Handler(android.os.Looper.getMainLooper())
     private lateinit var worker: Handler
     private lateinit var workerThread: HandlerThread
-    private lateinit var host: AndroidRealtimeSRHost
-    private val playbackControl by lazy { RealtimeVideoSR(host) }
+    private lateinit var controller: RealtimeSuperResolutionController
     @Volatile private var sourceUri: Uri? = null
     @Volatile private var outputSurface: Surface? = null
     @Volatile private var codecPlayer: CodecPlayer? = null
@@ -100,7 +125,7 @@ class RealtimePlaybackSession(
     private val swapLock = Any()
     private data class Swap(
         val eglFrameId: String,
-        val backend: RealtimeSRBackend,
+        val backendId: String?,
         val enhancement: Boolean,
         val submittedNs: Long
     )
@@ -111,30 +136,73 @@ class RealtimePlaybackSession(
     init {
         workerThread = HandlerThread("player-host").also { it.start() }
         worker = Handler(workerThread.looper)
-        host = AndroidRealtimeSRHost(policy, rendererSwitch = RendererSwitch { mode, generation ->
-            val keepPreview = keepPreviewOnModeChange
-            if (!keepPreview) pausedPreviewPtsUs = null
-            activeGeneration = generation
-            autoCadence.reset(generation)
-            synchronized(swapLock) { swaps.clear() }
-            worker.post {
-                synchronized(rendererLock) {
-                    val current = renderer
-                    current?.reset(generation, keepPreview)
-                    if (keepPreview && current != null) {
-                        val enhance = mode != PlaybackMode.ORIGINAL &&
-                            inputEligibility.eligible
-                        current.redrawPaused(
-                            generation,
-                            enhance,
-                            spatial = mode == PlaybackMode.SPATIAL && enhance
-                        )
-                    }
+        val rendererHost = object : RealtimeSRRendererHost {
+            override fun registeredBackends(): List<CapabilityBackendInfo> {
+                val available = !useDirectOutput() && enhancementAvailable
+                val status = if (available) CapabilityStatus.AVAILABLE else CapabilityStatus.UNAVAILABLE
+                val reason = if (available) null else UnavailableReason.UNSUPPORTED_DEVICE
+                return listOf(
+                    CapabilityBackendInfo(
+                        backendId = RealtimeSRBackends.CUNNY,
+                        engineFamily = RealtimeSRBackends.FAMILY_CUNNY,
+                        kind = CapabilityProviderKind.SHADER,
+                        status = status,
+                        unavailableReason = reason,
+                        minimumOS = "26",
+                        offline = true,
+                    ),
+                    CapabilityBackendInfo(
+                        backendId = RealtimeSRBackends.SPATIAL,
+                        engineFamily = RealtimeSRBackends.FAMILY_SPATIAL,
+                        kind = CapabilityProviderKind.SHADER,
+                        status = status,
+                        unavailableReason = reason,
+                        minimumOS = "26",
+                        offline = true,
+                    ),
+                )
+            }
+
+            override fun applyBackend(backendId: String?, generation: Long): Boolean {
+                val mode = when (backendId) {
+                    RealtimeSRBackends.SPATIAL -> PlaybackMode.SPATIAL
+                    RealtimeSRBackends.CUNNY -> if (currentMode == PlaybackMode.AUTO) PlaybackMode.AUTO else PlaybackMode.CUNNY
+                    null -> PlaybackMode.ORIGINAL
+                    else -> return false
+                }
+                scheduleRendererReset(mode, generation)
+                return true
+            }
+        }
+        controller = RealtimeSuperResolutionController(rendererHost)
+        refreshStatus()
+    }
+
+    private fun resetRendererForMode(mode: PlaybackMode) {
+        val nextGeneration = controller.status().generation
+        scheduleRendererReset(mode, nextGeneration)
+    }
+
+    private fun scheduleRendererReset(mode: PlaybackMode, generation: Long) {
+        val keepPreview = keepPreviewOnModeChange
+        if (!keepPreview) pausedPreviewPtsUs = null
+        activeGeneration = generation
+        autoCadence.reset(generation)
+        synchronized(swapLock) { swaps.clear() }
+        worker.post {
+            synchronized(rendererLock) {
+                val current = renderer
+                current?.reset(generation, keepPreview)
+                if (keepPreview && current != null) {
+                    val enhance = mode != PlaybackMode.ORIGINAL && inputEligibility.eligible
+                    current.redrawPaused(
+                        generation,
+                        enhance,
+                        spatial = mode == PlaybackMode.SPATIAL && enhance,
+                    )
                 }
             }
-            refreshStatus()
-        })
-        host.isModeAvailable = { it == PlaybackMode.ORIGINAL || (!useDirectOutput() && enhancementAvailable) }
+        }
         refreshStatus()
     }
 
@@ -201,7 +269,7 @@ class RealtimePlaybackSession(
         refreshStatus()
         val uri = sourceUri ?: return
         val surface = outputSurface?.takeIf { it.isValid } ?: return
-        host.select(policy.mode)
+        resetRendererForMode(currentMode)
         val request = openState.begin()
         val token = ++codecEpoch
         worker.post {
@@ -282,7 +350,7 @@ class RealtimePlaybackSession(
         pausedPreviewPtsUs = null
         isPlaying = false
         refreshStatus()
-        host.select(policy.mode)
+        resetRendererForMode(currentMode)
         openState.begin()
         ++codecEpoch
         pendingCloses.incrementAndGet()
@@ -345,7 +413,7 @@ class RealtimePlaybackSession(
                 val ordinal = maxOf(nominal, lastAcceptedOrdinal + 1L).coerceAtMost(Int.MAX_VALUE.toLong())
                 val id = FrameId(generation, 0, ordinal.toInt())
                 val current = renderer
-                val mode = policy.mode
+                val mode = currentMode
                 val requestedEnhancement = mode != PlaybackMode.ORIGINAL && inputEligibility.eligible
                 val autoAllowed = mode != PlaybackMode.AUTO ||
                     autoCadence.shouldTry(generation, System.nanoTime())
@@ -399,13 +467,13 @@ class RealtimePlaybackSession(
     private fun rendererEvent(id: FrameId, stage: String, fields: Map<String, Any?>) {
         if (id.generation != activeGeneration) return
         val normalized = stage.lowercase(Locale.ROOT)
-        if (normalized == "swap" && fields["pausedPreview"] != true && policy.mode == PlaybackMode.AUTO) {
+        if (normalized == "swap" && fields["pausedPreview"] != true && currentMode == PlaybackMode.AUTO) {
             val reason = fields["reason"] as? String
             val nowNs = System.nanoTime()
             autoCadence.record(
                 id.generation,
                 fields["enhancementRequested"] as? Boolean ?: false,
-                parseBackend(fields["submittedBackend"])?.name,
+                parseBackendLabel(fields["submittedBackend"]),
                 reason,
                 nowNs,
                 late = reason?.contains("late", ignoreCase = true) == true
@@ -423,8 +491,10 @@ class RealtimePlaybackSession(
         }
         if (normalized.contains("swap")) {
             val eglId = fields["eglFrameId"]?.toString()
-            val backend = parseBackend(fields["submittedBackend"]) ?: parseBackend(fields["backend"])
-            if (eglId != null && backend != null && fields["reason"] != "swap_failed") {
+            val rawBackend = fields["submittedBackend"] ?: fields["backend"]
+            val backendId = parseBackendId(rawBackend)
+            val backendKnown = parseBackendLabel(rawBackend) != null
+            if (eglId != null && backendKnown && fields["reason"] != "swap_failed") {
                 synchronized(swapLock) {
                     val nowNs = System.nanoTime()
                     pruneSwaps(nowNs)
@@ -437,9 +507,9 @@ class RealtimePlaybackSession(
                     }
                     swaps[id] = Swap(
                         eglId,
-                        backend,
+                        backendId,
                         fields["enhancementRequested"] as? Boolean ?: (
-                            backend == RealtimeSRBackend.CUNNY || backend == RealtimeSRBackend.SPATIAL
+                            backendId == RealtimeSRBackends.CUNNY || backendId == RealtimeSRBackends.SPATIAL
                         ),
                         nowNs
                     )
@@ -458,15 +528,15 @@ class RealtimePlaybackSession(
                     }
                 }
                 if (matchedSwap != null && matchedSwap.first == id && id.generation == activeGeneration &&
-                    host.onPresented(
+                    controller.reportPresented(
                         matchedSwap.first.generation,
                         matchedSwap.first.sourceOrdinal.toLong(),
-                        matchedSwap.second.backend,
-                        matchedSwap.second.enhancement
+                        matchedSwap.second.backendId,
+                        matchedSwap.second.enhancement,
                     )
                 ) {
-                    srRendererUsed = matchedSwap.second.backend == RealtimeSRBackend.CUNNY ||
-                        matchedSwap.second.backend == RealtimeSRBackend.SPATIAL
+                    srRendererUsed = matchedSwap.second.backendId == RealtimeSRBackends.CUNNY ||
+                        matchedSwap.second.backendId == RealtimeSRBackends.SPATIAL
                     main.post {
                         if (matchedSwap.first == id && id.generation == activeGeneration) refreshStatus()
                     }
@@ -477,10 +547,10 @@ class RealtimePlaybackSession(
     }
 
     private fun updateAutoCooldown(generation: Long, coolingDown: Boolean) {
-        if (generation != activeGeneration || policy.mode != PlaybackMode.AUTO || autoCoolingDown == coolingDown) return
+        if (generation != activeGeneration || currentMode != PlaybackMode.AUTO || autoCoolingDown == coolingDown) return
         autoCoolingDown = coolingDown
         main.post {
-            if (generation == activeGeneration && policy.mode == PlaybackMode.AUTO) refreshStatus()
+            if (generation == activeGeneration && currentMode == PlaybackMode.AUTO) refreshStatus()
         }
     }
 
@@ -491,32 +561,42 @@ class RealtimePlaybackSession(
         }
     }
 
-    private fun parseBackend(value: Any?): RealtimeSRBackend? = when (value) {
-        is RealtimeSRBackend -> value
-        is String -> runCatching { RealtimeSRBackend.valueOf(value.uppercase(Locale.ROOT)) }.getOrNull()
+    private fun parseBackendLabel(value: Any?): String? = when (val raw = value?.toString()?.uppercase(Locale.ROOT)) {
+        "ORIGINAL", "CUNNY", "SPATIAL", "SYSTEM", "LITERT" -> raw
+        else -> when (value?.toString()) {
+            RealtimeSRBackends.CUNNY -> "CUNNY"
+            RealtimeSRBackends.SPATIAL -> "SPATIAL"
+            RealtimeSRBackends.SYSTEM -> "SYSTEM"
+            RealtimeSRBackends.LITERT -> "LITERT"
+            else -> null
+        }
+    }
+
+    private fun parseBackendId(value: Any?): String? = when (parseBackendLabel(value)) {
+        "CUNNY" -> RealtimeSRBackends.CUNNY
+        "SPATIAL" -> RealtimeSRBackends.SPATIAL
+        "SYSTEM" -> RealtimeSRBackends.SYSTEM
+        "LITERT" -> RealtimeSRBackends.LITERT
         else -> null
     }
 
     var statusText: String = "尚未选择视频"
         private set
     val hasVideo: Boolean get() = sourceUri != null
-    val supportedModes get() = playbackControl.supportedModes()
-    val selectedMode get() = playbackControl.selectedMode() ?: RealtimeSRMode.ORIGINAL
-    val srStatus get() = openState.status(selectedMode, playbackControl.status())
+    val supportedModes: List<PlaybackMode>
+        get() = buildList {
+            add(PlaybackMode.ORIGINAL)
+            if (!useDirectOutput() && enhancementAvailable) {
+                add(PlaybackMode.AUTO)
+                add(PlaybackMode.CUNNY)
+                add(PlaybackMode.SPATIAL)
+            }
+        }
+    val selectedMode: PlaybackMode get() = currentMode
+    val srStatus: RealtimeSRStatus get() = openState.status(selectedMode, controller.status())
     var srRendererUsed = false
         private set
     val cleanupPending: Boolean get() = pendingCloses.get() != 0
-
-    fun selectRealtimeMode(mode: RealtimeSRMode): Boolean {
-        if (mode !in supportedModes) return false
-        selectMode(when (mode) {
-            RealtimeSRMode.AUTO -> PlaybackMode.AUTO
-            RealtimeSRMode.CUNNY -> PlaybackMode.CUNNY
-            RealtimeSRMode.SPATIAL -> PlaybackMode.SPATIAL
-            else -> PlaybackMode.ORIGINAL
-        })
-        return true
-    }
 
     fun togglePlayback() {
         if (!hasVideo) return
@@ -539,7 +619,7 @@ class RealtimePlaybackSession(
 
     fun seekTo(targetUs: Long) {
         savedMediaUs = targetUs.coerceAtLeast(0L)
-        host.select(policy.mode)
+        resetRendererForMode(currentMode)
         requestOpen()
     }
 
@@ -556,17 +636,19 @@ class RealtimePlaybackSession(
         mediaPositionUs = 0L
         durationUs = 0L
         renderer?.disarmPresentation()
-        host.select(PlaybackMode.ORIGINAL)
+        controller.disable()
+        currentMode = PlaybackMode.ORIGINAL
+        resetRendererForMode(PlaybackMode.ORIGINAL)
         closeSession()
     }
 
     private fun refreshStatus() {
-        if (!::host.isInitialized) return
+        if (!::controller.isInitialized) return
         statusText = if (sourceUri == null) "尚未选择视频" else
             (openState.error ?: if (isPlaying) "播放中" else "已暂停") +
             (unsupportedReason?.let { " · $it" } ?: "") +
             (metadataWarning?.let { " · $it" } ?: "") +
-            (if (policy.mode == PlaybackMode.AUTO && autoCoolingDown) " · 自动模式暂时使用原画" else "") +
+            (if (currentMode == PlaybackMode.AUTO && autoCoolingDown) " · 自动模式暂时使用原画" else "") +
             (pausedPreviewPtsUs?.let { " · 暂停预览 ${formatTime(it)}" } ?: "")
         onChanged()
     }

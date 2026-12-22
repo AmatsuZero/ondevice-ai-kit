@@ -1,6 +1,9 @@
 package io.ondeviceai.realtimesr
 
-import io.ondeviceai.binding.*
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
+import io.ondeviceai.kmp.realtimesr.RealtimeSRStatus
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -8,14 +11,23 @@ class PlaybackOpenStateTest {
     @Test fun directFallbackPreservesRequestWithoutInventingPresentation() {
         val state = PlaybackOpenState()
         assertTrue(state.opened(state.begin(), direct = true))
-        val pending = RealtimeSRStatus(true, RealtimeSRBackend.CUNNY, null, false)
-        for (mode in listOf(RealtimeSRMode.AUTO, RealtimeSRMode.CUNNY, RealtimeSRMode.SPATIAL)) {
+        val pending = RealtimeSRStatus(
+            enabled = true,
+            activePreference = BackendPreference.Explicit(RealtimeSRBackends.CUNNY),
+            preferredBackendId = RealtimeSRBackends.CUNNY,
+            preferredEngineFamily = RealtimeSRBackends.FAMILY_CUNNY,
+            preferredKind = CapabilityProviderKind.SHADER,
+            presentedBackendId = null,
+            fellBackToOriginal = false,
+            generation = 1L,
+        )
+        for (mode in listOf(PlaybackMode.AUTO, PlaybackMode.CUNNY, PlaybackMode.SPATIAL)) {
             val actual = state.status(mode, pending)
             assertTrue("$mode must report direct-original fallback", actual.fellBackToOriginal)
-            assertNull(actual.presentedBackend)
-            assertEquals(RealtimeSRBackend.CUNNY, actual.preferredBackend)
+            assertNull(actual.presentedBackendId)
+            assertEquals(RealtimeSRBackends.CUNNY, actual.preferredBackendId)
         }
-        assertFalse(state.status(RealtimeSRMode.ORIGINAL, pending).fellBackToOriginal)
+        assertFalse(state.status(PlaybackMode.ORIGINAL, pending).fellBackToOriginal)
     }
 
     @Test fun onlyCurrentSuccessfulOpenClearsPreviousFailure() {
@@ -36,21 +48,39 @@ class PlaybackOpenStateTest {
         val state = PlaybackOpenState()
         val first = state.begin()
         state.opened(first, direct = true)
-        val pending = RealtimeSRStatus(true, RealtimeSRBackend.SPATIAL, null, false)
+        val pending = RealtimeSRStatus(
+            enabled = true,
+            activePreference = BackendPreference.Explicit(RealtimeSRBackends.SPATIAL),
+            preferredBackendId = RealtimeSRBackends.SPATIAL,
+            preferredEngineFamily = RealtimeSRBackends.FAMILY_SPATIAL,
+            preferredKind = CapabilityProviderKind.SHADER,
+            presentedBackendId = null,
+            fellBackToOriginal = false,
+            generation = 1L,
+        )
         val second = state.begin()
-        assertFalse(state.status(RealtimeSRMode.SPATIAL, pending).fellBackToOriginal)
+        assertFalse(state.status(PlaybackMode.SPATIAL, pending).fellBackToOriginal)
         state.failed(second, "failure")
         state.reset()
         assertFalse(state.opened(second, direct = true))
         assertFalse(state.failed(second, "late error"))
         assertNull(state.error)
-        assertFalse(state.status(RealtimeSRMode.SPATIAL, pending).fellBackToOriginal)
+        assertFalse(state.status(PlaybackMode.SPATIAL, pending).fellBackToOriginal)
     }
 
     @Test fun rendererRouteRetainsRealFrameFallbackAndPresentation() {
         val state = PlaybackOpenState()
         state.opened(state.begin(), direct = false)
-        val confirmed = RealtimeSRStatus(true, RealtimeSRBackend.SPATIAL, RealtimeSRBackend.ORIGINAL, true)
-        assertEquals(confirmed, state.status(RealtimeSRMode.SPATIAL, confirmed))
+        val confirmed = RealtimeSRStatus(
+            enabled = true,
+            activePreference = BackendPreference.Explicit(RealtimeSRBackends.SPATIAL),
+            preferredBackendId = RealtimeSRBackends.SPATIAL,
+            preferredEngineFamily = RealtimeSRBackends.FAMILY_SPATIAL,
+            preferredKind = CapabilityProviderKind.SHADER,
+            presentedBackendId = null,
+            fellBackToOriginal = true,
+            generation = 2L,
+        )
+        assertEquals(confirmed, state.status(PlaybackMode.SPATIAL, confirmed))
     }
 }

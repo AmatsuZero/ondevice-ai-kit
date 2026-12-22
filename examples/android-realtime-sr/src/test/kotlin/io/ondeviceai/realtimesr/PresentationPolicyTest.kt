@@ -1,116 +1,86 @@
 package io.ondeviceai.realtimesr
 
-import io.ondeviceai.binding.RealtimeSRBackend
-import org.junit.*
+import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
+import io.ondeviceai.kmp.realtimesr.RealtimeSRRendererHost
+import io.ondeviceai.kmp.realtimesr.RealtimeSRSelectionOutcome
+import io.ondeviceai.kmp.realtimesr.RealtimeSuperResolutionController
 import org.junit.Assert.*
+import org.junit.Test
 
 class PresentationPolicyTest {
-    @Test
-    fun presentationPolicyStatusTracking() {
-        val p = PresentationPolicy()
-        val g = p.select(PlaybackMode.CUNNY)
-        assertNull(p.readStatus().presentedBackend)
-        p.presented(g, 2L, RealtimeSRBackend.ORIGINAL, true)
-        assertTrue(p.readStatus().fellBackToOriginal)
-        p.presented(g, 3L, RealtimeSRBackend.CUNNY, true)
-        assertEquals(RealtimeSRBackend.CUNNY, p.readStatus().presentedBackend)
-        assertFalse(p.readStatus().fellBackToOriginal)
-        p.presented(g, 1L, RealtimeSRBackend.ORIGINAL, true)
-        assertEquals(RealtimeSRBackend.CUNNY, p.readStatus().presentedBackend)
-        val off = p.select(PlaybackMode.ORIGINAL)
-        p.presented(g, 8L, RealtimeSRBackend.CUNNY, true)
-        assertNull(p.readStatus().presentedBackend)
-        p.presented(off, 9L, RealtimeSRBackend.ORIGINAL, false)
-        assertFalse(p.readStatus().fellBackToOriginal)
-    }
-    @Test
-    fun applyEnabledTrueFromOriginalSwitchesToAutoAndGuardsCunny() {
-        val policy = PresentationPolicy()
-        var callbackMode: PlaybackMode? = null
-        var callbackGeneration = -1L
-        val host = AndroidRealtimeSRHost(policy, RendererSwitch { mode, generation ->
-            callbackMode = mode
-            callbackGeneration = generation
-        })
-        assertEquals(PlaybackMode.ORIGINAL, policy.mode)
-
-        host.applyEnabled(true)
-        assertEquals(PlaybackMode.AUTO, callbackMode)
-        assertEquals(policy.generation, callbackGeneration)
-        val status = host.readStatus()
-        assertTrue(status.enabled)
-        assertEquals(RealtimeSRBackend.CUNNY, status.preferredBackend)
-
-        val generation = policy.generation
-        assertFalse(host.onPresented(generation, 0, RealtimeSRBackend.CUNNY, false))
-        assertTrue(host.onPresented(generation, 0, RealtimeSRBackend.CUNNY, true))
+    private class FakeRendererHost(
+        var backends: List<CapabilityBackendInfo>,
+    ) : RealtimeSRRendererHost {
+        val switches = mutableListOf<Pair<String?, Long>>()
+        var acceptSwitches = true
+        override fun registeredBackends(): List<CapabilityBackendInfo> = backends
+        override fun applyBackend(backendId: String?, generation: Long): Boolean {
+            if (!acceptSwitches) return false
+            switches += backendId to generation
+            return true
+        }
     }
 
-    @Test
-    fun applyEnabledFalseResetsToOriginalAndIgnoresStalePresentations() {
-        val policy = PresentationPolicy()
-        val modes = mutableListOf<PlaybackMode>()
-        val host = AndroidRealtimeSRHost(policy, RendererSwitch { mode, _ -> modes.add(mode) })
-
-        host.applyEnabled(true)
-        val enabledGeneration = policy.generation
-        host.applyEnabled(false)
-        assertEquals(PlaybackMode.ORIGINAL, policy.mode)
-        assertEquals(PlaybackMode.ORIGINAL, modes.last())
-        val disabledGeneration = policy.generation
-        assertNotEquals(enabledGeneration, disabledGeneration)
-
-        assertFalse(host.onPresented(enabledGeneration, 0, RealtimeSRBackend.CUNNY, true))
-        assertTrue(host.onPresented(disabledGeneration, 0, RealtimeSRBackend.ORIGINAL, true))
-        assertFalse(host.readStatus().fellBackToOriginal)
-    }
+    private fun backend(id: String, family: String, kind: CapabilityProviderKind) = CapabilityBackendInfo(
+        backendId = id,
+        engineFamily = family,
+        kind = kind,
+        status = CapabilityStatus.AVAILABLE,
+        unavailableReason = null,
+        minimumOS = "26",
+        offline = true,
+    )
 
     @Test
-    fun spatialModeTracksOnlyRequestedBackendAndIgnoresStalePresentations() {
-        val policy = PresentationPolicy()
-        val spatial = PlaybackMode.valueOf("SPATIAL")
-        val originalGeneration = policy.select(PlaybackMode.ORIGINAL)
-        policy.presented(originalGeneration, 0L, RealtimeSRBackend.SPATIAL, true)
-        assertNull(policy.readStatus().presentedBackend)
+    fun rapidSwitchesDiscardStaleGenerationAndOutOfOrderOrdinals() {
+        val host = FakeRendererHost(
+            listOf(
+                backend(RealtimeSRBackends.CUNNY, RealtimeSRBackends.FAMILY_CUNNY, CapabilityProviderKind.SHADER),
+                backend(RealtimeSRBackends.SPATIAL, RealtimeSRBackends.FAMILY_SPATIAL, CapabilityProviderKind.SHADER),
+            ),
+        )
+        val controller = RealtimeSuperResolutionController(host)
 
-        val generation = policy.select(spatial)
-        assertEquals(RealtimeSRBackend.SPATIAL, policy.readStatus().preferredBackend)
-        policy.presented(generation, 1L, RealtimeSRBackend.CUNNY, true)
-        assertNull(policy.readStatus().presentedBackend)
+        val g1 = (controller.select(BackendPreference.Explicit(RealtimeSRBackends.CUNNY)) as RealtimeSRSelectionOutcome.Applied).generation
+        assertTrue(controller.reportPresented(g1, 2L, null, true))
+        assertTrue(controller.status().fellBackToOriginal)
+        assertTrue(controller.reportPresented(g1, 3L, RealtimeSRBackends.CUNNY, true))
+        assertEquals(RealtimeSRBackends.CUNNY, controller.status().presentedBackendId)
+        assertFalse(controller.status().fellBackToOriginal)
 
-        policy.presented(generation, 2L, RealtimeSRBackend.ORIGINAL, true)
-        assertEquals(RealtimeSRBackend.ORIGINAL, policy.readStatus().presentedBackend)
-        assertTrue(policy.readStatus().fellBackToOriginal)
+        assertFalse(controller.reportPresented(g1, 1L, null, true))
+        assertEquals(RealtimeSRBackends.CUNNY, controller.status().presentedBackendId)
 
-        policy.presented(generation, 3L, RealtimeSRBackend.SPATIAL, true)
-        assertEquals(RealtimeSRBackend.SPATIAL, policy.readStatus().presentedBackend)
-        assertFalse(policy.readStatus().fellBackToOriginal)
+        val g2 = (controller.select(BackendPreference.Explicit(RealtimeSRBackends.SPATIAL)) as RealtimeSRSelectionOutcome.Applied).generation
+        assertTrue(g2 > g1)
+        assertFalse(controller.reportPresented(g1, 9L, RealtimeSRBackends.CUNNY, true))
+        assertNull(controller.status().presentedBackendId)
 
-        policy.select(PlaybackMode.ORIGINAL)
-        policy.presented(generation, 4L, RealtimeSRBackend.SPATIAL, true)
-        assertNull(policy.readStatus().presentedBackend)
+        val g3 = (controller.disable() as RealtimeSRSelectionOutcome.Disabled).generation
+        assertTrue(g3 > g2)
+        assertFalse(controller.reportPresented(g2, 0L, RealtimeSRBackends.SPATIAL, true))
+        assertTrue(controller.reportPresented(g3, 0L, null, false))
+        assertFalse(controller.status().enabled)
+        assertFalse(controller.status().fellBackToOriginal)
     }
 
     @Test
     fun fallbackTracksPresentedOriginalNotPerFrameRequest() {
-        val policy = PresentationPolicy()
-        policy.presented(policy.generation, 0L, RealtimeSRBackend.ORIGINAL, false)
-        assertFalse(policy.readStatus().fellBackToOriginal)
+        val host = FakeRendererHost(
+            listOf(backend(RealtimeSRBackends.CUNNY, RealtimeSRBackends.FAMILY_CUNNY, CapabilityProviderKind.SHADER)),
+        )
+        val controller = RealtimeSuperResolutionController(host)
+        val g = (controller.select(BackendPreference.ByKind(CapabilityProviderKind.SHADER)) as RealtimeSRSelectionOutcome.Applied).generation
+        assertTrue(controller.reportPresented(g, 0L, null, false))
+        assertTrue(controller.status().fellBackToOriginal)
+        assertNull(controller.status().presentedBackendId)
 
-        val originalGeneration = policy.select(PlaybackMode.ORIGINAL)
-        policy.presented(originalGeneration, 1L, RealtimeSRBackend.ORIGINAL, false)
-        assertFalse(policy.readStatus().fellBackToOriginal)
-
-        val autoGeneration = policy.select(PlaybackMode.AUTO)
-        assertNull(policy.readStatus().presentedBackend)
-        assertFalse(policy.readStatus().fellBackToOriginal)
-
-        assertTrue(policy.presented(autoGeneration, 2L, RealtimeSRBackend.ORIGINAL, false))
-        assertEquals(RealtimeSRBackend.ORIGINAL, policy.readStatus().presentedBackend)
-        assertTrue(policy.readStatus().fellBackToOriginal)
-
-        assertTrue(policy.presented(autoGeneration, 3L, RealtimeSRBackend.CUNNY, true))
-        assertEquals(RealtimeSRBackend.CUNNY, policy.readStatus().presentedBackend)
-        assertFalse(policy.readStatus().fellBackToOriginal)
+        assertTrue(controller.reportPresented(g, 1L, RealtimeSRBackends.CUNNY, true))
+        assertEquals(RealtimeSRBackends.CUNNY, controller.status().presentedBackendId)
+        assertFalse(controller.status().fellBackToOriginal)
     }
 }

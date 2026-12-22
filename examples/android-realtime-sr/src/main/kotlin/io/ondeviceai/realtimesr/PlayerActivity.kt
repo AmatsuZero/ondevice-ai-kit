@@ -139,7 +139,7 @@ open class PlayerActivity : Activity(), SurfaceHolder.Callback {
     private fun refreshStatus() {
         if (!::status.isInitialized) return
         val state = session.srStatus
-        status.text = "尝试后端：${state.preferredBackend}；实际呈现：${state.presentedBackend ?: "等待确认上屏"} · ${session.statusText}"
+        status.text = "尝试后端：${state.preferredBackendId ?: "ORIGINAL"}；实际呈现：${state.presentedBackendId ?: "等待确认上屏"} · ${session.statusText}"
         playButton.text = if (session.isPlaying) "暂停" else "播放"
         positionLabel.text = formatTime(session.mediaPositionUs) + if (session.durationUs > 0) " / ${formatTime(session.durationUs)}" else ""
         seekBar.isEnabled = session.durationUs > 0

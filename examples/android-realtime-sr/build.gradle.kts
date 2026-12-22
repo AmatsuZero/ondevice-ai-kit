@@ -55,7 +55,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":kmp-binding"))
+    implementation(project(":kmp:kmp-realtime-sr"))
     if (enableGoogleSr) debugImplementation("com.google.android.gms:play-services-media-effect-enhancement:16.0.0-beta09")
     testImplementation("junit:junit:4.13.2")
 }
