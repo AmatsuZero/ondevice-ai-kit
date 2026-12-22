@@ -227,9 +227,10 @@ class FrameSRClient(
                 backend.close()
             } catch (error: Throwable) {
                 if (firstError == null) firstError = error
+            } finally {
+                clearBackendRequests(backend)
             }
         }
-        state.first { it.inFlight.isEmpty() }
         scope.cancel()
         firstError?.let { throw it }
     }
@@ -284,13 +285,21 @@ class FrameSRClient(
         }
     }
 
-    private fun deliver(callback: (FrameSRResult) -> Unit, result: FrameSRResult) {
-        try {
-            callback(result)
-        } catch (error: Throwable) {
-            result.output?.release()
-            throw error
+    private fun clearBackendRequests(backend: FrameSRBackend) {
+        val removed = updateState { current ->
+            val remaining = current.inFlight.filterKeys { it.backend !== backend }
+            if (remaining.size == current.inFlight.size) {
+                Transition(current, emptyList())
+            } else {
+                val drained = current.inFlight.keys.filter { it.backend === backend }
+                Transition(current.copy(inFlight = remaining), drained)
+            }
         }
+        removed.forEach { it.timeoutJob?.cancel() }
+    }
+
+    private fun deliver(callback: (FrameSRResult) -> Unit, result: FrameSRResult) {
+        callback(result)
     }
 
     private fun <T> updateState(transform: (ClientState) -> Transition<T>): T {

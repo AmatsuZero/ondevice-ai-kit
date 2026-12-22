@@ -15,6 +15,7 @@ import io.ondeviceai.kmp.core.FrameSRBackend
 import io.ondeviceai.kmp.core.FrameSupport
 import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -309,5 +311,153 @@ class FrameSRClientTest {
         assertEquals(0, original.releaseCount)
         assertEquals(1, original.acquiredLeases.single().releaseCount)
         client.close()
+    }
+
+    @Test
+    fun closeCompletesWhenBackendQuiescesAndSuppressesPendingCallbacks() = runTest {
+        val quiescenceGate = CompletableDeferred<Unit>()
+        val acceptedFrames = mutableListOf<FrameBuffer>()
+        val backend = object : FrameSRBackend {
+            override val backendId = "shader.quiescing"
+            override val kind = CapabilityProviderKind.SHADER
+
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = "shader",
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                unavailableReason = null,
+            )
+
+            override fun support(frame: FrameBuffer): FrameSupport = FrameSupport.Supported
+
+            override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+                acceptedFrames += frame
+                return true
+            }
+
+            override suspend fun close() {
+                quiescenceGate.await()
+                acceptedFrames.forEach(FrameBuffer::release)
+                acceptedFrames.clear()
+            }
+        }
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val pendingFrame = TrackingFrameBuffer()
+        var callbackCount = 0
+
+        assertTrue(client.submit(pendingFrame, timeoutMs = 100L, generation = 1L) { callbackCount += 1 })
+        val closeJob = async { client.close() }
+        runCurrent()
+
+        assertFalse(closeJob.isCompleted)
+        assertEquals(0, pendingFrame.acquiredLeases.single().releaseCount)
+
+        quiescenceGate.complete(Unit)
+        runCurrent()
+        assertTrue(closeJob.isCompleted)
+        closeJob.await()
+        advanceTimeBy(150L)
+        runCurrent()
+
+        assertEquals(0, callbackCount)
+        assertEquals(0, pendingFrame.releaseCount)
+        assertEquals(1, pendingFrame.acquiredLeases.single().releaseCount)
+        assertFalse(client.submit(TrackingFrameBuffer(), timeoutMs = 100L, generation = 2L) {})
+    }
+
+    @Test
+    fun closePropagatesBackendErrorWithoutHangingOrPrematureInputRelease() = runTest {
+        val backend = object : FrameSRBackend {
+            private var pendingFrame: FrameBuffer? = null
+            private var pendingCallback: ((FrameBuffer?) -> Unit)? = null
+
+            override val backendId = "shader.failing"
+            override val kind = CapabilityProviderKind.SHADER
+
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = "shader",
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                unavailableReason = null,
+            )
+
+            override fun support(frame: FrameBuffer): FrameSupport = FrameSupport.Supported
+
+            override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+                pendingFrame = frame
+                pendingCallback = callback
+                return true
+            }
+
+            override suspend fun close(): Unit = throw IllegalStateException("backend close failed")
+
+            fun completePending(output: FrameBuffer?) {
+                val frame = checkNotNull(pendingFrame)
+                val callback = checkNotNull(pendingCallback)
+                pendingFrame = null
+                pendingCallback = null
+                try {
+                    callback(output)
+                } finally {
+                    frame.release()
+                }
+            }
+        }
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val pendingFrame = TrackingFrameBuffer()
+        var callbackCount = 0
+
+        assertTrue(client.submit(pendingFrame, timeoutMs = 100L, generation = 1L) { callbackCount += 1 })
+        val closeResult = async { runCatching { client.close() } }
+        runCurrent()
+        assertTrue(closeResult.isCompleted)
+        assertIs<IllegalStateException>(closeResult.await().exceptionOrNull())
+        advanceTimeBy(150L)
+        runCurrent()
+
+        assertEquals(0, callbackCount)
+        assertEquals(0, pendingFrame.releaseCount)
+        assertEquals(0, pendingFrame.acquiredLeases.single().releaseCount)
+
+        val lateOutput = TrackingFrameBuffer()
+        backend.completePending(lateOutput)
+        runCurrent()
+
+        assertEquals(0, callbackCount)
+        assertEquals(1, lateOutput.releaseCount)
+        assertEquals(0, pendingFrame.releaseCount)
+        assertEquals(1, pendingFrame.acquiredLeases.single().releaseCount)
+    }
+
+    @Test
+    fun throwingCallbackTransfersOutputOwnershipWithoutDoubleRelease() = runTest {
+        val backend = FakeBackend("shader.cunny")
+        val client = FrameSRClient(listOf(backend), dispatcher = StandardTestDispatcher(testScheduler))
+        client.isAvailable()
+        val input = TrackingFrameBuffer()
+        val output = TrackingFrameBuffer()
+
+        assertTrue(
+            client.submit(input, timeoutMs = 100L, generation = 1L) { result ->
+                try {
+                    throw IllegalStateException("callback failed")
+                } finally {
+                    result.output?.release()
+                }
+            },
+        )
+
+        assertFailsWith<IllegalStateException> {
+            backend.complete(0, output)
+        }
+        assertEquals(1, output.releaseCount)
+        assertEquals(0, input.releaseCount)
+        assertEquals(1, input.acquiredLeases.single().releaseCount)
+        client.close()
+        assertEquals(1, output.releaseCount)
     }
 }
