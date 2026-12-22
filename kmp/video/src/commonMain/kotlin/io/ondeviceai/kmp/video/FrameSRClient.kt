@@ -9,6 +9,7 @@ import io.ondeviceai.kmp.core.FrameSRBackend
 import io.ondeviceai.kmp.core.FrameSupport
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,7 @@ class FrameSRClient(
     private data class RequestState(val delivery: DeliveryState = DeliveryState.PENDING)
 
     private data class ClientState(
+        val closing: Boolean = false,
         val closed: Boolean = false,
         val infos: List<CapabilityBackendInfo> = emptyList(),
         val latestGeneration: Long? = null,
@@ -65,6 +67,7 @@ class FrameSRClient(
     private val state = MutableStateFlow(ClientState())
     private val refreshMutex = Mutex()
     private val closeMutex = Mutex()
+    private val closedBackends = mutableSetOf<String>()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     init {
@@ -133,11 +136,15 @@ class FrameSRClient(
         generation: Long,
         callback: (FrameSRResult) -> Unit,
     ): Boolean {
-        if (state.value.closed) return false
-        updateState { current -> Transition(current.copy(latestGeneration = generation), Unit) }
-
-        val selectedState = state.value
-        if (selectedState.closed) return false
+        val selectedState = updateState { current ->
+            val latest = current.latestGeneration
+            if (current.closing || (latest != null && generation < latest)) {
+                Transition(current, null)
+            } else {
+                val next = if (latest == generation) current else current.copy(latestGeneration = generation)
+                Transition(next, next)
+            }
+        } ?: return false
         val selected = BackendResolver.resolve(selectedState.infos, preference, defaultBackendId)
             as? BackendResolution.Selected ?: return false
         val backend = backendMap[selected.backend.backendId] ?: return false
@@ -145,11 +152,13 @@ class FrameSRClient(
         val request = Request(generation, backend.backendId, backend, callback)
 
         val registered = updateState { current ->
-            if (current.closed || current.latestGeneration != generation) {
+            val latest = current.latestGeneration
+            if (current.closing || (latest != null && generation < latest)) {
                 Transition(current, false)
             } else {
                 Transition(
                     current.copy(
+                        latestGeneration = generation,
                         inFlight = current.inFlight + (request to RequestState()),
                         submitHandoffs = current.submitHandoffs + 1,
                     ),
@@ -192,24 +201,32 @@ class FrameSRClient(
 
     suspend fun close() = closeMutex.withLock {
         if (state.value.closed) return@withLock
-        updateState { current -> Transition(current.copy(closed = true), Unit) }
+        updateState { current -> Transition(current.copy(closing = true), Unit) }
         state.first { it.submitHandoffs == 0 }
         var firstError: Throwable? = null
         for (backend in orderedBackends) {
+            if (backend.backendId in closedBackends) continue
             try {
                 backend.close()
-            } catch (error: Throwable) {
-                if (firstError == null) firstError = error
-            } finally {
+                closedBackends += backend.backendId
                 clearBackendRequests(backend)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                clearBackendRequests(backend)
+                if (firstError == null) firstError = error
             }
         }
         scope.cancel()
-        firstError?.let { throw it }
+        if (firstError == null) {
+            updateState { current -> Transition(current.copy(closed = true), Unit) }
+        } else {
+            throw firstError
+        }
     }
 
     private suspend fun ensureOpen() {
-        if (state.value.closed) throw OnDeviceAIError.Closed()
+        if (state.value.closing) throw OnDeviceAIError.Closed()
     }
 
     private fun onTimeout(request: Request) {
@@ -219,7 +236,7 @@ class FrameSRClient(
             if (requestState.delivery != DeliveryState.PENDING) {
                 return@updateState Transition(current, false)
             }
-            val currentGeneration = !current.closed && current.latestGeneration == request.generation
+            val currentGeneration = !current.closing && current.latestGeneration == request.generation
             val nextState = current.copy(
                 inFlight = current.inFlight + (
                     request to RequestState(if (currentGeneration) DeliveryState.TIMED_OUT else DeliveryState.DROPPED)
@@ -235,7 +252,7 @@ class FrameSRClient(
             val requestState = current.inFlight[request]
                 ?: return@updateState Transition(current, CompletionAction(releaseOutput = output))
             val shouldDeliver = requestState.delivery == DeliveryState.PENDING &&
-                !current.closed && current.latestGeneration == request.generation
+                !current.closing && current.latestGeneration == request.generation
             val result = if (shouldDeliver) {
                 if (output == null) FrameSRResult(null, null, fellBack = true)
                 else FrameSRResult(output, request.backendId, fellBack = false)
