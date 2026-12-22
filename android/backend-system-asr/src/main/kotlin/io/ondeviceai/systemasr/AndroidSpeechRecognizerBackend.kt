@@ -73,6 +73,10 @@ class AndroidSpeechRecognizerBackend(
         }
     }
 
+    suspend fun finishMicrophone() {
+        session.finish()
+    }
+
     override suspend fun close() = withContext(Dispatchers.Main.immediate + NonCancellable) {
         closed = true
         session.close()
@@ -119,6 +123,7 @@ class AndroidSpeechRecognizerBackend(
             recognizer.startListening(intent)
         }
 
+        override fun stopListening() { recognizer.stopListening() }
         override fun cancel() { recognizer.cancel() }
         override fun destroy() { recognizer.destroy() }
     }

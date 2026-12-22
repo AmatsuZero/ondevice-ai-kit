@@ -9,6 +9,7 @@ import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
+import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.core.toKmpReason
 import io.ondeviceai.kmp.core.toKmpStatus
 import io.ondeviceai.speech.SpeechBackendUnavailableException
@@ -61,12 +62,18 @@ class AndroidSpeechTtsBackendAdapter(
 
 /**
  * 将原生 Android [SpeechRecognitionBackend] 适配为统一 KMP [SpeechAsrBackendProvider]。
+ *
+ * @param fileRecognizer 可选的文件识别回调；当 [SpeechAsrRequest.audioPath] 非空且未提供该回调时，
+ *   显式抛出 [OnDeviceAIError.BackendUnavailable]（[UnavailableReason.UNSUPPORTED_DEVICE]），绝不静默切换为麦克风录音。
+ * @param onFinishMicrophone 可选的麦克风结束采集钩子，供 [finishMicrophone] 委托调用。
  */
 class AndroidSpeechAsrBackendAdapter(
     private val delegate: SpeechRecognitionBackend,
     override val engineFamily: String,
     override val kind: CapabilityProviderKind,
     override val requiresModelAssets: Boolean = kind == CapabilityProviderKind.MODEL,
+    private val fileRecognizer: (suspend (audioPath: String, locale: String) -> SpeechAsrPayload)? = null,
+    private val onFinishMicrophone: (suspend () -> Unit)? = null,
 ) : SpeechAsrBackendProvider {
     override val backendId: String
         get() = delegate.backendId
@@ -86,12 +93,26 @@ class AndroidSpeechAsrBackendAdapter(
     }
 
     override suspend fun recognize(request: SpeechAsrRequest): SpeechAsrPayload {
+        val audioPath = request.audioPath
+        if (audioPath != null) {
+            val recognizer = fileRecognizer
+                ?: throw OnDeviceAIError.BackendUnavailable(backendId, UnavailableReason.UNSUPPORTED_DEVICE)
+            return try {
+                recognizer(audioPath, request.locale)
+            } catch (error: SpeechBackendUnavailableException) {
+                throw OnDeviceAIError.BackendUnavailable(backendId, error.reason.toKmpReason())
+            }
+        }
         return try {
             val result = delegate.recognize(SpeechRecognitionRequest(request.locale))
             SpeechAsrPayload(transcript = result.transcript, confidence = result.confidence)
         } catch (error: SpeechBackendUnavailableException) {
             throw OnDeviceAIError.BackendUnavailable(backendId, error.reason.toKmpReason())
         }
+    }
+
+    override suspend fun finishMicrophone() {
+        onFinishMicrophone?.invoke()
     }
 
     override suspend fun close() = delegate.close()

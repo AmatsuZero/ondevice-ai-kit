@@ -22,6 +22,7 @@ internal interface RecognitionEngineListener {
 
 internal interface RecognitionEngine {
     fun start(locale: String)
+    fun stopListening() {}
     fun cancel()
     fun destroy()
 }
@@ -102,6 +103,10 @@ internal class RecognitionSession(
                 }
             }
         }
+    }
+
+    suspend fun finish(): Unit = withContext(dispatcher + NonCancellable) {
+        active?.engine?.let { engine -> runCatching { engine.stopListening() } }
     }
 
     suspend fun close(): Unit = withContext(dispatcher + NonCancellable) {

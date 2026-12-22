@@ -27,9 +27,13 @@ actual suspend fun createSystemTtsBackend(context: OnDeviceAIContext): SpeechTts
 actual fun createSystemAsrBackend(
     context: OnDeviceAIContext,
     timeoutMillis: Long,
-): SpeechAsrBackendProvider? = AndroidSpeechAsrBackendAdapter(
-    delegate = AndroidSpeechRecognizerBackend(context.applicationContext, timeoutMillis),
-    engineFamily = "system",
-    kind = CapabilityProviderKind.SYSTEM,
-    requiresModelAssets = false,
-)
+): SpeechAsrBackendProvider? {
+    val delegate = AndroidSpeechRecognizerBackend(context.applicationContext, timeoutMillis)
+    return AndroidSpeechAsrBackendAdapter(
+        delegate = delegate,
+        engineFamily = "system",
+        kind = CapabilityProviderKind.SYSTEM,
+        requiresModelAssets = false,
+        onFinishMicrophone = delegate::finishMicrophone,
+    )
+}
