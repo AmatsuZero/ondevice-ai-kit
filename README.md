@@ -102,24 +102,25 @@ try {
 
 - **Apple 原生（Swift Package）**：路径 `native/apple/`，提供 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal`、`ODAIKitVoiceEffects` 等 products；参考 `examples/ios-*`。
 - **Android 原生模块**：`native/android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,voice-effects,multimodal}`；参考 `examples/android-*`。
-- **独立增强/实验包**（不随 KMP 24 模块基线发布，待 C 阶段插件化）：
-  - `native/apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ 真机）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
-  - `native/android/backend-sherpa-asr`（Sherpa ONNX ASR）— 见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
-  - `native/android/backend-opencv-identity` / `native/apple-opencv/`（OpenCV 身份诊断）
-  - `native/android/backend-litertlm`（LiteRT-LM 实验模块）
+- **独立增强/可选插件包**（按需启用，不随默认 KMP 24 模块基线发布）：
+  - `kmp/speech-sherpa`（`:kmp:kmp-speech-sherpa`，需 `-PsherpaMavenRepo` 或 `-PenableSherpaPlugin=true`）— 封装 `native/android/backend-sherpa-asr`，见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
+  - `kmp/multimodal-litertlm`（`:kmp:kmp-multimodal-litertlm`，需 `-PlitertlmMavenRepo` 或 `-PenableLiteRtLmPlugin=true`）— 封装 `native/android/backend-litertlm`
+  - `kmp/identity-opencv`（`:kmp:kmp-identity-opencv`，需 `-PopencvMavenRepo` 或 `-PenableOpenCvIdentityPlugin=true`）— 封装 `native/android/backend-opencv-identity`（强制 `UNVERIFIED` 安全边界）
+  - `native/apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ SwiftPM 可选扩展，不静态内嵌至 iOS 15+ `.klib`）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
+  - `native/apple-opencv/`（`ODAIKitOpenCVIdentity`，依赖预置 `Vendor/opencv2.xcframework` 的独立 SwiftPM 扩展）
   - WeMM 视频理解 Demo（`ODAI_WEMM_VIDEO_DEMO=1`）— 见 [时序覆盖说明](docs/validation/w6-video-temporal-coverage-20261127.md) 与 [夹具说明](demo/iosApp/UITests/Fixtures/WeMM/README.md)
 
 ## 目录结构
 
 ```text
 ondevice-ai-kit/
-├── kmp/                 # 12 个 KMP SDK 门面模块（推荐接入入口）
+├── kmp/                 # 12 个默认 KMP SDK 模块 + 3 个 opt-in 重型后端插件模块
 ├── native/              # 底层原生实现（KMP 内部复用，外部不直接依赖）
 │   ├── android/         # Android 原生 SDK 模块与可选后端
 │   ├── apple/           # Apple 原生 SwiftPM SDK 模块与单测
 │   ├── apple-cbridge/   # iOS C ABI 静态桥接层（8 个静态库源码 + Metal 着色器与声明）
-│   ├── apple-mlx/       # 可选原生后端（MLX VLM，待 C 阶段插件化）
-│   └── apple-opencv/    # 可选原生后端（OpenCV 身份诊断，待 C 阶段插件化）
+│   ├── apple-mlx/       # 可选 Apple SwiftPM 扩展（MLX VLM，iOS 18+）
+│   └── apple-opencv/    # 可选 Apple SwiftPM 扩展（OpenCV 身份诊断，需预置 xcframework）
 ├── demo/                # 统一 Compose Multiplatform Demo（androidApp / iosApp / shared）
 ├── examples/            # 独立消费样例（kmp-consumer / ios-* / android-*）
 ├── fixtures/            # 契约与人脸测试夹具

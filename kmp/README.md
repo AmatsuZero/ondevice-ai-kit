@@ -63,6 +63,18 @@ val modelRes = videoClient.process(
 
 完整独立消费者样例见 [examples/kmp-consumer](../examples/kmp-consumer)。
 
+## 可选重型后端插件（Opt-in）
+
+为保证默认 24 模块基线零重依赖、零模型权重、保持 iOS 15+ 最低版本并可在无内网 Maven 环境下离线构建，以下 Android 重型后端作为独立可选 KMP 插件模块提供，默认不随基线参与编译与发布：
+
+| Gradle 模块 | 启用开关 | 说明 |
+| --- | --- | --- |
+| `:kmp:kmp-speech-sherpa` (`kmp/speech-sherpa`) | `-PenableSherpaPlugin=true` 或 `-PsherpaMavenRepo=<dir>` | 封装 `native/android/backend-sherpa-asr`（`sherpa.onnx.whisper`） |
+| `:kmp:kmp-multimodal-litertlm` (`kmp/multimodal-litertlm`) | `-PenableLiteRtLmPlugin=true` 或 `-PlitertlmMavenRepo=<dir>` | 封装 `native/android/backend-litertlm`（`litertlm.android`） |
+| `:kmp:kmp-identity-opencv` (`kmp/identity-opencv`) | `-PenableOpenCvIdentityPlugin=true` 或 `-PopencvMavenRepo=<dir>` | 封装 `native/android/backend-opencv-identity`（强制 `UNVERIFIED` 安全边界） |
+
+Apple 端 `native/apple-mlx`（iOS 18+ SwiftPM）与 `native/apple-opencv`（需预置 `Vendor/opencv2.xcframework`）作为独立 SwiftPM 扩展保留，供宿主按需集成，不强行静态内嵌至 iOS 15+ `.klib`。
+
 ## 本地验证与私有 Nexus 远端发布
 
 仓库已统一接入 UGreen 内部 Nexus 发布配置（[gradle/nexus-publish.gradle.kts](../gradle/nexus-publish.gradle.kts)）：

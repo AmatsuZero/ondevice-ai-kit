@@ -96,3 +96,23 @@ if (providers.gradleProperty("enableSrQualityProbe").orNull == "true") {
 if (providers.gradleProperty("enableRealtimeSrDemo").orNull == "true") {
     include(":examples:android-realtime-sr")
 }
+
+// Optional heavy native backend KMP plugins (opt-in so default 24-module baseline stays lean).
+if (providers.gradleProperty("enableSherpaPlugin").orNull == "true" ||
+    providers.gradleProperty("sherpaMavenRepo").orNull != null
+) {
+    include(":kmp:kmp-speech-sherpa")
+    project(":kmp:kmp-speech-sherpa").projectDir = file("kmp/speech-sherpa")
+}
+if (providers.gradleProperty("enableLiteRtLmPlugin").orNull == "true" ||
+    providers.gradleProperty("litertlmMavenRepo").orNull != null
+) {
+    include(":kmp:kmp-multimodal-litertlm")
+    project(":kmp:kmp-multimodal-litertlm").projectDir = file("kmp/multimodal-litertlm")
+}
+if (providers.gradleProperty("enableOpenCvIdentityPlugin").orNull == "true" ||
+    providers.gradleProperty("opencvMavenRepo").orNull != null
+) {
+    include(":kmp:kmp-identity-opencv")
+    project(":kmp:kmp-identity-opencv").projectDir = file("kmp/identity-opencv")
+}
