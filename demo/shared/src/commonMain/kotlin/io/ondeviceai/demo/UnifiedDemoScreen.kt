@@ -54,13 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.mutableStateOf
-import io.ondeviceai.binding.RealtimeSRMode
+import io.ondeviceai.kmp.speech.SpeechCapability
 import kotlin.math.roundToInt
 
 interface UnifiedDemoBindings {
     val platformLabel: String
     val faceModel: FaceViewModel
-    val faceActions: io.ondeviceai.binding.DemoActions
+    val faceActions: DemoActions
     val identityModel: IdentityViewModel?
     val identityActions: IdentityDemoActions?
     val identitySetup: IdentityModelSetupDemoActions?
@@ -97,11 +97,11 @@ interface UnifiedDemoModelActions {
 }
 
 interface RealtimeSRDemoActions {
-    val supportedModes: List<RealtimeSRMode>
-    val selectedMode: RealtimeSRMode
-    val presentedMode: RealtimeSRMode?
+    val supportedModes: List<DemoRealtimeSRMode>
+    val selectedMode: DemoRealtimeSRMode
+    val presentedMode: DemoRealtimeSRMode?
     val fallbackToOriginal: Boolean
-    fun selectMode(mode: RealtimeSRMode): Boolean
+    fun selectMode(mode: DemoRealtimeSRMode): Boolean
 }
 
 /** Opens the platform player that owns decoded frames and realtime SR presentation. */
@@ -132,8 +132,8 @@ fun UnifiedDemoScreen(
     playbackContent: (@Composable () -> Unit)? = null,
 ) {
     LaunchedEffect(bindings, bindings.videoUnderstandingModel) {
-        bindings.speechModel?.refreshBackends(io.ondeviceai.binding.SpeechBridgeCapability.TTS)
-        bindings.speechModel?.refreshBackends(io.ondeviceai.binding.SpeechBridgeCapability.ASR)
+        bindings.speechModel?.refreshBackends(SpeechCapability.TTS)
+        bindings.speechModel?.refreshBackends(SpeechCapability.ASR)
         bindings.videoModel?.refreshBackends()
         bindings.multimodalModel?.refreshBackends()
         bindings.videoUnderstandingModel?.refreshBackends()
@@ -355,7 +355,7 @@ private fun CapabilityPage(
     Box(Modifier.fillMaxSize()) {
     when (id) {
         DemoCapabilityId.ASR, DemoCapabilityId.TTS -> bindings.speechModel?.let { ScrollableDetail { SpeechScreen(it, bindings.speechActions,
-            if (id == DemoCapabilityId.ASR) io.ondeviceai.binding.SpeechBridgeCapability.ASR else io.ondeviceai.binding.SpeechBridgeCapability.TTS) } }
+            if (id == DemoCapabilityId.ASR) SpeechCapability.ASR else SpeechCapability.TTS) } }
             ?: UnavailablePage(bindings.status(id))
         DemoCapabilityId.VOICE_EFFECTS -> {
             val voiceModel = bindings.voiceEffectsModel
@@ -488,12 +488,12 @@ private fun PlaybackEnhancementPage(
                                         label = {
                                             Text(
                                                 when (mode) {
-                                                    RealtimeSRMode.ORIGINAL -> "原画"
-                                                    RealtimeSRMode.AUTO -> "自动"
-                                                    RealtimeSRMode.SYSTEM -> "系统 (System)"
-                                                    RealtimeSRMode.CUNNY -> "CuNNy 着色器"
-                                                    RealtimeSRMode.SPATIAL -> "Spatial 着色器"
-                                                    RealtimeSRMode.LITERT -> "LiteRT 端侧模型"
+                                                    DemoRealtimeSRMode.ORIGINAL -> "原画"
+                                                    DemoRealtimeSRMode.AUTO -> "自动"
+                                                    DemoRealtimeSRMode.SYSTEM -> "系统 (System)"
+                                                    DemoRealtimeSRMode.CUNNY -> "CuNNy 着色器"
+                                                    DemoRealtimeSRMode.SPATIAL -> "Spatial 着色器"
+                                                    DemoRealtimeSRMode.LITERT -> "LiteRT 端侧模型"
                                                 },
                                             )
                                         },
@@ -537,17 +537,7 @@ private fun FrozenPreviewPage(descriptor: DemoCapabilityDescriptor, identitySetu
         if (it.sessionReady) TextButton(onClick = it::deleteLocalEnrollment, enabled = !it.busy) { Text("删除注册并停用") }
     }
     identity?.let {
-        if (it.candidates.isNotEmpty() || it.publishedGallery != null || it.candidateDeletionPending || it.deletionRecoveryRequired) {
-            Text("已有本机数据管理（仅删除）")
-            it.candidates.forEach { candidate ->
-                TextButton(onClick = { it.selectCandidateConfigured(candidate.reference) }, enabled = !it.state.busy) { Text("用户 ${candidate.number}") }
-            }
-            TextButton(onClick = it::deleteCandidateConfigured, enabled = !it.state.busy && it.selectedCandidate != null && !it.candidateDeletionPending) { Text("删除当前用户") }
-            TextButton(onClick = it::deleteGalleryConfigured, enabled = !it.state.busy && it.publishedGallery != null) { Text("删除当前图库") }
-            TextButton(onClick = it::refreshDeletion, enabled = !it.state.busy) { Text("刷新删除进度") }
-            it.state.deletion?.let { deletion -> Text("删除状态：$deletion") }
-            if (it.deletionRecoveryRequired) Text("物理清理未完成，请通过已有停用入口处理。", color = MaterialTheme.colorScheme.error)
-        }
+        Text("校准状态：${it.state.calibrationState}")
     }
 }
 

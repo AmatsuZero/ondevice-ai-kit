@@ -1,69 +1,100 @@
+/*
+ * Copyright (c) 2026 AmatsuZero. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 package io.ondeviceai.demo
-import io.ondeviceai.binding.*
-import kotlin.test.*
-class FakeBridge:FaceBridge {
-    val callbacks=mutableListOf<FaceCallback>();var cancellations=0;var closed=false
-    val selections=mutableListOf<BridgeBackendSelection>()
-    override fun backendId()="fake"
-    override fun availability()=BridgeAvailability(true,null,"fake","15.0")
-    override fun detect(inputId:String,selection:BridgeBackendSelection,callback:FaceCallback):BridgeTask {selections+=selection;callbacks+=callback;return object:BridgeTask {override fun cancel(){cancellations++}}}
-    override fun close(){closed=true}
-}
+
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.face.FaceBackendProvider
+import io.ondeviceai.kmp.face.FaceBox
+import io.ondeviceai.kmp.face.FaceDetectionClient
+import io.ondeviceai.kmp.face.FaceDetectionPayload
+import io.ondeviceai.kmp.face.FaceDetectionRequest
+import io.ondeviceai.kmp.face.FaceObservation
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class FaceViewModelTest {
-    @Test fun photoTerminalsEmitOneSanitizedSummaryButCameraFramesDoNot() {
-        val bridge = FakeBridge(); val vm = FaceViewModel(bridge)
-        val outcomes = mutableListOf<DemoRecordOutcome>()
-        vm.onTerminal = { id, outcome, summary ->
-            assertEquals(DemoCapabilityId.FACE_DETECTION, id)
-            assertFalse(summary.contains("private-input")); outcomes += outcome
+    private class FakeFaceBackend : FaceBackendProvider {
+        override val backendId = "fake.face"
+        override val engineFamily = "fake"
+        override val kind = CapabilityProviderKind.SYSTEM
+        var closed = false
+
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = engineFamily,
+            kind = kind,
+            status = CapabilityStatus.AVAILABLE,
+            unavailableReason = null,
+            minimumOS = "15",
+            offline = true,
+        )
+
+        override suspend fun detect(request: FaceDetectionRequest) = FaceDetectionPayload(
+            frameId = "frame-1",
+            orientedWidth = 640,
+            orientedHeight = 480,
+            faces = listOf(FaceObservation(FaceBox(0.1, 0.2, 0.3, 0.4), "none")),
+        )
+
+        override suspend fun close() {
+            closed = true
         }
-        val result = BridgeFaceResult("private-input", 64, 64, "fake", emptyList(), 1.0, null)
-        vm.detect("private-input"); bridge.callbacks.last().onResult(result)
-        bridge.callbacks.last().onResult(result)
-        vm.detect("private-input"); bridge.callbacks.last().onError("private-input error")
-        vm.detect("private-input"); vm.cancel(); bridge.callbacks.last().onCancelled()
-        assertEquals(listOf(DemoRecordOutcome.COMPLETED, DemoRecordOutcome.FAILED, DemoRecordOutcome.CANCELLED), outcomes)
-        vm.detectFrame("private-input"); bridge.callbacks.last().onResult(result)
-        vm.detectFrame("private-input"); bridge.callbacks.last().onError("camera error")
-        vm.detectFrame("private-input"); vm.cancel()
-        assertEquals(3, outcomes.size)
     }
 
-    @Test fun backendSelectionReachesBridgeWithoutFallback() {
-        val bridge=FakeBridge();val vm=FaceViewModel(bridge)
-        vm.detect("default")
-        vm.detect("explicit", BridgeBackendSelection("test.face.cloud"))
-        assertEquals(listOf(null,"test.face.cloud"),bridge.selections.map{it.backendId})
+    @Test
+    fun detectUpdatesResultAndReleasesInput() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val backend = FakeFaceBackend()
+        val finished = mutableListOf<String>()
+        val vm = FaceViewModel(
+            client = FaceDetectionClient(listOf(backend)),
+            resolveInputPath = { if (it == "img-1") "/tmp/img.jpg" else null },
+            onInputFinished = { finished += it },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+        )
+
+        vm.detect("img-1")
+        advanceUntilIdle()
+
+        assertFalse(vm.state.busy)
+        assertNull(vm.state.error)
+        assertNotNull(vm.state.result)
+        assertEquals(1, vm.state.result?.faces?.size)
+        assertEquals(listOf("img-1"), finished)
+        vm.close()
+        advanceUntilIdle()
+        assertTrue(backend.closed)
     }
-    @Test fun nextCameraFrameKeepsLastResultAndStableControls() {
-        val bridge=FakeBridge();val vm=FaceViewModel(bridge)
-        val result=BridgeFaceResult("first",640,480,"fake",emptyList(),10.0,null)
-        vm.detectFrame("first");bridge.callbacks[0].onResult(result)
-        vm.detectFrame("second")
-        assertTrue(vm.state.streaming);assertTrue(vm.state.busy)
-        assertEquals(result,vm.state.result)
-        assertFalse(vm.state.showProgress);assertTrue(vm.state.canSelectInput)
-        bridge.callbacks[1].onResult(result.copy(frameId="second"))
-        assertTrue(vm.state.streaming);assertFalse(vm.state.showProgress);assertTrue(vm.state.canSelectInput)
-        vm.cancel();assertFalse(vm.state.streaming)
-    }
-    @Test fun selectingPhotoExitsStreamingAndShowsSingleImageProgress() {
-        val bridge=FakeBridge();val vm=FaceViewModel(bridge)
-        vm.detectFrame("camera");vm.detect("photo")
-        assertFalse(vm.state.streaming);assertTrue(vm.state.showProgress);assertFalse(vm.state.canSelectInput)
-        bridge.callbacks[0].onError("late camera error");assertNull(vm.state.error)
-    }
-    @Test fun staleResultCannotReplaceNewSelection() {
-        val bridge=FakeBridge();val vm=FaceViewModel(bridge)
-        vm.detect("old");vm.detect("new")
-        bridge.callbacks[0].onError("late failure")
-        assertTrue(vm.state.busy);assertNull(vm.state.error)
-        vm.cancel();assertFalse(vm.state.busy);assertEquals(2,bridge.cancellations)
-        bridge.callbacks[1].onError("late after cancel");assertNull(vm.state.error)
-    }
-    @Test fun permissionAndLifecycleAreExplicit() {
-        val bridge=FakeBridge();val vm=FaceViewModel(bridge)
-        vm.permissionDenied();assertEquals("permissionDenied",vm.state.error)
-        vm.close();assertTrue(bridge.closed)
+
+    @Test
+    fun invalidInputReportsErrorAndReleasesToken() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val finished = mutableListOf<String>()
+        val vm = FaceViewModel(
+            client = FaceDetectionClient(listOf(FakeFaceBackend())),
+            resolveInputPath = { null },
+            onInputFinished = { finished += it },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+        )
+
+        vm.detect("missing")
+        assertEquals("invalidInput", vm.state.error)
+        assertEquals(listOf("missing"), finished)
     }
 }

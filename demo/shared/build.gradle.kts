@@ -31,7 +31,6 @@ kotlin {
         target.binaries.framework {
             baseName = "ODAIKitDemo"
             isStatic = true
-            export(project(":kmp-binding"))
             export(project(":kmp:kmp-core"))
             export(project(":kmp:kmp-video"))
             export(project(":kmp:kmp-video-cunny"))
@@ -43,7 +42,6 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies {
-            api(project(":kmp-binding"))
             api(project(":kmp:kmp-core"))
             api(project(":kmp:kmp-video"))
             api(project(":kmp:kmp-video-cunny"))

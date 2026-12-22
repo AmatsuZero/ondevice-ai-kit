@@ -6,10 +6,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import io.ondeviceai.binding.*
 import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.video.VideoAudioPolicy
 
 private fun CapabilityProviderKind.displayLabel(): String = when (this) {
     CapabilityProviderKind.SYSTEM -> "系统"
@@ -146,15 +146,15 @@ fun VideoScreen(
                     )
                 }
             }
-            Text("输出尺寸（${state.scaleFactor}×）：${state.output?.let { "${it.width}×${it.height}" } ?: "由后端按实际输入回报"}",
+            Text("输出尺寸（${state.scaleFactor}×）：${state.output?.output?.info?.let { "${it.width}×${it.height}" } ?: "由后端按实际输入回报"}",
                 style = MaterialTheme.typography.bodyMedium)
             Text("音轨", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { model.selectAudioPolicy(VideoBridgeAudioPolicy.PRESERVE) }, enabled = state.controlsEnabled) {
-                    Text(if (state.audioPolicy == VideoBridgeAudioPolicy.PRESERVE) "保留 PRESERVE ✓" else "保留 PRESERVE")
+                TextButton(onClick = { model.selectAudioPolicy(VideoAudioPolicy.PRESERVE) }, enabled = state.controlsEnabled) {
+                    Text(if (state.audioPolicy == VideoAudioPolicy.PRESERVE) "保留 PRESERVE ✓" else "保留 PRESERVE")
                 }
-                TextButton(onClick = { model.selectAudioPolicy(VideoBridgeAudioPolicy.DISCARD) }, enabled = state.controlsEnabled) {
-                    Text(if (state.audioPolicy == VideoBridgeAudioPolicy.DISCARD) "丢弃 DISCARD ✓" else "丢弃 DISCARD")
+                TextButton(onClick = { model.selectAudioPolicy(VideoAudioPolicy.DISCARD) }, enabled = state.controlsEnabled) {
+                    Text(if (state.audioPolicy == VideoAudioPolicy.DISCARD) "丢弃 DISCARD ✓" else "丢弃 DISCARD")
                 }
             }
         }
@@ -208,12 +208,12 @@ fun VideoScreen(
     // descriptors are all unavailable. Never guess a selected backend or gate
     // processing on this UI: raw failure codes stay visible and strict backend IDs
     // remain folded in Advanced.
-    if (!state.refreshing && state.queryFailure == null && state.backends.isNotEmpty() &&
-        state.backends.all { !it.availability.available }) {
+    if (!state.refreshing && state.queryFailure == null && state.descriptors.isNotEmpty() &&
+        state.descriptors.all { it.info.status != CapabilityStatus.AVAILABLE }) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("当前没有可用的视频超分后端。", color = MaterialTheme.colorScheme.error)
-                state.backends.mapNotNull { it.availability.reason }.distinct().forEach { reason ->
+                state.descriptors.mapNotNull { it.info.unavailableReason?.name }.distinct().forEach { reason ->
                     Text(reason, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,23 +237,24 @@ fun VideoScreen(
     }
 
     // 5. Result output: playback / share / save / explicit cleanup, only with a real output.
-    state.output?.let { output ->
-        val kindLabel = state.descriptors.firstOrNull { it.info.backendId == output.backendId }
-            ?.info?.kind?.displayLabel()
+    state.output?.let { result ->
+        val kindLabel = result.actualKind.displayLabel()
+        val info = result.output.info
+        val ref = result.output.outputPath
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("处理结果", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "实际执行后端：${output.backendId}${kindLabel?.let { "（$it）" } ?: ""}",
+                    "实际执行后端：${result.actualBackendId}（$kindLabel）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("video-output-backend"),
                 )
-                Text("${output.width}×${output.height} · ${output.frameCount} 帧 · ${output.durationSeconds} 秒 · 音轨 ${output.audioTrackCount}",
+                Text("${info.width}×${info.height} · ${info.frameCount} 帧 · ${info.durationSeconds} 秒 · 音轨 ${info.audioTrackCount}",
                     Modifier.testTag("video-output"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { actions?.openVideo(output.reference) }, enabled = actions != null) { Text("播放结果") }
-                    TextButton(onClick = { actions?.shareVideo(output.reference) }, enabled = actions != null) { Text("分享结果") }
+                    TextButton(onClick = { actions?.openVideo(ref) }, enabled = actions != null) { Text("播放结果") }
+                    TextButton(onClick = { actions?.shareVideo(ref) }, enabled = actions != null) { Text("分享结果") }
                     if (canSaveRecord()) {
                         TextButton(onClick = onSaveRecord, modifier = Modifier.testTag("save-record")) { Text("保存记录") }
                     }
@@ -286,7 +287,7 @@ fun VideoScreen(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { model.selectBackend(VideoBridgeSelection.Default) }, enabled = state.controlsEnabled) {
+                    TextButton(onClick = { model.selectPreference(BackendPreference.Auto) }, enabled = state.controlsEnabled) {
                         Text("使用默认后端")
                     }
                     TextButton(onClick = model::refreshBackends, enabled = !state.refreshing) {
@@ -294,15 +295,13 @@ fun VideoScreen(
                     }
                 }
                 OutlinedTextField(backendId,
-                    { value -> backendId = value; if (value.isNotBlank()) model.selectBackend(VideoBridgeSelection.Explicit(value.trim())) },
+                    { value -> backendId = value; if (value.isNotBlank()) model.selectPreference(BackendPreference.Explicit(value.trim())) },
                     label = { Text("显式后端 ID（严格选择）") }, enabled = state.controlsEnabled, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("video-backend"))
-                Text(when (val selection = state.selection) {
-                    VideoBridgeSelection.Default -> "选择：默认"
-                    is VideoBridgeSelection.Explicit -> "选择：${selection.backendId}"
-                })
-                state.backends.forEach {
-                    Text("${it.backendId} · ${if (it.availability.available) "可用" else it.availability.reason ?: "不可用"} · minOS ${it.availability.minimumOS ?: "—"}")
+                Text(state.preference.displaySummary())
+                state.descriptors.forEach { desc ->
+                    val info = desc.info
+                    Text("${info.backendId} · ${if (info.status == CapabilityStatus.AVAILABLE) "可用" else info.unavailableReason?.name ?: "不可用"} · minOS ${info.minimumOS ?: "—"}")
                 }
                 state.queryFailure?.let { Text("查询：${it.code} ${it.reason ?: ""}", color = MaterialTheme.colorScheme.error) }
             }
