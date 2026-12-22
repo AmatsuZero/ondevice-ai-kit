@@ -93,6 +93,18 @@ kotlin {
 }
 ```
 
+### 3.1 可选重型后端插件（Opt-in）与 Apple 扩展
+
+以下重型后端**不在**默认 24 模块发布闭环内，需按需开启或作为独立扩展集成：
+
+| 模块 | 启用方式 | 平台与说明 |
+| --- | --- | --- |
+| `:kmp:kmp-speech-sherpa` (`kmp/speech-sherpa`) | `-PenableSherpaPlugin=true` 或 `-PsherpaMavenRepo=<dir>` | Android 封装 `native/android/backend-sherpa-asr`（`sherpa.onnx.whisper`；需先用 `tools/prepare_sherpa_asr.py --aar-only` 准备 `sherpa-onnx` AAR） |
+| `:kmp:kmp-multimodal-litertlm` (`kmp/multimodal-litertlm`) | `-PenableLiteRtLmPlugin=true` 或 `-PlitertlmMavenRepo=<dir>` | Android 封装 `native/android/backend-litertlm`（`litertlm.android`） |
+| `:kmp:kmp-identity-opencv` (`kmp/identity-opencv`) | `-PenableOpenCvIdentityPlugin=true` 或 `-PopencvMavenRepo=<dir>` | Android 封装 `native/android/backend-opencv-identity`（强制保持 `IdentityCalibrationState.UNVERIFIED` 安全边界） |
+| `native/apple-mlx` (`ODAIKitAppleMLXVLM`) | 宿主 SwiftPM 独立引入 | iOS 18+ arm64 MLX VLM 扩展，不静态内嵌至默认 iOS 15+ `.klib` |
+| `native/apple-opencv` (`ODAIKitOpenCVIdentity`) | 宿主 SwiftPM 独立引入 | 依赖预置 `Vendor/opencv2.xcframework`，不随默认 `.klib` 分发 |
+
 ---
 
 ## 4. 初始化 `OnDeviceAIContext`
