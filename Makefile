@@ -13,12 +13,14 @@ MODULES = $(shell tr '\n' ' ' < tools/ci-pure-tests.txt)
 KOTLIN_TASKS = $(shell sed 's|^|:android|; s|$$|:testDebugUnitTest|' tools/ci-kotlin-modules.txt | tr '\n' ' ')
 export PYTHONPATH := .:tools:tools/tests
 
-.PHONY: help test-offline test-kotlin
+.PHONY: help test-offline test-kotlin check-copyright docs
 
 help:
 	@echo "目标："
-	@echo "  test-offline  跑离线纯 Python 测试子集（tools/ci-pure-tests.txt）"
-	@echo "  test-kotlin   跑 Android JVM 单测（tools/ci-kotlin-modules.txt，需 JDK+Android SDK 36；sherpa 需 SHERPA_REPO）"
+	@echo "  test-offline     跑离线纯 Python 测试子集（tools/ci-pure-tests.txt）"
+	@echo "  test-kotlin      跑 Android JVM 单测（tools/ci-kotlin-modules.txt，需 JDK+Android SDK 36；sherpa 需 SHERPA_REPO）"
+	@echo "  check-copyright  校验全部 SDK 源码版权头（Kotlin / Swift / C / H）"
+	@echo "  docs             校验 Kotlin 版权头并生成 KMP SDK Dokka HTML API 文档"
 
 # 离线测试子集：51 个模块 / 574 tests。命令主体在此一处定义，CI 不再重复长串。
 test-offline:
@@ -28,3 +30,9 @@ test-offline:
 # backend-sherpa-asr 需要 sherpa-onnx AAR（不在公共仓库），CI 通过 SHERPA_REPO 指向预置的 m2。
 test-kotlin:
 	$(GRADLE) $(KOTLIN_TASKS) $(SHERPA_GRADLE_ARG) --no-daemon --console=plain
+
+check-copyright:
+	$(PYTHON) scripts/copyright_headers.py
+
+docs:
+	$(GRADLE) spotlessCheck :dokkaGenerate --no-daemon --console=plain

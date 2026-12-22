@@ -16,6 +16,8 @@ jobs:
       # 统一走 Makefile 入口；uv 仅锁 Python 版本，无 pip install。
       - name: Run offline unit tests
         run: make test-offline PYTHON="uv run python"
+      - name: Check SDK copyright headers
+        run: make check-copyright PYTHON="uv run python"
 
   kotlin-tests:
     runs-on: ubuntu-latest
@@ -33,5 +35,9 @@ jobs:
       - name: Prepare sherpa AAR maven repo
         if: steps.sherpa-cache.outputs.cache-hit != 'true'
         run: python3 tools/prepare_sherpa_asr.py --aar-only --output /tmp/sherpa-aar
+      # GitHub ubuntu-latest 具备 JDK 17 / Android SDK，可校验 Kotlin 版权头；
+      # :dokkaGenerate（含 KMP 多平台）暂不在此 job 跑，统一走 `make docs`。
+      - name: Check Kotlin copyright headers (Spotless)
+        run: ./gradlew spotlessCheck --no-daemon --console=plain
       - name: Run Android JVM unit tests
         run: make test-kotlin SHERPA_REPO=/tmp/sherpa-aar/m2

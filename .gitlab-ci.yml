@@ -14,7 +14,9 @@ offline-tests:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
   script:
     # 统一走 Makefile 入口；测试零第三方依赖，docker runner 无需 uv。
+    # GitLab 仅在此 Python 镜像跑全语言版权头校验，不在 Linux 侧跑 spotlessCheck / Dokka。
     - make test-offline
+    - make check-copyright
 
 # 苹果端原生测试正式 job（自动触发，与 Python/Kotlin job 并列）：
 # 在 runner #9 上跑 KMP iOS Native 测试（kmp-binding + demo/shared 的 commonTest），带 NAS 缓存与进程清理。
