@@ -10,6 +10,8 @@ import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityExecutor
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 internal expect fun platformDefaultSpeechTtsBackends(context: OnDeviceAIContext): List<SpeechTtsBackendProvider>
 internal expect fun platformDefaultSpeechAsrBackends(
@@ -110,6 +112,10 @@ class SpeechClient(
 
     /** 关闭客户端并依次释放所有 TTS/ASR 后端；可重复安全调用。 */
     suspend fun close() {
+        withContext(NonCancellable) {
+            ttsExecutor.markClosed()
+            asrExecutor.markClosed()
+        }
         var cancellation: CancellationException? = null
         var firstError: Throwable? = null
         try {

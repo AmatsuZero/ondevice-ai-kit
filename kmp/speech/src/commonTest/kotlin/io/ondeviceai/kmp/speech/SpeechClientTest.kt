@@ -12,7 +12,10 @@ import io.ondeviceai.kmp.core.CapabilityClient
 import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -211,6 +214,42 @@ class SpeechClientTest {
 
         val thrown = assertFailsWith<IllegalStateException> { client.close() }
         assertEquals("tts close failed", thrown.message)
+        assertEquals(1, tts.closeCount)
+        assertEquals(1, asr.closeCount)
+    }
+
+    @Test
+    fun closeMarksAsrClosedBeforeTtsTeardownSuspends() = runTest {
+        val ttsCloseStarted = CompletableDeferred<Unit>()
+        val allowTtsCloseToFinish = CompletableDeferred<Unit>()
+        val tts = FakeTts(
+            backendId = "tts.slow",
+            status = CapabilityStatus.AVAILABLE,
+            onClose = {
+                ttsCloseStarted.complete(Unit)
+                allowTtsCloseToFinish.await()
+            },
+        )
+        val asr = FakeAsr(
+            backendId = "asr.ready",
+            engineFamily = "system",
+            kind = CapabilityProviderKind.SYSTEM,
+            transcript = "hi",
+        )
+        val client = SpeechClient(ttsBackends = listOf(tts), asrBackends = listOf(asr))
+
+        val closeJob = launch { client.close() }
+        try {
+            ttsCloseStarted.await()
+
+            assertFailsWith<OnDeviceAIError.Closed> { client.listBackends(SpeechCapability.ASR) }
+            assertFailsWith<OnDeviceAIError.Closed> { client.availableBackends(SpeechCapability.ASR) }
+            assertFailsWith<OnDeviceAIError.Closed> { client.isAvailable(SpeechCapability.ASR) }
+            assertFailsWith<OnDeviceAIError.Closed> { client.recognize(SpeechAsrRequest("en-US")) }
+        } finally {
+            allowTtsCloseToFinish.complete(Unit)
+        }
+        closeJob.join()
         assertEquals(1, tts.closeCount)
         assertEquals(1, asr.closeCount)
     }

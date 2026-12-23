@@ -59,6 +59,13 @@ class CapabilityExecutor<P : CapabilityBackendProvider>(
     /** 判断当前执行器是否已进入关闭状态。 */
     suspend fun isClosed(): Boolean = stateMutex.withLock { closed }
 
+    /** 将执行器标记为已关闭（幂等），阻止后续新调用进入；实际后端释放由 [close] 执行。 */
+    suspend fun markClosed() {
+        stateMutex.withLock {
+            closed = true
+        }
+    }
+
     /** 若执行器已关闭则抛出 [OnDeviceAIError.Closed]。 */
     suspend fun ensureOpen() {
         stateMutex.withLock {
@@ -119,9 +126,7 @@ class CapabilityExecutor<P : CapabilityBackendProvider>(
      * 即使部分后端关闭抛出非取消异常，仍会继续尝试关闭剩余后端，并最终重新抛出首个异常。
      */
     suspend fun close() {
-        stateMutex.withLock {
-            closed = true
-        }
+        markClosed()
         var firstError: Throwable? = null
         var cancellation: CancellationException? = null
         closeMutex.withLock {
