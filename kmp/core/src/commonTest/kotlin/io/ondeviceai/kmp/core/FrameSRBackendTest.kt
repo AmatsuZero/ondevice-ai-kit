@@ -30,6 +30,7 @@ class FrameSRBackendTest {
 
     private class FakeBackend(
         override val backendId: String = "fake.sr",
+        override val engineFamily: String = "test",
         private val supportResult: FrameSupport = FrameSupport.Supported,
     ) : FrameSRBackend {
         override val kind = CapabilityProviderKind.SHADER
@@ -38,7 +39,7 @@ class FrameSRBackendTest {
 
         override suspend fun availability() = CapabilityBackendInfo(
             backendId = backendId,
-            engineFamily = "fake",
+            engineFamily = engineFamily,
             kind = kind,
             status = CapabilityStatus.AVAILABLE,
         )
@@ -92,5 +93,12 @@ class FrameSRBackendTest {
 
         assertTrue(backend.closed)
         assertEquals(1, backend.closeCount)
+    }
+
+    @Test
+    fun fakeBackendImplementsCapabilityBackendProvider() {
+        val backend: FrameSRBackend = FakeBackend()
+        assertTrue(backend is CapabilityBackendProvider)
+        assertEquals("test", backend.engineFamily)
     }
 }

@@ -7,17 +7,14 @@ package io.ondeviceai.kmp.core
 
 /**
  * 异步逐帧视频超分后端 SPI。
+ *
+ * 关闭契约（[close]）：关闭后端并等待所有已接纳的 GPU/后端任务排空，然后恰好释放尚未释放的输入 lease。
+ * 正常返回代表工作已排空且所有已接纳的输入 lease 均已归还。实现可以在返回前完成待处理回调（例如输出 `null`），
+ * 也可以抑制回调并释放未交付的输出；正常返回后不得再调用回调。
+ * 抛出异常表示关闭失败，不保证工作排空；调用方不得因此释放可能仍在使用的输入 lease。后端仍须在实际工作结束后释放
+ * 每个已接纳的输入 lease，且关闭失败后不得再向调用方交付新帧。
  */
-interface FrameSRBackend {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
-    /** 查询当前后端可用性快照。 */
-    suspend fun availability(): CapabilityBackendInfo
-
+interface FrameSRBackend : CapabilityBackendProvider {
     /** 诊断指定输入帧是否满足该后端处理约束。 */
     fun support(frame: FrameBuffer): FrameSupport
 
@@ -30,15 +27,4 @@ interface FrameSRBackend {
      * @return 是否成功接纳该帧。
      */
     fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean
-
-    /**
-     * 关闭后端并等待所有已接纳的 GPU/后端任务排空，然后恰好释放尚未释放的输入 lease。
-     *
-     * 正常返回代表工作已排空且所有已接纳的输入 lease 均已归还。实现可以在返回前完成待处理回调（例如输出 `null`），
-     * 也可以抑制回调并释放未交付的输出；正常返回后不得再调用回调。
-     *
-     * 抛出异常表示关闭失败，不保证工作排空；调用方不得因此释放可能仍在使用的输入 lease。后端仍须在实际工作结束后释放
-     * 每个已接纳的输入 lease，且关闭失败后不得再向调用方交付新帧。
-     */
-    suspend fun close()
 }
