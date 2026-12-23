@@ -220,7 +220,7 @@ class FrameSRClient(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : CapabilityClient {
     override suspend fun listBackends(): List<CapabilityBackendInfo>
-    override suspend fun availableBackends(): List<CapabilityBackendInfo>
+    suspend fun availableBackends(): List<CapabilityBackendInfo> // 继承自 CapabilityClient 默认实现
     override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
     fun diagnose(frame: FrameBuffer, preference: BackendPreference = BackendPreference.Auto): FrameSupport
     fun submit(

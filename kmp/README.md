@@ -18,7 +18,7 @@
 - 调用能力或显式选择后端前，先调用 `isAvailable(preference)` 或 `availableBackends()`；`availableBackends()` 仅包含 `CapabilityStatus.AVAILABLE` 的后端。
 - `listBackends()` 返回全部已注册后端（含不可用项），仅用于诊断和读取 `unavailableReason` / `minimumOS`；离线视频倍率与音轨描述符查询使用 `VideoSuperResolutionClient.listBackendDescriptors()`。
 - 默认 `FallbackPolicy.STRICT` 下，调用不可用后端会直接抛出 `OnDeviceAIError.BackendUnavailable`，绝不静默降级。
-- 高系统版本 API（如 iOS 26+ `VideoToolbox`）在低版本系统或模拟器运行时上报 `UNAVAILABLE` / `REQUIRES_OS_VERSION`，不会出现在 `availableBackends()` 中；iOS 26+ 真机 `VideoToolbox` 实时 2× 路径仍待真机验证。
+- 高系统版本 API（如 iOS 26+ `VideoToolbox`）在低版本真机（iOS < 26）运行时上报 `UNAVAILABLE` / `REQUIRES_OS_VERSION`、在模拟器运行时上报 `UNAVAILABLE` / `UNSUPPORTED_DEVICE`，不会出现在 `availableBackends()` 中；iOS 26+ 真机 `VideoToolbox` 实时 2× 路径仍待真机验证。
 
 ## 模块与 Maven 坐标（共 12 个模块 / 48 个多平台坐标）
 

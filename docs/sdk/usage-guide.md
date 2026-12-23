@@ -426,7 +426,7 @@ suspend fun checkAvailability(
 }
 ```
 
-- **跨平台行为**：`VENDOR` 专指 Android 品牌方私有 API（如小米超分，分期接入）；iOS 系统能力仍标 `SYSTEM`，不产生 VENDOR 后端，`ByKind(VENDOR)` 在 iOS 恒为 `false`。未引入品牌插件时 `isAvailable` 同样为 `false`，区分"未接入"与"接入但不满足条件"看 `listBackends()` 的 `unavailableReason`（`BACKEND_NOT_LINKED` / `UNSUPPORTED_DEVICE`）。高系统版本 API（如 iOS 26+ `VideoToolbox`）在低版本或模拟器运行时报告 `UNAVAILABLE` / `REQUIRES_OS_VERSION`，并从 `availableBackends()` 中剔除；默认 `FallbackPolicy.STRICT` 调用不可用后端时抛出 `OnDeviceAIError.BackendUnavailable`。
+- **跨平台行为**：`VENDOR` 专指 Android 品牌方私有 API（如小米超分，分期接入）；iOS 系统能力仍标 `SYSTEM`，不产生 VENDOR 后端，`ByKind(VENDOR)` 在 iOS 恒为 `false`。未引入品牌插件时 `isAvailable` 同样为 `false`，区分"未接入"与"接入但不满足条件"看 `listBackends()` 的 `unavailableReason`（`BACKEND_NOT_LINKED` / `UNSUPPORTED_DEVICE`）。高系统版本 API（如 iOS 26+ `VideoToolbox`）在低版本真机（iOS < 26）运行时报告 `UNAVAILABLE` / `REQUIRES_OS_VERSION`、在模拟器运行时报告 `UNAVAILABLE` / `UNSUPPORTED_DEVICE`，并从 `availableBackends()` 中剔除；默认 `FallbackPolicy.STRICT` 调用不可用后端时抛出 `OnDeviceAIError.BackendUnavailable`。
 - **例外签名**：`SpeechClient` 需传 `capability`（TTS / ASR 分开判定，`listBackends(capability)` / `availableBackends(capability)` / `isAvailable(capability, preference)`）；`RealtimeSuperResolutionController` 为同步 `listBackends()` / `availableBackends()` / `isAvailable(preference)`（后端由 host 预探测），其余实现 `CapabilityClient` 的门面均为 `suspend`。
 - **保证边界**：`isAvailable == true` 仅表示按偏好能选中一个 `AVAILABLE` 后端，**不代表真实调用一定成功**——Identity 已校准、Video `scaleFactor` / `audioPolicy`、Multimodal `supportsVideo` 等校验另行判断；`FallbackOriginal` 不算可用。
 
