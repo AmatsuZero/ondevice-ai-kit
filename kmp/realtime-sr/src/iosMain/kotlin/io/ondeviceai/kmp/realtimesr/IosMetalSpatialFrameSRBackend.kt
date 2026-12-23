@@ -103,8 +103,19 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_queue_create
 import platform.darwin.dispatch_queue_t
 
+/**
+ * Runs 2× Spatial super-resolution on a Metal worker.
+ *
+ * Input must be an IOSurface-backed NV12 `CVPixelBuffer` (420v or 420f) in
+ * [FrameBuffer.nativeHandle] with an explicit BT.709 matrix attachment. Both input dimensions
+ * must be even and between 2 and 4096 pixels. The output is an IOSurface-backed BGRA
+ * `CVPixelBuffer` with the input frame's timestamp. Keep its lease live until all GPU reads
+ * finish.
+ */
 class IosMetalSpatialFrameSRBackend : FrameSRBackend {
+    /** Identifier of the Spatial backend. */
     override val backendId: String = RealtimeSRBackends.SPATIAL
+    /** This backend executes a Metal compute shader. */
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
     private val stateLock = NSLock()
@@ -128,6 +139,7 @@ class IosMetalSpatialFrameSRBackend : FrameSRBackend {
     private var poolWidth: Int = 0
     private var poolHeight: Int = 0
 
+    /** Prepares Metal resources and reports availability. Call before submitting frames. */
     override suspend fun availability(): CapabilityBackendInfo {
         stateLock.lock()
         try {
@@ -145,6 +157,7 @@ class IosMetalSpatialFrameSRBackend : FrameSRBackend {
         }
     }
 
+    /** Checks the input buffer's pixel format, IOSurface, dimensions, and BT.709 matrix. */
     override fun support(frame: FrameBuffer): FrameSupport {
         val unavailableState: FrameSupport.Unsupported?
         stateLock.lock()
@@ -171,6 +184,15 @@ class IosMetalSpatialFrameSRBackend : FrameSRBackend {
         }
     }
 
+    /**
+     * Queues one NV12 frame for Metal processing.
+     *
+     * @param frame Input lease. Ownership transfers only when this method returns `true`.
+     * @param callback Worker-queue callback after GPU processing, with an owned BGRA output lease
+     * or `null` on failure or close. This callback does not report screen presentation.
+     * @return Whether the frame was accepted. Check [availability] and [support] to diagnose
+     * setup and input issues; a supported frame can still be rejected while the worker is busy.
+     */
     override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
         val validated = when (val inspection = inspectFrame(frame)) {
             is FrameValidation.Valid -> inspection
@@ -193,6 +215,10 @@ class IosMetalSpatialFrameSRBackend : FrameSRBackend {
         return true
     }
 
+    /**
+     * Rejects new submissions, drains in-flight work, and releases Metal resources. A lease
+     * that has already been delivered remains valid after close.
+     */
     override suspend fun close() {
         suspendCoroutine<Unit> { cont ->
             var waitForInflight = false

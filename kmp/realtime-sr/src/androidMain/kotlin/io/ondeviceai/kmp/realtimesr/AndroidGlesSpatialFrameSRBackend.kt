@@ -25,6 +25,20 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.CompletableDeferred
 
+/**
+ * A stable RGBA input texture shared with [AndroidGlesSpatialFrameSRBackend].
+ *
+ * Place this handle in [FrameBuffer.nativeHandle]. The owning frame lease must keep the texture
+ * and its EGL share group alive. An OES texture or a texture overwritten by the next decoded
+ * frame cannot be submitted directly.
+ *
+ * @property textureId Name of a stable `GL_TEXTURE_2D` input.
+ * @property display EGL display that owns the input share group.
+ * @property shareContext Producer context used to create the backend's shared context.
+ * @property config EGL configuration for the shared worker context and its pbuffer.
+ * @property awaitReady Called on the backend's worker with its shared EGL context current.
+ * Enqueue a GPU wait for the producer's writes before the backend samples the texture.
+ */
 data class GlesFrameInput(
     val textureId: Int,
     val display: EGLDisplay,
@@ -33,23 +47,48 @@ data class GlesFrameInput(
     val awaitReady: () -> Unit,
 )
 
-/** An independently leased texture in the input share group. */
+/**
+ * The native handle of an independently leased Android Spatial output frame.
+ *
+ * The output is ready for sampling when the callback runs. Each acquired [FrameBuffer] lease
+ * has its own handle. Release an unsampled lease with [FrameBuffer.release]; after asynchronous
+ * sampling, transfer the lease with [releaseAfterGpuFence].
+ *
+ * @property textureId Name of the 2× RGBA16F `GL_TEXTURE_2D` in the input share group.
+ */
 class GlesFrameOutput internal constructor(
     val textureId: Int,
     private val releaseAfterRead: (Long) -> Unit,
 ) {
-    /** Consumes a flushed fence from the rendering context and releases this lease after it signals. */
+    /**
+     * Transfers the fence and this frame lease to the backend, which waits for GPU sampling to
+     * finish before releasing the lease. Do not release the same lease separately.
+     *
+     * @param fence Nonzero GLES sync created after the last read of this texture in a context
+     * in the input share group. Flush the context before passing the fence.
+     */
     fun releaseAfterGpuFence(fence: Long) {
         require(fence != 0L)
         releaseAfterRead(fence)
     }
 }
 
+/**
+ * Runs 2× Spatial super-resolution on an OpenGL ES 3.1 worker.
+ *
+ * Supports RGBA [GlesFrameInput] frames up to 1920 × 1080 (either orientation). Each instance
+ * binds to the EGL display and producer context of its first accepted frame; create a fresh
+ * instance when the producer context changes. Outputs are [GlesFrameOutput] handles.
+ *
+ * @param context SDK context used to probe GPU support and load the bundled Spatial shader.
+ */
 class AndroidGlesSpatialFrameSRBackend(
     private val context: OnDeviceAIContext,
 ) : FrameSRBackend {
 
+    /** Identifier of the Spatial backend. */
     override val backendId: String = RealtimeSRBackends.SPATIAL
+    /** This backend executes a GPU compute shader. */
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
     private val lock = Any()
@@ -76,6 +115,7 @@ class AndroidGlesSpatialFrameSRBackend(
     private var preparedWidth = 0
     private var preparedHeight = 0
 
+    /** Checks device support for OpenGL ES 3.1. It does not validate a frame or its EGL context. */
     override suspend fun availability(): CapabilityBackendInfo {
         val isClosed = synchronized(lock) { closed }
         if (isClosed) {
@@ -92,6 +132,7 @@ class AndroidGlesSpatialFrameSRBackend(
         return probeSpatialInfo()
     }
 
+    /** Checks the frame's size, format, native texture handle, and EGL context compatibility. */
     override fun support(frame: FrameBuffer): FrameSupport {
         val deviceSupported = gles31Supported
         return synchronized(lock) {
@@ -99,6 +140,15 @@ class AndroidGlesSpatialFrameSRBackend(
         }
     }
 
+    /**
+     * Queues Spatial processing on the shared EGL worker.
+     *
+     * @param frame Input lease. Ownership transfers only when this method returns `true`.
+     * @param callback Worker-thread callback with an owned output lease, or `null` on failure.
+     * Closing the backend can suppress delivery. This callback does not report screen presentation.
+     * @return `false` without taking the input lease if the frame is unsupported, the backend is
+     * closed or busy, or too many output leases remain live.
+     */
     override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
         val deviceSupported = gles31Supported
         val input: GlesFrameInput
@@ -162,6 +212,11 @@ class AndroidGlesSpatialFrameSRBackend(
         return true
     }
 
+    /**
+     * Rejects new submissions and drains pending GPU processing. Delivered outputs stay valid
+     * until released by their owners. The worker and its producer lease stay live until those
+     * outputs are released.
+     */
     override suspend fun close() {
         val jobToWait: CompletableDeferred<Unit>?
         val immediateTeardown: Pair<Handler, CompletableDeferred<Unit>>?
