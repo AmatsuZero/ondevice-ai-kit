@@ -9,6 +9,7 @@ import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.BackendResolution
 import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityClient
 import io.ondeviceai.kmp.core.FrameBuffer
 import io.ondeviceai.kmp.core.FrameSRBackend
 import io.ondeviceai.kmp.core.FrameSupport
@@ -40,7 +41,7 @@ class FrameSRClient(
     backends: List<FrameSRBackend>,
     private val defaultBackendId: String? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) {
+) : CapabilityClient {
     private enum class DeliveryState {
         PENDING,
         TIMED_OUT,
@@ -96,7 +97,7 @@ class FrameSRClient(
     }
 
     /** 刷新并缓存所有已注册逐帧后端的可用性快照。 */
-    suspend fun listBackends(): List<CapabilityBackendInfo> = refreshMutex.withLock {
+    override suspend fun listBackends(): List<CapabilityBackendInfo> = refreshMutex.withLock {
         ensureOpen()
         val infos = orderedBackends.map { it.availability() }
         ensureOpen()
@@ -112,8 +113,8 @@ class FrameSRClient(
      * 仅设备支持该实现所用的图形 API，不会使未注册的后端变为可用。
      * 查询成功不保证给定输入帧受支持，应用可用 [diagnose] 检查帧兼容性。
      */
-    suspend fun isAvailable(
-        preference: BackendPreference = BackendPreference.Auto,
+    override suspend fun isAvailable(
+        preference: BackendPreference,
     ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
 
     /**
@@ -231,7 +232,7 @@ class FrameSRClient(
     }
 
     /** 关闭客户端，等待所有在途 `submit` 交接与处理完成后释放全部后端；可重复安全调用。 */
-    suspend fun close() = closeMutex.withLock {
+    override suspend fun close() = closeMutex.withLock {
         if (state.value.closed) return@withLock
         updateState { current -> Transition(current.copy(closing = true), Unit) }
         state.first { it.submitHandoffs == 0 }

@@ -7,6 +7,7 @@ package io.ondeviceai.kmp.video
 
 import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityClient
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.FrameBuffer
@@ -41,6 +42,7 @@ class FrameSRClientTest {
         var closeJob: Job? = null
         val backend = object : FrameSRBackend {
             override val backendId: String = delegate.backendId
+            override val engineFamily: String = delegate.engineFamily
             override val kind: CapabilityProviderKind = delegate.kind
             override suspend fun availability(): CapabilityBackendInfo = delegate.availability()
             override fun support(frame: FrameBuffer): FrameSupport = delegate.support(frame)
@@ -97,6 +99,9 @@ class FrameSRClientTest {
         override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER,
         private val supportResult: FrameSupport = FrameSupport.Supported,
         var acceptSubmissions: Boolean = true,
+        override val engineFamily: String = backendId.substringBefore('.'),
+        private val statusOverride: CapabilityStatus? = null,
+        private val unavailableReasonOverride: UnavailableReason? = null,
     ) : FrameSRBackend {
         private data class Pending(
             val frame: FrameBuffer,
@@ -110,10 +115,17 @@ class FrameSRClientTest {
 
         override suspend fun availability() = CapabilityBackendInfo(
             backendId = backendId,
-            engineFamily = backendId.substringBefore('.'),
+            engineFamily = engineFamily,
             kind = kind,
-            status = if (closed) CapabilityStatus.UNAVAILABLE else CapabilityStatus.AVAILABLE,
-            unavailableReason = if (closed) UnavailableReason.CLOSED else null,
+            status = when {
+                closed -> CapabilityStatus.UNAVAILABLE
+                statusOverride != null -> statusOverride
+                else -> CapabilityStatus.AVAILABLE
+            },
+            unavailableReason = when {
+                closed -> UnavailableReason.CLOSED
+                else -> unavailableReasonOverride
+            },
         )
 
         override fun support(frame: FrameBuffer): FrameSupport = supportResult
@@ -361,6 +373,7 @@ class FrameSRClientTest {
         val acceptedFrames = mutableListOf<FrameBuffer>()
         val backend = object : FrameSRBackend {
             override val backendId = "shader.quiescing"
+            override val engineFamily = "shader"
             override val kind = CapabilityProviderKind.SHADER
 
             override suspend fun availability() = CapabilityBackendInfo(
@@ -417,6 +430,7 @@ class FrameSRClientTest {
         var closeCompleted = 0
         val backend = object : FrameSRBackend {
             override val backendId = "shader.cancellable-close"
+            override val engineFamily = "shader"
             override val kind = CapabilityProviderKind.SHADER
 
             override suspend fun availability() = CapabilityBackendInfo(
@@ -475,6 +489,7 @@ class FrameSRClientTest {
             private var pendingCallback: ((FrameBuffer?) -> Unit)? = null
 
             override val backendId = "shader.failing"
+            override val engineFamily = "shader"
             override val kind = CapabilityProviderKind.SHADER
 
             override suspend fun availability() = CapabilityBackendInfo(
@@ -560,5 +575,42 @@ class FrameSRClientTest {
         assertEquals(1, input.acquiredLeases.single().releaseCount)
         client.close()
         assertEquals(1, output.releaseCount)
+    }
+
+    @Test
+    fun availableBackendsRefreshesCachedInfosOmitsUnavailableAndEnablesDiagnose() = runTest {
+        val unavailable = FakeBackend(
+            backendId = "system.unavailable",
+            kind = CapabilityProviderKind.SYSTEM,
+            statusOverride = CapabilityStatus.UNAVAILABLE,
+            unavailableReasonOverride = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val available = FakeBackend(
+            backendId = "shader.cunny",
+            kind = CapabilityProviderKind.SHADER,
+            supportResult = FrameSupport.Unsupported(UnavailableReason.UNSUPPORTED_DEVICE, "size mismatch"),
+        )
+        val client = FrameSRClient(
+            backends = listOf(unavailable, available),
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val capabilityClient: Any = client
+        assertIs<CapabilityClient>(capabilityClient)
+
+        val availableList = client.availableBackends()
+        assertEquals(listOf("shader.cunny"), availableList.map { it.backendId })
+
+        val frame = TrackingFrameBuffer()
+        val availableDiag = assertIs<FrameSupport.Unsupported>(
+            client.diagnose(frame, BackendPreference.Explicit("shader.cunny")),
+        )
+        assertEquals("size mismatch", availableDiag.detail)
+
+        val unavailableDiag = assertIs<FrameSupport.Unsupported>(
+            client.diagnose(frame, BackendPreference.Explicit("system.unavailable")),
+        )
+        assertEquals(UnavailableReason.UNSUPPORTED_DEVICE, unavailableDiag.reason)
+
+        client.close()
     }
 }

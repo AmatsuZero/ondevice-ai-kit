@@ -28,7 +28,7 @@ class IosVideoCBridgeTest {
 
         val client = VideoSuperResolutionClient.create(context)
         try {
-            val backends = client.listBackends()
+            val backends = client.listBackendDescriptors()
             assertEquals(1, backends.size)
             val vt = backends.single()
             assertEquals("apple.videotoolbox.sr", vt.info.backendId)

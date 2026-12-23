@@ -29,7 +29,7 @@ class ConsumerAndroidLiteRtTest {
         )
         val client = VideoSuperResolutionClient(listOf(backend))
         try {
-            val descriptors = client.listBackends()
+            val descriptors = client.listBackendDescriptors()
             assertEquals(1, descriptors.size)
             assertEquals("litert.esrgan.x4", descriptors.single().info.backendId)
             assertEquals(CapabilityProviderKind.MODEL, descriptors.single().info.kind)

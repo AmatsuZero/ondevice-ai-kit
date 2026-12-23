@@ -6,6 +6,8 @@
 package io.ondeviceai.kmp.video
 
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 
 /**
@@ -116,12 +118,12 @@ interface VideoOutputLease {
  * @property output 调用方持有的输出文件租约；使用完毕后请调用 [VideoOutputLease.release]。
  */
 data class VideoSuperResolutionResult(
-    val actualBackendId: String,
-    val actualEngineFamily: String,
-    val actualKind: CapabilityProviderKind,
-    val fellBack: Boolean,
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
     val output: VideoOutputLease,
-)
+) : CapabilityExecutionMetadata
 
 /**
  * [VideoSuperResolutionClient.processAsFlow] 输出的流式事件。
@@ -137,35 +139,16 @@ sealed interface VideoSuperResolutionEvent {
 /**
  * 可插拔的离线视频超分后端 SPI（支持系统、模型或着色器后端）。
  */
-interface VideoBackendProvider {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 跨平台引擎家族名（如 `"system"`、`"cunny"`、`"esrgan"`）。 */
-    val engineFamily: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
+interface VideoBackendProvider : CapabilityBackendProvider {
     /** 支持的放大倍率列表。 */
     val supportedScaleFactors: List<Int>
 
     /** 支持的音轨处理策略列表。 */
     val supportedAudioPolicies: List<VideoAudioPolicy>
 
-    /** 是否依赖外部导入的模型资产；默认对 [CapabilityProviderKind.MODEL] 为 `true`。 */
-    val requiresModelAssets: Boolean
-        get() = kind == CapabilityProviderKind.MODEL
-
-    /** 查询后端当前可用性。 */
-    suspend fun availability(): CapabilityBackendInfo
-
     /** 执行一次离线视频超分处理，可选通过 [onProgress] 汇报帧进度。 */
     suspend fun process(
         request: VideoSuperResolutionRequest,
         onProgress: ((VideoProcessingProgress) -> Unit)? = null,
     ): VideoOutputLease
-
-    /** 关闭后端并等待底层在途任务排空。 */
-    suspend fun close()
 }

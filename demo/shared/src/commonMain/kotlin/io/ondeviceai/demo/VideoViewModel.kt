@@ -99,7 +99,7 @@ class VideoViewModel(
         state = state.copy(refreshing = true, queryFailure = null)
         queryJob = scope.launch {
             try {
-                val descriptors = withContext(workDispatcher) { client.listBackends() }
+                val descriptors = withContext(workDispatcher) { client.listBackendDescriptors() }
                 val defaultAvail = withContext(workDispatcher) { client.isAvailable(BackendPreference.Auto) }
                 val vendorAvail = withContext(workDispatcher) {
                     client.isAvailable(BackendPreference.ByKind(CapabilityProviderKind.VENDOR))

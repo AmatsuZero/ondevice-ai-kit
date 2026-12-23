@@ -41,7 +41,7 @@ class ConsumerIosZeroSwiftTest {
         // 1) Offline Video SR: Apple VideoToolbox (SYSTEM) + CuNNy 2x Metal (SHADER)
         val useCase = SuperResolutionUseCase(context, includeCuNNy = true)
         try {
-            val backends = useCase.availableBackends()
+            val backends = useCase.listBackendDescriptors()
             assertEquals(2, backends.size)
             val byId = backends.associateBy { it.info.backendId }
             assertEquals(CapabilityProviderKind.SYSTEM, byId.getValue("apple.videotoolbox.sr").info.kind)

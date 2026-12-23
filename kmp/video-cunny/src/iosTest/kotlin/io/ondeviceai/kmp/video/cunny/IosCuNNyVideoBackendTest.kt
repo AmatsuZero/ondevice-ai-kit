@@ -31,7 +31,7 @@ class IosCuNNyVideoBackendTest {
             extraBackends = listOf(createCuNNyVideoBackend(context)),
         )
         try {
-            val backends = client.listBackends()
+            val backends = client.listBackendDescriptors()
             assertEquals(2, backends.size)
             val byId = backends.associateBy { it.info.backendId }
             assertEquals(CapabilityProviderKind.SYSTEM, byId.getValue("apple.videotoolbox.sr").info.kind)

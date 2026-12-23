@@ -9,11 +9,20 @@ import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.BackendResolution
 import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,6 +83,10 @@ class VideoSuperResolutionClientTest {
         val req2x = VideoSuperResolutionRequest("/tmp/in.mp4", scaleFactor = 2)
 
         val sysRes = client.process(req4x, BackendPreference.ByKind(CapabilityProviderKind.SYSTEM))
+        val capabilityClient: Any = client
+        assertIs<CapabilityClient>(capabilityClient)
+        val metadata: Any = sysRes
+        assertIs<CapabilityExecutionMetadata>(metadata)
         assertEquals("apple.videotoolbox.sr", sysRes.actualBackendId)
         assertEquals(CapabilityProviderKind.SYSTEM, sysRes.actualKind)
         assertFalse(sysRes.fellBack)
@@ -160,6 +173,9 @@ class VideoSuperResolutionClientTest {
         assertFailsWith<OnDeviceAIError.Closed> {
             client.listBackends()
         }
+        assertFailsWith<OnDeviceAIError.Closed> {
+            client.listBackendDescriptors()
+        }
     }
 
     @Test
@@ -173,10 +189,103 @@ class VideoSuperResolutionClientTest {
         assertTrue(client.isAvailable(modelPreference))
         assertFalse(client.isAvailable(BackendPreference.Explicit("nonexistent")))
 
-        val selected = BackendResolver.resolve(client.listBackends().map { it.info }, modelPreference)
+        val selected = BackendResolver.resolve(client.listBackends(), modelPreference)
         assertIs<BackendResolution.Selected>(selected)
         assertEquals("litert.esrgan.x4", selected.backend.backendId)
 
         client.close()
+    }
+
+    @Test
+    fun listBackendsMatchesDescriptorsAndAvailableBackendsFiltersOnlyAvailable() = runTest {
+        val system = FakeBackend("apple.videotoolbox.sr", "system", CapabilityProviderKind.SYSTEM, listOf(4))
+        val unavailable = FakeBackend(
+            backendId = "android.unavailable",
+            engineFamily = "vendor",
+            kind = CapabilityProviderKind.VENDOR,
+            status = CapabilityStatus.UNAVAILABLE,
+            reason = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val requiresAssets = FakeBackend(
+            backendId = "litert.esrgan.x4",
+            engineFamily = "esrgan",
+            kind = CapabilityProviderKind.MODEL,
+            status = CapabilityStatus.REQUIRES_ASSETS,
+            reason = UnavailableReason.MISSING_ASSETS,
+        )
+        val client = VideoSuperResolutionClient(listOf(system, unavailable, requiresAssets))
+
+        val infos = client.listBackends()
+        val descriptors = client.listBackendDescriptors()
+        assertEquals(descriptors.map { it.info }, infos)
+        assertEquals(listOf(4), descriptors.first().supportedScaleFactors)
+        assertEquals(listOf("apple.videotoolbox.sr"), client.availableBackends().map { it.backendId })
+
+        client.close()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun concurrentCloseReleasesUndeliveredLease() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val finishProcess = CompletableDeferred<Unit>()
+        var leaseReleased = 0
+        var backendClosed = false
+        val backend = object : VideoBackendProvider {
+            override val backendId = "cunny.x2"
+            override val engineFamily = "cunny"
+            override val kind = CapabilityProviderKind.SHADER
+            override val supportedScaleFactors = listOf(2)
+            override val supportedAudioPolicies = listOf(VideoAudioPolicy.PRESERVE)
+
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = engineFamily,
+                kind = kind,
+                status = if (backendClosed) CapabilityStatus.UNAVAILABLE else CapabilityStatus.AVAILABLE,
+                unavailableReason = if (backendClosed) UnavailableReason.CLOSED else null,
+            )
+
+            override suspend fun process(
+                request: VideoSuperResolutionRequest,
+                onProgress: ((VideoProcessingProgress) -> Unit)?,
+            ): VideoOutputLease {
+                started.complete(Unit)
+                finishProcess.await()
+                return object : VideoOutputLease {
+                    override val outputPath = "/tmp/undelivered.mp4"
+                    override val info = VideoOutputInfo(640, 360, 1, 1.0, 0)
+                    override suspend fun release() {
+                        leaseReleased += 1
+                    }
+                }
+            }
+
+            override suspend fun close() {
+                backendClosed = true
+            }
+        }
+        val client = VideoSuperResolutionClient(listOf(backend))
+
+        val processDeferred = async {
+            runCatching {
+                client.process(
+                    VideoSuperResolutionRequest("/tmp/in.mp4", scaleFactor = 2),
+                    BackendPreference.Explicit("cunny"),
+                )
+            }
+        }
+        started.await()
+        val closeJob = launch(start = CoroutineStart.UNDISPATCHED) { client.close() }
+        runCurrent()
+        assertFalse(closeJob.isCompleted)
+
+        finishProcess.complete(Unit)
+        val processResult = processDeferred.await()
+        closeJob.join()
+
+        assertIs<CancellationException>(processResult.exceptionOrNull())
+        assertEquals(1, leaseReleased)
+        assertTrue(backendClosed)
     }
 }

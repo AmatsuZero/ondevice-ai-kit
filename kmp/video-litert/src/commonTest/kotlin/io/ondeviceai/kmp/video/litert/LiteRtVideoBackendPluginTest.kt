@@ -27,7 +27,7 @@ class LiteRtVideoBackendPluginTest {
 
         val client = VideoSuperResolutionClient(listOf(plugin))
         try {
-            val backends = client.listBackends()
+            val backends = client.listBackendDescriptors()
             assertEquals(1, backends.size)
             val descriptor = backends.single()
             assertEquals("litert.esrgan.x4", descriptor.info.backendId)

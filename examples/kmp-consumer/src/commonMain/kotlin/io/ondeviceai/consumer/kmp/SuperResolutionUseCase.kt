@@ -30,7 +30,7 @@ class SuperResolutionUseCase(
         },
     )
 
-    suspend fun availableBackends(): List<VideoBackendDescriptor> = client.listBackends()
+    suspend fun listBackendDescriptors(): List<VideoBackendDescriptor> = client.listBackendDescriptors()
 
     suspend fun enhanceWithSystem(inputPath: String, scaleFactor: Int = 4): VideoSuperResolutionResult =
         client.process(
