@@ -118,7 +118,7 @@ sealed interface BackendPreference {
 
 ### 2.3 逐帧视频超分数据面（`FrameSRClient`）
 
-包名：`io.ondeviceai.kmp.core` / `io.ondeviceai.kmp.video` / `io.ondeviceai.kmp.realtimesr`。`kmp-core` 定义帧与后端 SPI，`kmp-video` 提供客户端，`kmp-realtime-sr` 内置 Android `Spatial`（GLES / Vulkan）与 `CuNNy`（GLES）、iOS `Spatial`（Metal）逐帧后端实现。调用方或 adapter 负责创建并注入所需的 `FrameSRBackend` 实例。
+包名：`io.ondeviceai.kmp.core` / `io.ondeviceai.kmp.video` / `io.ondeviceai.kmp.realtimesr`。`kmp-core` 定义帧与后端 SPI，`kmp-video` 提供客户端，`kmp-realtime-sr` 内置 Android `Spatial`（GLES / Vulkan）与 `CuNNy`（GLES）、iOS `Spatial`（Metal）/ `CuNNy`（Metal）/ `VideoToolbox`（iOS 26+ 真机 `VTFrameProcessor`）逐帧后端实现。调用方或 adapter 负责创建并注入所需的 `FrameSRBackend` 实例。
 
 ```kotlin
 import io.ondeviceai.kmp.core.*

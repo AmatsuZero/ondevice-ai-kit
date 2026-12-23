@@ -32,6 +32,28 @@ odai_realtime_sr_probe_t odai_realtime_sr_probe(void);
 /** Returns embedded Metal shader source (null-terminated static UTF-8 string). */
 const char *odai_realtime_sr_shader_source(int32_t shader_kind);
 
+/**
+ * Creates a reusable iOS 26+ VideoToolbox low-latency 2x SR session for the given dimensions.
+ * Returns NULL when unsupported (simulator, OS < 26, or unsupported frame size).
+ */
+void *odai_realtime_sr_vt_create(int32_t width, int32_t height);
+
+/**
+ * Processes one IOSurface-backed NV12 CVPixelBufferRef synchronously on the caller's worker queue.
+ * On success returns 1 and stores a +1 retained 32BGRA CVPixelBufferRef in *out_bgra_buffer.
+ * On failure or timeout returns 0 and leaves *out_bgra_buffer as NULL.
+ */
+int32_t odai_realtime_sr_vt_process(
+    void *handle,
+    const void *input_cv_pixel_buffer,
+    int64_t timestamp_ns,
+    int32_t timeout_ms,
+    void **out_bgra_buffer
+);
+
+/** Releases a handle created by odai_realtime_sr_vt_create. Safe to call with NULL. */
+void odai_realtime_sr_vt_destroy(void *handle);
+
 #ifdef __cplusplus
 }
 #endif
