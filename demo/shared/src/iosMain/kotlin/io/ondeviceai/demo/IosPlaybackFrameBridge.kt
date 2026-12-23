@@ -10,7 +10,9 @@ package io.ondeviceai.demo
 import io.ondeviceai.kmp.core.FrameBuffer
 import io.ondeviceai.kmp.core.FramePixelFormat
 import io.ondeviceai.kmp.core.FrameSRBackend
+import io.ondeviceai.kmp.realtimesr.IosMetalCunnyFrameSRBackend
 import io.ondeviceai.kmp.realtimesr.IosMetalSpatialFrameSRBackend
+import io.ondeviceai.kmp.realtimesr.IosVideoToolboxFrameSRBackend
 import io.ondeviceai.kmp.video.FrameSRClient
 import platform.CoreVideo.CVBufferRelease
 import platform.CoreVideo.CVBufferRetain
@@ -23,9 +25,15 @@ import platform.CoreVideo.kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 import platform.CoreVideo.kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 import platform.Foundation.NSLock
 
-/** Creates the iOS playback frame SR client using the SDK's Metal spatial backend and optional extras. */
+/** Creates the iOS playback frame SR client using the SDK's Metal spatial, CuNNy, and VideoToolbox backends and optional extras. */
 fun createIosPlaybackFrameSRClient(extras: List<FrameSRBackend> = emptyList()): FrameSRClient =
-    FrameSRClient(listOf(IosMetalSpatialFrameSRBackend()) + extras)
+    FrameSRClient(
+        listOf(
+            IosMetalSpatialFrameSRBackend(),
+            IosMetalCunnyFrameSRBackend(),
+            IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18),
+        ) + extras,
+    )
 
 /**
  * Wraps a CVPixelBufferRef in a FrameBuffer lease that owns its own CoreVideo retain.

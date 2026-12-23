@@ -75,8 +75,8 @@ voice_sources = %w[RealtimeVoiceAudio.swift RealtimeVoiceAudioUnit.cpp ../realti
 create_project(root, 'demo/iosApp', 'OnDeviceAIDemo',
   [], nil,
   %w[OnDeviceAIDemoApp.swift DemoController.swift IOSFaceBridge.swift CameraSource.swift CameraLifecycle.swift PhotoSubmission.swift
-     PlaybackEnhancementHost.swift PlaybackEnhancementMetalRenderer.swift PlaybackEnhancementSR.swift PlaybackEnhancementSystemSR.swift PlaybackFrameChoice.swift
-     PlaybackEnhancementShaders.metal PlaybackEnhancementCuNNy.metal PlaybackEnhancementSpatial.metal SpeechHost.swift SpeechFilePicker.swift SpeechInputStore.swift
+     PlaybackEnhancementHost.swift PlaybackEnhancementMetalRenderer.swift PlaybackFrameChoice.swift
+     PlaybackEnhancementShaders.metal SpeechHost.swift SpeechFilePicker.swift SpeechInputStore.swift
      VoiceEffectsHost.swift VoiceEffectsInputStore.swift VoiceEffectsWave.swift
      VideoHost.swift VideoInputStore.swift VideoFilePicker.swift] + voice_sources)
 load File.join(__dir__, 'configure-ios-ui-tests.rb')

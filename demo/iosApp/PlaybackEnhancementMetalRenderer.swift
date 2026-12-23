@@ -2,296 +2,6 @@ import AVFoundation
 import MetalKit
 import ODAIKitDemo
 
-private final class SRLumaFrameBuffer: FrameBuffer {
-  private let lock = NSLock()
-  private var retainedLuma: UHSRLuma?
-  let width: Int32
-  let height: Int32
-  let timestampNs: Int64
-  var bytes: KotlinByteArray? { nil }
-  var pixelFormat: FramePixelFormat { .unknown }
-  var nativeHandle: Any? { luma()?.texture }
-
-  init(luma: UHSRLuma, timestampNs: Int64) {
-    self.retainedLuma = luma
-    self.width = Int32(luma.texture.width)
-    self.height = Int32(luma.texture.height)
-    self.timestampNs = timestampNs
-  }
-
-  func luma() -> UHSRLuma? {
-    lock.lock()
-    defer { lock.unlock() }
-    return retainedLuma
-  }
-
-  func acquire() -> any FrameBuffer {
-    guard let luma = luma() else {
-      preconditionFailure("Cannot acquire a released luma frame")
-    }
-    return SRLumaFrameBuffer(luma: luma, timestampNs: timestampNs)
-  }
-
-  func release() {
-    lock.lock()
-    retainedLuma = nil
-    lock.unlock()
-  }
-}
-
-private final class DemoPlaybackSRBackend: NSObject, FrameSRBackend {
-  enum EngineKind {
-    case cunny
-    case system
-
-    var backendId: String {
-      switch self {
-      case .cunny: return RealtimeSRBackends.shared.CUNNY
-      case .system: return RealtimeSRBackends.shared.SYSTEM
-      }
-    }
-
-    var engineFamily: String {
-      switch self {
-      case .cunny: return RealtimeSRBackends.shared.FAMILY_CUNNY
-      case .system: return RealtimeSRBackends.shared.FAMILY_SYSTEM
-      }
-    }
-
-    var expectedUHBackend: UHRealtimeSRBackend {
-      switch self {
-      case .cunny: return .cunny
-      case .system: return .system
-      }
-    }
-
-    var minimumOS: String? {
-      switch self {
-      case .cunny: return nil
-      case .system: return "26.0"
-      }
-    }
-  }
-
-  let backendId: String
-  let kind: CapabilityProviderKind
-  private let engineKind: EngineKind
-  private let device: MTLDevice
-  private let width: Int
-  private let height: Int
-  private let prepareQueue: DispatchQueue
-  private let lock = NSLock()
-  private var engine: UHPlayerSuperResolution?
-  private var unavailableReason: UnavailableReason = .unsupportedDevice
-  private var isPreparing = false
-  private var prepareCompleted = false
-  private var closing = false
-  private var closed = false
-  private var inFlight = 0
-  private var pendingAvailability: [(CapabilityBackendInfo?, Error?) -> Void] = []
-  private var closeHandlers: [(Error?) -> Void] = []
-
-  init(engineKind: EngineKind, device: MTLDevice, width: Int, height: Int) {
-    self.engineKind = engineKind
-    self.backendId = engineKind.backendId
-    self.kind = engineKind == .system ? .system : .shader
-    self.device = device
-    self.width = width
-    self.height = height
-    self.prepareQueue = DispatchQueue(label: "DemoPlaybackSRBackend.\(engineKind.backendId)")
-    super.init()
-  }
-
-  func availability(completionHandler: @escaping (CapabilityBackendInfo?, Error?) -> Void) {
-    var immediate: CapabilityBackendInfo?
-    var shouldStartPrepare = false
-    lock.lock()
-    if closed || closing {
-      immediate = makeInfo(available: false, reason: .closed)
-    } else if prepareCompleted {
-      immediate = makeInfo(available: engine != nil, reason: unavailableReason)
-    } else {
-      pendingAvailability.append(completionHandler)
-      if !isPreparing {
-        isPreparing = true
-        shouldStartPrepare = true
-      }
-    }
-    lock.unlock()
-    if let immediate {
-      completionHandler(immediate, nil)
-      return
-    }
-    guard shouldStartPrepare else { return }
-    prepareQueue.async { [self] in
-      let (prepared, reason) = prepareEngine()
-      var availHandlers: [(CapabilityBackendInfo?, Error?) -> Void] = []
-      var finishClose: [(Error?) -> Void] = []
-      let info: CapabilityBackendInfo
-      lock.lock()
-      isPreparing = false
-      prepareCompleted = true
-      availHandlers = pendingAvailability
-      pendingAvailability.removeAll()
-      if closing || closed {
-        engine = nil
-        info = makeInfo(available: false, reason: .closed)
-        if inFlight == 0 {
-          closed = true
-          closing = false
-          finishClose = closeHandlers
-          closeHandlers.removeAll()
-        }
-      } else {
-        engine = prepared
-        unavailableReason = reason
-        info = makeInfo(available: prepared != nil, reason: reason)
-      }
-      lock.unlock()
-      for handler in availHandlers { handler(info, nil) }
-      for handler in finishClose { handler(nil) }
-    }
-  }
-
-  func support(frame: any FrameBuffer) -> any FrameSupport {
-    lock.lock()
-    let isClosed = closed || closing
-    let currentEngine = engine
-    let reason = unavailableReason
-    lock.unlock()
-    if isClosed {
-      return FrameSupportUnsupported(reason: .closed, detail: "后端已关闭")
-    }
-    guard let currentEngine, currentEngine.preferredBackend == engineKind.expectedUHBackend else {
-      return FrameSupportUnsupported(reason: reason, detail: "后端尚未准备就绪")
-    }
-    guard let pointer = IosPlaybackFrameBridgeKt.borrowIosPlaybackInputPixelBuffer(frame: frame) else {
-      return FrameSupportUnsupported(reason: .unsupportedDevice, detail: "仅支持 demo 包装的 NV12 输入帧")
-    }
-    let pb = Unmanaged<CVPixelBuffer>.fromOpaque(pointer).takeUnretainedValue()
-    guard currentEngine.accepts(pb) else {
-      return FrameSupportUnsupported(reason: .unsupportedDevice, detail: "片源尺寸或格式不受当前后端支持")
-    }
-    return FrameSupportSupported.shared
-  }
-
-  func submit(frame: any FrameBuffer, callback: @escaping ((any FrameBuffer)?) -> Void) -> Bool {
-    lock.lock()
-    guard !closed, !closing, let currentEngine = engine,
-      currentEngine.preferredBackend == engineKind.expectedUHBackend
-    else {
-      lock.unlock()
-      return false
-    }
-    guard let pointer = IosPlaybackFrameBridgeKt.borrowIosPlaybackInputPixelBuffer(frame: frame) else {
-      lock.unlock()
-      return false
-    }
-    let pb = Unmanaged<CVPixelBuffer>.fromOpaque(pointer).takeUnretainedValue()
-    guard currentEngine.accepts(pb) else {
-      lock.unlock()
-      return false
-    }
-    inFlight += 1
-    lock.unlock()
-    let timestampNs = frame.timestampNs
-    let pts = CMTime(value: timestampNs, timescale: 1_000_000_000)
-    let deadline = CACurrentMediaTime() + 0.018
-    let expected = engineKind.expectedUHBackend
-    let started = currentEngine.startFrame(pb, pts: pts, deadline: deadline) { [self] luma in
-      frame.release()
-      lock.lock()
-      let shouldDeliver = !closing && !closed
-      lock.unlock()
-      // Keep this reservation until delivery returns so close cannot finish first.
-      if shouldDeliver {
-        if let luma, luma.backend == expected {
-          callback(SRLumaFrameBuffer(luma: luma, timestampNs: timestampNs))
-        } else {
-          callback(nil)
-        }
-      }
-      finishSubmission()
-    }
-    if !started { finishSubmission() }
-    return started
-  }
-
-  private func finishSubmission() {
-    var handlers: [(Error?) -> Void] = []
-    lock.lock()
-    inFlight -= 1
-    if closing && !isPreparing && inFlight == 0 {
-      closed = true
-      closing = false
-      engine = nil
-      handlers = closeHandlers
-      closeHandlers.removeAll()
-    }
-    lock.unlock()
-    for handler in handlers { handler(nil) }
-  }
-
-  func close(completionHandler: @escaping (Error?) -> Void) {
-    var invokeNow = false
-    lock.lock()
-    if closed {
-      invokeNow = true
-    } else {
-      closing = true
-      if !isPreparing && inFlight == 0 {
-        closed = true
-        closing = false
-        engine = nil
-        invokeNow = true
-      } else {
-        closeHandlers.append(completionHandler)
-      }
-    }
-    lock.unlock()
-    if invokeNow {
-      completionHandler(nil)
-    }
-  }
-
-  private func prepareEngine() -> (UHPlayerSuperResolution?, UnavailableReason) {
-    switch engineKind {
-    case .system:
-      let prepared = UHPlayerSuperResolution.automatic(
-        device: device, compatibilityLibrary: nil, width: width, height: height)
-      if let prepared, prepared.preferredBackend == .system {
-        return (prepared, .unsupportedDevice)
-      }
-      if #available(iOS 26, macOS 26, *) {
-        return (nil, .unsupportedDevice)
-      }
-      return (nil, .requiresOsVersion)
-    case .cunny:
-      let prepared = device.makeDefaultLibrary().flatMap {
-        UHPlayerSuperResolution(library: $0, width: width, height: height, backend: .cunny)
-      }
-      if let prepared, prepared.preferredBackend == .cunny {
-        return (prepared, .unsupportedDevice)
-      }
-      return (nil, .unsupportedDevice)
-    }
-  }
-
-  private func makeInfo(available: Bool, reason: UnavailableReason) -> CapabilityBackendInfo {
-    CapabilityBackendInfo(
-      backendId: backendId,
-      engineFamily: engineKind.engineFamily,
-      kind: kind,
-      status: available ? .available : .unavailable,
-      unavailableReason: available ? nil : reason,
-      minimumOS: engineKind.minimumOS,
-      offline: true,
-      requiresModelAssets: false
-    )
-  }
-
-}
-
 @MainActor
 final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
   private static let backendSpecs: [(backendId: String, label: String)] = [
@@ -365,11 +75,6 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
         let pointer = IosPlaybackFrameBridgeKt.borrowIosPlaybackOutputPixelBuffer(frame: frame)
       else { return nil }
       return Unmanaged<CVPixelBuffer>.fromOpaque(pointer).takeUnretainedValue()
-    }
-
-    func luma() -> UHSRLuma? {
-      guard !released, let lumaFrame = frame as? SRLumaFrameBuffer else { return nil }
-      return lumaFrame.luma()
     }
 
     deinit {
@@ -480,16 +185,12 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
       detachSDKSession()
       invalidate()
     }
-    let extras: [any FrameSRBackend] = [
-      DemoPlaybackSRBackend(engineKind: .cunny, device: device, width: width, height: height),
-      DemoPlaybackSRBackend(engineKind: .system, device: device, width: width, height: height),
-    ]
     let session = SDKPlaybackSession(
-      client: IosPlaybackFrameBridgeKt.createIosPlaybackFrameSRClient(extras: extras),
+      client: IosPlaybackFrameBridgeKt.createIosPlaybackFrameSRClient(extras: []),
       width: width, height: height)
     session.isProbing = true
     sdkSession = session
-    session.client.listBackends { [weak self] backends, error in
+    session.client.availableBackends { [weak self] backends, error in
       DispatchQueue.main.async {
         if session.closeRequested {
           session.isProbing = false
@@ -506,9 +207,9 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
           session.performCloseIfNeeded()
           return
         }
-        let listedIds = Set(backends.map(\.backendId))
+        let availableIds = Set(backends.map(\.backendId))
         let candidates = Self.backendSpecs.compactMap { spec in
-          listedIds.contains(spec.backendId)
+          availableIds.contains(spec.backendId)
             ? SDKBackendChoice(backendId: spec.backendId, label: spec.label)
             : nil
         }
@@ -662,23 +363,17 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
       height: Double(h) * scale, znear: 0, zfar: 1)
     var bgraCVTex: CVMetalTexture?
     var bgraMetalTex: MTLTexture?
-    var activeLuma: UHSRLuma?
     var activeLease: SDKFrameLease?
-    if let lease = draw.sdkLease {
-      if let outPB = lease.pixelBuffer() {
-        let ow = CVPixelBufferGetWidth(outPB)
-        let oh = CVPixelBufferGetHeight(outPB)
-        var tex: CVMetalTexture?
-        if CVMetalTextureCacheCreateTextureFromImage(
-          nil, cache, outPB, nil, .bgra8Unorm, ow, oh, 0, &tex) == kCVReturnSuccess,
-          let tex, let mtlTex = CVMetalTextureGetTexture(tex)
-        {
-          bgraCVTex = tex
-          bgraMetalTex = mtlTex
-          activeLease = lease
-        }
-      } else if let luma = lease.luma() {
-        activeLuma = luma
+    if let lease = draw.sdkLease, let outPB = lease.pixelBuffer() {
+      let ow = CVPixelBufferGetWidth(outPB)
+      let oh = CVPixelBufferGetHeight(outPB)
+      var tex: CVMetalTexture?
+      if CVMetalTextureCacheCreateTextureFromImage(
+        nil, cache, outPB, nil, .bgra8Unorm, ow, oh, 0, &tex) == kCVReturnSuccess,
+        let tex, let mtlTex = CVMetalTextureGetTexture(tex)
+      {
+        bgraCVTex = tex
+        bgraMetalTex = mtlTex
         activeLease = lease
       }
     }
@@ -695,26 +390,6 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
       enc.setRenderPipelineState(bgraPipeline)
       enc.setViewport(viewport)
       enc.setFragmentTexture(bgraMetalTex, index: 0)
-      enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-      enc.endEncoding()
-      presentedBackendId = activeLease.backendId
-      backendLabel =
-        sdkSession?.availableChoices[activeLease.backendId]?.label ?? activeLease.backendId
-      latchedSession = sdkSession
-    } else if let activeLuma, let activeLease {
-      guard
-        CVMetalTextureCacheCreateTextureFromImage(
-          nil, cache, pb, nil, .rg8Unorm, w / 2, h / 2, 1, &uv) == kCVReturnSuccess,
-        let uv, let uvt = CVMetalTextureGetTexture(uv),
-        let enc = command.makeRenderCommandEncoder(descriptor: pass)
-      else {
-        useSystemOriginal("视频纹理暂不可用", requested: requested)
-        return
-      }
-      enc.setRenderPipelineState(pipeline)
-      enc.setViewport(viewport)
-      enc.setFragmentTexture(activeLuma.texture, index: 0)
-      enc.setFragmentTexture(uvt, index: 1)
       enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
       enc.endEncoding()
       presentedBackendId = activeLease.backendId
@@ -770,7 +445,7 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
       }
     #endif
     command.addCompletedHandler { [weak self] command in
-      withExtendedLifetime((pb, y, uv, bgraCVTex, activeLease, activeLuma)) {}
+      withExtendedLifetime((pb, y, uv, bgraCVTex, activeLease)) {}
       DispatchQueue.main.async {
         guard let self else { return }
         self.outstanding -= 1
