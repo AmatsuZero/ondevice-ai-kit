@@ -17,6 +17,10 @@ Android 文件超分卡显示“当前构建未接入”，本次根因是 Demo 
 恢复边界：导出协议变化后，Swift 消费端使用独立新构建目录并核实际 App；不要用旧 framework 软链或单测编译替代当前 framework link，不删旧缓存/错误证据，不加 selector workaround 掩盖不一致。Kernel Triage 的 VM 行不是本次内存耗尽的已证原因。模拟器运动画面与桥接恢复不代表真机超分质量或真实呈现验收。证据：`/private/tmp/odai-hasvideo-crash-20261122/{diagnosis.md,getter-comparison.json,fresh-playback.xcresult}`；原失败 `ui-source-red` 保留在 `/private/tmp/odai-detail-acceptance-20261122/`。
 
 
+## CMP iOS：Swift 实现 FrameBuffer 的 release() 冲突（2026-12-23）
+
+Kotlin 导出的帧租约协议把 ObjC 的 `release_` 导入为 Swift 的 `release()`。Swift 帧类继承 `NSObject` 时，ARC 不允许调用的 `NSObject.release()` 也会成为协议匹配候选，导致编译器报告 `multiple matching functions named 'release()'`。仅给实现标注 `@objc(release_)` 无效。让帧类直接遵循 `FrameBuffer` 即可，持有资源的每份租约独立释放。隔离头文件检查在 iPhone 与模拟器的 arm64 Swift 目标均通过，仍须用重新链接的 KMP framework 验证完整应用。
+
 ## 统一实时超分：异步打开完成与 CMP 按钮节点（2026-11-21）
 
 `CodecPlayer.open()` 只向内部 Handler 排队，配置异常也经 listener 异步返回；在调用返回后清除旧错误或用外围 try/catch 处理 codec 配置失败均不成立。当前 request/token 的 `format` 回调证明配置完成，再更新打开状态；打开阶段失败时单次重开 Direct Surface。Direct 原画回退可记为路由决定，但 `presentedBackend` 必须等待真实显示证据。同源失败→成功重开、保留增强请求→direct 回退、EOS 重播和 leave 均已用生产 session 的模拟器 instrumentation 验证；不据此证明真机性能。

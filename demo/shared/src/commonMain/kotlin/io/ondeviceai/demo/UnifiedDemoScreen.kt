@@ -97,6 +97,7 @@ interface UnifiedDemoModelActions {
 }
 
 interface RealtimeSRDemoActions {
+    /** Ordered platform backend candidates supplied by the Host, including disabled (`available == false`) candidates. */
     val availableBackends: List<DemoPlaybackBackend>
     val selectedBackendId: String?
     val presentation: DemoPlaybackPresentation?
@@ -484,14 +485,20 @@ private fun PlaybackEnhancementPage(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = state.selectedBackendId == null,
                                     onClick = { it.selectBackend(null); state = PlaybackDemoState.read(player, actions) },
+                                    enabled = state.canSelect(null),
                                     label = { Text("原画") },
                                     modifier = Modifier.testTag("playback-mode-original"))
                                 state.availableBackends.forEach { backend ->
                                     FilterChip(selected = state.selectedBackendId == backend.backendId,
                                         onClick = { it.selectBackend(backend.backendId); state = PlaybackDemoState.read(player, actions) },
+                                        enabled = state.canSelect(backend.backendId),
                                         label = { Text(backend.label) },
                                         modifier = Modifier.testTag("playback-backend-${backend.backendId}"))
                                 }
+                            }
+                            if (state.hasVideo && state.isPlaying) {
+                                Text("暂停后可切换增强模式", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                             val labelForId: (String?) -> String = { backendId ->

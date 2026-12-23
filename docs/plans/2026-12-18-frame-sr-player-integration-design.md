@@ -184,7 +184,7 @@ interface OnDeviceFrameSRAdapter {
 
 - `commonMain` 写完整流程：查后端 / `isAvailable` → 选后端 → 逐帧提交 → 回退 → 关闭；两端各用相机或解码文件做帧源，把 CVPixelBuffer / Image 交给 adapter，覆盖两端平台入口。
 - 使用有明确资源所有权的相机或本地解码视频帧，示例负责注入、回报真实上屏和销毁。若使用播放器组件测试版本，依赖只配置在 Sample 中。
-- SDK 仓库复用现有 CMP Demo 的「视频 → 播放时增强」页，演示与 Shared Sample 一致的控制语义。两端都从实际注册的逐帧后端列表取 ID，先查 `isAvailable(BackendPreference.Explicit(id))`，再以同一偏好诊断和处理帧。没有注册逐帧实现的 GPU API 或原型不算可选后端。
+- SDK 仓库复用现有 CMP Demo 的「视频 → 播放时增强」页，共享页面保持一致的模式控制语义，并由各平台宿主提供各自有序候选目录（iOS：`原画`、`Spatial (Metal)`、`CuNNy`、`VideoToolbox`；Android：`原画`、`Spatial (OpenGL ES)`、`CuNNy`、`Vulkan`）。每个增强候选项仅在严格通过 `isAvailable(BackendPreference.Explicit(id))` 后启用，否则以禁用态展示而非隐藏（尚无逐帧实现的 `Vulkan` 等保持禁用态显示），再以同一偏好诊断和处理帧。播放期间禁止切换任何模式（含`原画`），仅在已选视频且暂停时允许切换。
 - 两个示例分别区分用户请求、尚未确认上屏、已确认原画、实际增强后端。单帧不支持、繁忙、超时或失败时，回退到同一帧原画。只在获得实际呈现回执后记录上屏。
 
 ## 前置 Spike 与待实现计划阶段细化

@@ -24,6 +24,9 @@ object RealtimeSRBackends {
     /** Spatial 2× 着色器实时超分后端 ID。 */
     const val SPATIAL = "realtime.sr.spatial.x2"
 
+    /** Vulkan 2× 超分的预留 ID，当前 SDK 未提供该实现。 */
+    const val VULKAN = "realtime.sr.vulkan.x2"
+
     /** LiteRT 端侧模型实时超分后端 ID。 */
     const val LITERT = "realtime.sr.litert"
 

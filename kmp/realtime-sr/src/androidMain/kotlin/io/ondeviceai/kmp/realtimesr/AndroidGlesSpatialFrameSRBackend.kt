@@ -86,18 +86,120 @@ class GlesFrameOutput internal constructor(
  * pixels, texture IDs, handles, dimensions, or timestamps. Listener exceptions are ignored
  * and never alter cleanup, lease release, or the `null` frame result.
  */
-class AndroidGlesSpatialFrameSRBackend(
-    private val context: OnDeviceAIContext,
-    private val onFrameFailure: ((String) -> Unit)? = null,
+class AndroidGlesSpatialFrameSRBackend @JvmOverloads constructor(
+    context: OnDeviceAIContext,
+    onFrameFailure: ((String) -> Unit)? = null,
 ) : FrameSRBackend {
+    private val delegate = AndroidGlesShaderFrameSRBackend(
+        context = context,
+        backendId = RealtimeSRBackends.SPATIAL,
+        engineFamily = RealtimeSRBackends.FAMILY_SPATIAL,
+        spatialOnly = true,
+        workerThreadName = "odai-gles-spatial-sr",
+        onFrameFailure = onFrameFailure,
+    )
 
     /** Identifier of the Spatial backend. */
     override val backendId: String = RealtimeSRBackends.SPATIAL
     /** This backend executes a GPU compute shader. */
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
+    /** Checks device support for OpenGL ES 3.1. It does not validate a frame or its EGL context. */
+    override suspend fun availability(): CapabilityBackendInfo = delegate.availability()
+
+    /** Checks the frame's size, format, native texture handle, and EGL context compatibility. */
+    override fun support(frame: FrameBuffer): FrameSupport = delegate.support(frame)
+
+    /**
+     * Queues Spatial processing on the shared EGL worker.
+     *
+     * @param frame Input lease. Ownership transfers only when this method returns `true`.
+     * @param callback Worker-thread callback with an owned output lease, or `null` on failure.
+     * Closing the backend can suppress delivery. This callback does not report screen presentation.
+     * @return `false` without taking the input lease if the frame is unsupported, the backend is
+     * closed or busy, or too many output leases remain live.
+     */
+    override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean =
+        delegate.submit(frame, callback)
+
+    /**
+     * Rejects new submissions and drains pending GPU processing. Delivered outputs stay valid
+     * until released by their owners. The worker and its producer lease stay live until those
+     * outputs are released.
+     */
+    override suspend fun close() = delegate.close()
+}
+
+/**
+ * Runs 2× CuNNy super-resolution on an OpenGL ES 3.1 worker.
+ *
+ * Supports RGBA [GlesFrameInput] frames up to 1920 × 1080 (either orientation). Each instance
+ * binds to the EGL display and producer context of its first accepted frame; create a fresh
+ * instance when the producer context changes. Outputs are [GlesFrameOutput] handles.
+ *
+ * @param context SDK context used to probe GPU support and load the bundled CuNNy shaders.
+ * @param onFrameFailure Optional diagnostic callback invoked on the GLES worker thread when
+ * processing a frame fails. Receives a stage plus exception type and message without frame
+ * pixels, texture IDs, handles, dimensions, or timestamps. Listener exceptions are ignored
+ * and never alter cleanup, lease release, or the `null` frame result.
+ */
+class AndroidGlesCunnyFrameSRBackend @JvmOverloads constructor(
+    context: OnDeviceAIContext,
+    onFrameFailure: ((String) -> Unit)? = null,
+) : FrameSRBackend {
+    private val delegate = AndroidGlesShaderFrameSRBackend(
+        context = context,
+        backendId = RealtimeSRBackends.CUNNY,
+        engineFamily = RealtimeSRBackends.FAMILY_CUNNY,
+        spatialOnly = false,
+        workerThreadName = "odai-gles-cunny-sr",
+        onFrameFailure = onFrameFailure,
+    )
+
+    /** Identifier of the CuNNy backend. */
+    override val backendId: String = RealtimeSRBackends.CUNNY
+    /** This backend executes a GPU compute shader. */
+    override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
+
+    /** Checks device support for OpenGL ES 3.1. It does not validate a frame or its EGL context. */
+    override suspend fun availability(): CapabilityBackendInfo = delegate.availability()
+
+    /** Checks the frame's size, format, native texture handle, and EGL context compatibility. */
+    override fun support(frame: FrameBuffer): FrameSupport = delegate.support(frame)
+
+    /**
+     * Queues CuNNy processing on the shared EGL worker.
+     *
+     * @param frame Input lease. Ownership transfers only when this method returns `true`.
+     * @param callback Worker-thread callback with an owned output lease, or `null` on failure.
+     * Closing the backend can suppress delivery. This callback does not report screen presentation.
+     * @return `false` without taking the input lease if the frame is unsupported, the backend is
+     * closed or busy, or too many output leases remain live.
+     */
+    override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean =
+        delegate.submit(frame, callback)
+
+    /**
+     * Rejects new submissions and drains pending GPU processing. Delivered outputs stay valid
+     * until released by their owners. The worker and its producer lease stay live until those
+     * outputs are released.
+     */
+    override suspend fun close() = delegate.close()
+}
+
+private class AndroidGlesShaderFrameSRBackend(
+    private val context: OnDeviceAIContext,
+    override val backendId: String,
+    private val engineFamily: String,
+    private val spatialOnly: Boolean,
+    private val workerThreadName: String,
+    private val onFrameFailure: ((String) -> Unit)? = null,
+) : FrameSRBackend {
+
+    override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
+
     private val lock = Any()
-    private val gles31Supported: Boolean by lazy { probeSpatialInfo().available }
+    private val gles31Supported: Boolean by lazy { probeBackendInfo().available }
 
     // Guarded by lock
     private var closed = false
@@ -120,13 +222,12 @@ class AndroidGlesSpatialFrameSRBackend(
     private var preparedWidth = 0
     private var preparedHeight = 0
 
-    /** Checks device support for OpenGL ES 3.1. It does not validate a frame or its EGL context. */
     override suspend fun availability(): CapabilityBackendInfo {
         val isClosed = synchronized(lock) { closed }
         if (isClosed) {
             return CapabilityBackendInfo(
-                backendId = RealtimeSRBackends.SPATIAL,
-                engineFamily = RealtimeSRBackends.FAMILY_SPATIAL,
+                backendId = backendId,
+                engineFamily = engineFamily,
                 kind = CapabilityProviderKind.SHADER,
                 status = CapabilityStatus.UNAVAILABLE,
                 unavailableReason = UnavailableReason.CLOSED,
@@ -134,7 +235,7 @@ class AndroidGlesSpatialFrameSRBackend(
                 offline = true,
             )
         }
-        return probeSpatialInfo()
+        return probeBackendInfo()
     }
 
     /** Checks the frame's size, format, native texture handle, and EGL context compatibility. */
@@ -274,7 +375,7 @@ class AndroidGlesSpatialFrameSRBackend(
         if (!deviceSupported) {
             return FrameSupport.Unsupported(
                 UnavailableReason.UNSUPPORTED_DEVICE,
-                "OpenGL ES 3.1 is required for spatial SR",
+                "OpenGL ES 3.1 is required for $engineFamily SR",
             )
         }
         if (frame.pixelFormat != FramePixelFormat.RGBA) {
@@ -331,7 +432,7 @@ class AndroidGlesSpatialFrameSRBackend(
 
     private fun ensureWorkerLocked(): Handler {
         workerHandler?.let { return it }
-        val thread = HandlerThread("odai-gles-spatial-sr").apply { start() }
+        val thread = HandlerThread(workerThreadName).apply { start() }
         val handler = Handler(thread.looper)
         workerThread = thread
         workerHandler = handler
@@ -387,7 +488,7 @@ class AndroidGlesSpatialFrameSRBackend(
         try {
             ensureWorkerEglOnThread(input.display, input.shareContext, input.config)
             stage = STAGE_ENGINE_PREPARE
-            val srEngine = engine ?: GlesCuNNyShaderEngine(context, spatialOnly = true).also { engine = it }
+            val srEngine = engine ?: GlesCuNNyShaderEngine(context, spatialOnly = spatialOnly).also { engine = it }
             if (preparedWidth != frame.width || preparedHeight != frame.height) {
                 preparedWidth = 0
                 preparedHeight = 0
@@ -605,11 +706,11 @@ class AndroidGlesSpatialFrameSRBackend(
         check(errors.isEmpty()) { "OpenGL error during $stage: ${errors.joinToString()}" }
     }
 
-    private fun probeSpatialInfo(): CapabilityBackendInfo =
-        probeRealtimeSRCapabilities(context).firstOrNull { it.backendId == RealtimeSRBackends.SPATIAL }
+    private fun probeBackendInfo(): CapabilityBackendInfo =
+        probeRealtimeSRCapabilities(context).firstOrNull { it.backendId == backendId }
             ?: CapabilityBackendInfo(
-                backendId = RealtimeSRBackends.SPATIAL,
-                engineFamily = RealtimeSRBackends.FAMILY_SPATIAL,
+                backendId = backendId,
+                engineFamily = engineFamily,
                 kind = CapabilityProviderKind.SHADER,
                 status = CapabilityStatus.UNAVAILABLE,
                 unavailableReason = UnavailableReason.UNSUPPORTED_DEVICE,

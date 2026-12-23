@@ -9,6 +9,7 @@ package io.ondeviceai.demo
 
 import io.ondeviceai.kmp.core.FrameBuffer
 import io.ondeviceai.kmp.core.FramePixelFormat
+import io.ondeviceai.kmp.core.FrameSRBackend
 import io.ondeviceai.kmp.realtimesr.IosMetalSpatialFrameSRBackend
 import io.ondeviceai.kmp.video.FrameSRClient
 import platform.CoreVideo.CVBufferRelease
@@ -22,9 +23,9 @@ import platform.CoreVideo.kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 import platform.CoreVideo.kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 import platform.Foundation.NSLock
 
-/** Creates the iOS playback frame SR client using the SDK's Metal spatial backend. */
-fun createIosPlaybackFrameSRClient(): FrameSRClient =
-    FrameSRClient(listOf(IosMetalSpatialFrameSRBackend()))
+/** Creates the iOS playback frame SR client using the SDK's Metal spatial backend and optional extras. */
+fun createIosPlaybackFrameSRClient(extras: List<FrameSRBackend> = emptyList()): FrameSRClient =
+    FrameSRClient(listOf(IosMetalSpatialFrameSRBackend()) + extras)
 
 /**
  * Wraps a CVPixelBufferRef in a FrameBuffer lease that owns its own CoreVideo retain.
@@ -32,6 +33,17 @@ fun createIosPlaybackFrameSRClient(): FrameSRClient =
  */
 fun wrapIosPlaybackFrame(pixelBuffer: CVPixelBufferRef, timestampNs: Long): FrameBuffer =
     IosPlaybackPixelBufferFrame(pixelBuffer, timestampNs)
+
+/**
+ * Borrows the CVPixelBufferRef from a live demo-wrapped NV12 FrameBuffer lease without retaining it.
+ * The lease must stay alive while the borrowed pointer is in use.
+ */
+fun borrowIosPlaybackInputPixelBuffer(frame: FrameBuffer): CVPixelBufferRef? =
+    if (frame is IosPlaybackPixelBufferFrame && frame.pixelFormat == FramePixelFormat.NV12) {
+        frame.borrowPixelBuffer()
+    } else {
+        null
+    }
 
 /**
  * Borrows the CVPixelBufferRef from a live BGRA FrameBuffer lease without retaining it.
@@ -60,14 +72,16 @@ private class IosPlaybackPixelBufferFrame(
     override val bytes: ByteArray? = null
 
     override val nativeHandle: Any?
-        get() {
-            lock.lock()
-            return try {
-                retainedHandle
-            } finally {
-                lock.unlock()
-            }
+        get() = borrowPixelBuffer()
+
+    fun borrowPixelBuffer(): CVPixelBufferRef? {
+        lock.lock()
+        return try {
+            retainedHandle
+        } finally {
+            lock.unlock()
         }
+    }
 
     init {
         CVBufferRetain(pixelBuffer)

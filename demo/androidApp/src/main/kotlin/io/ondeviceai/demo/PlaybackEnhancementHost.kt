@@ -10,11 +10,13 @@ import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import io.ondeviceai.kmp.core.BackendPreference
+import io.ondeviceai.kmp.core.FallbackPolicy
 import io.ondeviceai.kmp.core.FrameBuffer
 import io.ondeviceai.kmp.core.FramePixelFormat
 import io.ondeviceai.kmp.core.FrameSupport
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.UnavailableReason
+import io.ondeviceai.kmp.realtimesr.AndroidGlesCunnyFrameSRBackend
 import io.ondeviceai.kmp.realtimesr.AndroidGlesSpatialFrameSRBackend
 import io.ondeviceai.kmp.realtimesr.GlesFrameInput
 import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
@@ -29,6 +31,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 
+private val CATALOG_BACKEND_IDS = listOf(
+    RealtimeSRBackends.SPATIAL,
+    RealtimeSRBackends.CUNNY,
+    RealtimeSRBackends.VULKAN,
+)
+
 /** CMP owns navigation/controls; the reused native session owns decoding, pixels and presentation. */
 class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> Unit) :
     PlaybackEnhancementDemoActions, RealtimeSRDemoActions {
@@ -36,7 +44,7 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
     private var pickerEpoch = 0L
     private val session = RealtimePlaybackSession(
         context = context,
-        externalProcessorFactory = { SdkSpatialFrameProcessor(context.applicationContext) },
+        externalProcessorFactory = { SdkFrameProcessor(context.applicationContext) },
     )
     val surfaceView = SurfaceView(context).also { view ->
         view.contentDescription = "实时超分视频画面"
@@ -48,14 +56,19 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
     }
     override val playerAvailable = true
     override val controlsAvailable = true
-    override val playerDescription = "默认播放原画。Spatial (OpenGL ES) 仅在设备支持且片源符合条件时尝试增强；探测中或不支持时播放原画。"
+    override val playerDescription = "默认播放原画。增强选项取决于设备能力及片源。"
     override val hasVideo get() = session.hasVideo
-    override val isPlaying get() = session.isPlaying
+    override val isPlaying get() = session.isPlaybackRequested
     override var inputName: String? = null
         private set
     override val playbackStatus get() = session.statusText
     override val availableBackends: List<DemoPlaybackBackend>
-        get() = session.availableBackendIds.map { id -> DemoPlaybackBackend(id, backendLabel(id)) }
+        get() {
+            val available = session.availableBackendIds.toSet()
+            return CATALOG_BACKEND_IDS.map { id ->
+                DemoPlaybackBackend(id, backendLabel(id), id in available)
+            }
+        }
     override val selectedBackendId: String?
         get() = session.selectedBackendId
     override val presentation: DemoPlaybackPresentation?
@@ -74,13 +87,25 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
     }
     override fun openPlayer() { if (active) chooseVideo() }
     override fun togglePlayback() = session.togglePlayback()
-    override fun selectBackend(backendId: String?): Boolean = when (backendId) {
-        null -> session.selectMode(PlaybackMode.ORIGINAL)
-        RealtimeSRBackends.SPATIAL -> session.selectMode(PlaybackMode.SPATIAL)
-        else -> false
+    override fun selectBackend(backendId: String?): Boolean {
+        if (!active || !hasVideo || isPlaying) return false
+        return when (backendId) {
+            null -> session.selectMode(PlaybackMode.ORIGINAL)
+            RealtimeSRBackends.SPATIAL -> {
+                if (RealtimeSRBackends.SPATIAL !in session.availableBackendIds) return false
+                session.selectMode(PlaybackMode.SPATIAL)
+            }
+            RealtimeSRBackends.CUNNY -> {
+                if (RealtimeSRBackends.CUNNY !in session.availableBackendIds) return false
+                session.selectMode(PlaybackMode.CUNNY)
+            }
+            else -> false
+        }
     }
     override fun showOriginal() { selectBackend(null) }
-    override fun showEnhancedPreview() { availableBackends.firstOrNull()?.let { selectBackend(it.backendId) } }
+    override fun showEnhancedPreview() {
+        availableBackends.firstOrNull { it.available }?.let { selectBackend(it.backendId) }
+    }
     fun background() { if (active) { session.pause(); session.stop() } }
     fun foreground() { if (active) { session.start(); session.resume() } }
     fun leave() { active = false; pickerEpoch++; inputName = null; session.leave() }
@@ -88,12 +113,18 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
 
     private fun backendLabel(backendId: String): String = when (backendId) {
         RealtimeSRBackends.SPATIAL -> "Spatial (OpenGL ES)"
+        RealtimeSRBackends.CUNNY -> "CuNNy"
+        RealtimeSRBackends.VULKAN -> "Vulkan"
         else -> backendId
     }
 
-    private class SdkSpatialFrameProcessor(context: Context) : ExternalFrameProcessor {
+    private class SdkFrameProcessor(context: Context) : ExternalFrameProcessor {
+        private val sdkContext = OnDeviceAIContext(context.applicationContext)
         private val client = FrameSRClient(
-            backends = listOf(AndroidGlesSpatialFrameSRBackend(OnDeviceAIContext(context.applicationContext))),
+            backends = listOf(
+                AndroidGlesSpatialFrameSRBackend(sdkContext),
+                AndroidGlesCunnyFrameSRBackend(sdkContext),
+            ),
             defaultBackendId = null,
         )
         private val lock = Any()
@@ -108,9 +139,15 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
             val probe = runCatching {
                 runBlocking {
                     val infos = client.listBackends()
+                    val probeIds = buildSet {
+                        addAll(CATALOG_BACKEND_IDS)
+                        for (info in infos) add(info.backendId)
+                    }
                     val available = buildSet {
-                        for (info in infos) {
-                            if (client.isAvailable(BackendPreference.Explicit(info.backendId))) add(info.backendId)
+                        for (backendId in probeIds) {
+                            if (client.isAvailable(BackendPreference.Explicit(backendId, FallbackPolicy.STRICT))) {
+                                add(backendId)
+                            }
                         }
                     }
                     ExternalBackendProbe(infos, available)

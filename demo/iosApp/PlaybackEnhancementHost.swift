@@ -17,7 +17,9 @@ final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, R
   var isPlaying: Bool { controller.isPlaying }
   var inputName: String? { controller.inputName }
   var playbackStatus: String { controller.playbackStatus }
-  var availableBackends: [DemoPlaybackBackend] { controller.renderer?.availableBackends ?? [] }
+  var availableBackends: [DemoPlaybackBackend] {
+    controller.renderer?.availableBackends ?? PlaybackEnhancementMetalRenderer.unavailableBackends
+  }
   var selectedBackendId: String? { controller.renderer?.selectedBackendId }
   var presentation: DemoPlaybackPresentation? { controller.renderer?.presentation }
   var fallbackToOriginal: Bool { controller.renderer?.fallback ?? false }
@@ -33,7 +35,10 @@ final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, R
   func openPlayer() { controller.chooseVideo() }
   func togglePlayback() { controller.togglePlayback() }
   func showOriginal() { _ = selectBackend(backendId: nil) }
-  func showEnhancedPreview() { _ = selectBackend(backendId: availableBackends.first?.backendId) }
+  func showEnhancedPreview() {
+    guard let firstAvailable = availableBackends.first(where: { $0.available }) else { return }
+    _ = selectBackend(backendId: firstAvailable.backendId)
+  }
   func selectBackend(backendId: String?) -> Bool { controller.select(backendId) }
   func enter() { controller.active = true }
   func background() { controller.background() }
@@ -61,7 +66,7 @@ private final class PlaybackEnhancementViewController: UIViewController, UIDocum
   var active = false
   private(set) var inputName: String?
   var hasVideo: Bool { player.currentItem != nil }
-  var isPlaying: Bool { player.timeControlStatus == .playing }
+  var isPlaying: Bool { player.timeControlStatus != .paused }
   var playbackStatus: String { eligible ? (renderer?.status ?? "Metal 不可用，使用系统原画播放") : notice }
 
   override func viewDidLoad() {
@@ -120,7 +125,11 @@ private final class PlaybackEnhancementViewController: UIViewController, UIDocum
       player.play()
     }
   }
-  func select(_ backendId: String?) -> Bool { renderer?.select(backendId) ?? (backendId == nil) }
+  func select(_ backendId: String?) -> Bool {
+    guard active, hasVideo, !isPlaying else { return false }
+    guard let renderer else { return backendId == nil }
+    return renderer.select(backendId)
+  }
   private func open(_ url: URL) {
     closeMedia()
     active = true
@@ -169,7 +178,7 @@ private final class PlaybackEnhancementViewController: UIViewController, UIDocum
               self.eligible = false
               self.player.pause()
               self.displayLink?.isPaused = true
-              self.renderer?.invalidate()
+              self.renderer?.clear()
             }
           }
         }

@@ -428,7 +428,7 @@ git commit -m "feat(sample): add standalone frame SR sample"
 
 ### SDK 与 CMP Demo（当前，先于 Task 8）
 
-1. 现有「视频 → 播放时增强」页从实际注册到本条链路的 `FrameSRBackend` 发现选项。用注册的 ID 查 `isAvailable(BackendPreference.Explicit(id))`，同一偏好走 `diagnose` 和 `submit`。没有逐帧实现的 Vulkan 等图形 API 不出现在可用列表；现有 CuNNy 和 VideoToolbox 原型保留，移接并验证后才作为 SDK 逐帧选项。
+1. 现有「视频 → 播放时增强」页由各平台宿主提供固定顺序候选目录（iOS：`原画`、`Spatial (Metal)`、`CuNNy`、`VideoToolbox`；Android：`原画`、`Spatial (OpenGL ES)`、`CuNNy`、`Vulkan`），共享 UI 不硬编码平台白名单。每个增强候选项均以对应后端 ID 严格检查 `isAvailable(BackendPreference.Explicit(id))`，未通过则保持禁用态显示而不隐藏（如尚无逐帧实现的 `Vulkan` 在 Android 端禁用显示而非隐藏）；同一偏好走 `diagnose` 和 `submit`。无视频或播放中禁止切换模式（含切回`原画`），需先暂停后再切换。
 2. 保留 native 解码与渲染。单帧不支持、忙、超时或失败，用同一帧原画。显示请求、未确认呈现、已确认原画及实际增强后端；只在收到显示回执后更新实际呈现。
 3. 跑 SDK 测试及 Dokka，编译两端现有 Demo，并验证 Task 10 的真机用例；需要新制品时按 Nexus 门禁发布。
 

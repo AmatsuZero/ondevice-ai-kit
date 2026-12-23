@@ -94,6 +94,9 @@ final class PlaybackEnhancementUITests: XCTestCase {
       XCTAssertTrue(presentedMode.label.contains("尚未播放"), "playback-presented-mode 应包含 尚未播放")
       XCTAssertTrue(selectedMode.exists, "playback-selected-mode 应存在")
       XCTAssertFalse(saveRecord.exists, "空状态不应出现 save-record")
+      for modeId in allModeButtonIds {
+          _ = waitForModeButton(app, id: modeId, enabled: false)
+      }
 
       requireEmptyContainerRatio()
       requireHeaderCentered()
@@ -152,49 +155,99 @@ final class PlaybackEnhancementUITests: XCTestCase {
     let status = app.staticTexts["playback-host-status"]
     waitForOriginal(status)
     assertMoving(app, name: "original-motion")
-    let backendId = "realtime.sr.spatial.x2"
+    let toggle = app.buttons["toggle-realtime-player"]
+    let selectedMode = app.staticTexts["playback-selected-mode"]
+    let presentedMode = app.staticTexts["playback-presented-mode"]
+    let spatialId = "playback-backend-realtime.sr.spatial.x2"
+    let cunnyId = "playback-backend-realtime.sr.cunny.x2"
+    let systemId = "playback-backend-realtime.sr.system"
+    let originalId = "playback-mode-original"
     let backendLabel = "Spatial (Metal)"
-    let backendButton = app.buttons["playback-backend-\(backendId)"]
+
     #if targetEnvironment(simulator)
-      // 模拟器不提供上屏确认；后端不可用时跳过选择，不声称物理覆盖。
-      _ = backendButton.waitForExistence(timeout: 10)
-      if backendButton.exists {
-        tapVisible(backendButton, app)
-        expectation(
-          for: NSPredicate(format: "label CONTAINS %@", backendLabel),
-          evaluatedWith: app.staticTexts["playback-selected-mode"])
-        waitForExpectations(timeout: 10)
-        assertMoving(app, name: "spatial-motion")
-        print("SR_STATUS spatial: \(status.label)")
-        XCTAssertTrue(app.staticTexts["playback-presented-mode"].label.contains("等待播放器确认上屏"))
-      }
+      XCTAssertTrue(presentedMode.label.contains("等待播放器确认上屏"))
     #else
-      expectation(
+      let originalPresented = expectation(
         for: NSPredicate(format: "label CONTAINS %@", "原画"),
-        evaluatedWith: app.staticTexts["playback-presented-mode"])
-      waitForExpectations(timeout: 20)
-      tapVisible(backendButton, app)
-      expectation(
-        for: NSPredicate(format: "label CONTAINS %@", backendLabel),
-        evaluatedWith: app.staticTexts["playback-selected-mode"])
-      waitForExpectations(timeout: 10)
-      expectation(
-        for: NSPredicate(format: "label CONTAINS %@", backendLabel),
-        evaluatedWith: app.staticTexts["playback-presented-mode"])
-      waitForExpectations(timeout: 20)
+        evaluatedWith: presentedMode)
+      wait(for: [originalPresented], timeout: 20)
+    #endif
+
+    // 播放中所有 4 个模式都存在且不可切换。
+    for modeId in allModeButtonIds {
+      _ = waitForModeButton(app, id: modeId, enabled: false)
+    }
+
+    // 先暂停，再检查暂停态可用性并切换到 Spatial (Metal)。
+    tapVisible(toggle, app)
+    let pausedBeforeSpatial = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "播放"),
+      evaluatedWith: toggle)
+    wait(for: [pausedBeforeSpatial], timeout: 10)
+
+    let originalButton = waitForModeButton(app, id: originalId, enabled: true)
+    let spatialButton = waitForModeButton(app, id: spatialId, enabled: true)
+    XCTAssertTrue(app.buttons[cunnyId].waitForExistence(timeout: 10), "缺少模式按钮 \(cunnyId)")
+    #if targetEnvironment(simulator)
+      _ = waitForModeButton(app, id: systemId, enabled: false)
+    #else
+      XCTAssertTrue(app.buttons[systemId].waitForExistence(timeout: 10), "缺少模式按钮 \(systemId)")
+    #endif
+
+    tapVisible(spatialButton, app)
+    let spatialSelected = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", backendLabel),
+      evaluatedWith: selectedMode)
+    wait(for: [spatialSelected], timeout: 10)
+
+    // 恢复播放并校验运动与回执。
+    tapVisible(toggle, app)
+    let resumedSpatial = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "暂停"),
+      evaluatedWith: toggle)
+    wait(for: [resumedSpatial], timeout: 10)
+    for modeId in allModeButtonIds {
+      _ = waitForModeButton(app, id: modeId, enabled: false)
+    }
+    #if targetEnvironment(simulator)
       assertMoving(app, name: "spatial-motion")
       print("SR_STATUS spatial: \(status.label)")
-      tapVisible(app.buttons["playback-mode-original"], app)
-      expectation(
-        for: NSPredicate(format: "label CONTAINS %@", "原画"),
-        evaluatedWith: app.staticTexts["playback-presented-mode"])
-      waitForExpectations(timeout: 20)
+      XCTAssertTrue(presentedMode.label.contains("等待播放器确认上屏"))
+    #else
+      let spatialPresented = expectation(
+        for: NSPredicate(format: "label CONTAINS %@", backendLabel),
+        evaluatedWith: presentedMode)
+      wait(for: [spatialPresented], timeout: 20)
+      assertMoving(app, name: "spatial-motion")
+      print("SR_STATUS spatial: \(status.label)")
     #endif
-    tapVisible(app.buttons["toggle-realtime-player"], app)
-    expectation(for: NSPredicate(format: "label CONTAINS %@", "播放"), evaluatedWith: app.buttons["toggle-realtime-player"])
-    waitForExpectations(timeout: 5)
-    tapVisible(app.buttons["playback-mode-original"], app)
-    tapVisible(app.buttons["toggle-realtime-player"], app)
+
+    // 先暂停，再切回原画并恢复播放。
+    tapVisible(toggle, app)
+    let pausedBeforeOriginal = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "播放"),
+      evaluatedWith: toggle)
+    wait(for: [pausedBeforeOriginal], timeout: 10)
+    _ = waitForModeButton(app, id: originalId, enabled: true)
+    tapVisible(originalButton, app)
+    let originalSelected = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "原画"),
+      evaluatedWith: selectedMode)
+    wait(for: [originalSelected], timeout: 10)
+    tapVisible(toggle, app)
+    let resumedOriginal = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "暂停"),
+      evaluatedWith: toggle)
+    wait(for: [resumedOriginal], timeout: 10)
+    #if targetEnvironment(simulator)
+      XCTAssertTrue(presentedMode.label.contains("等待播放器确认上屏"))
+    #else
+      let originalPresentedAgain = expectation(
+        for: NSPredicate(format: "label CONTAINS %@", "原画"),
+        evaluatedWith: presentedMode)
+      wait(for: [originalPresentedAgain], timeout: 20)
+    #endif
+
     XCUIDevice.shared.press(.home)
     Thread.sleep(forTimeInterval: 1)
     app.activate()
@@ -202,8 +255,21 @@ final class PlaybackEnhancementUITests: XCTestCase {
     app.buttons["unified-back"].tap()
     XCTAssertTrue(entry.waitForExistence(timeout: 10))
     entry.tap()
-    XCTAssertTrue(app.staticTexts["playback-host-status"].label.contains("尚未选择"))
-    XCTAssertFalse(app.buttons["toggle-realtime-player"].isEnabled)
+    let resetStatus = app.staticTexts["playback-host-status"]
+    let resetStatusReady = expectation(
+      for: NSPredicate { _, _ in resetStatus.exists && resetStatus.label.contains("尚未选择") },
+      evaluatedWith: nil,
+      handler: nil)
+    wait(for: [resetStatusReady], timeout: 10)
+    let resetToggle = app.buttons["toggle-realtime-player"]
+    let resetToggleDisabled = expectation(
+      for: NSPredicate { _, _ in resetToggle.exists && !resetToggle.isEnabled },
+      evaluatedWith: nil,
+      handler: nil)
+    wait(for: [resetToggleDisabled], timeout: 5)
+    for modeId in allModeButtonIds {
+      _ = waitForModeButton(app, id: modeId, enabled: false)
+    }
   }
 
   func testEndOfStreamCanReplayFromStart() {
@@ -341,8 +407,37 @@ final class PlaybackEnhancementUITests: XCTestCase {
     add(attachment)
   }
 
+  private var allModeButtonIds: [String] {
+    [
+      "playback-mode-original",
+      "playback-backend-realtime.sr.spatial.x2",
+      "playback-backend-realtime.sr.cunny.x2",
+      "playback-backend-realtime.sr.system",
+    ]
+  }
+
+  private func waitForModeButton(
+    _ app: XCUIApplication,
+    id: String,
+    enabled: Bool,
+    timeout: TimeInterval = 10,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) -> XCUIElement {
+    let button = app.buttons[id]
+    XCTAssertTrue(button.waitForExistence(timeout: timeout), "缺少模式按钮 \(id)", file: file, line: line)
+    let stateReady = expectation(
+      for: NSPredicate { _, _ in button.exists && button.isEnabled == enabled },
+      evaluatedWith: nil,
+      handler: nil)
+    wait(for: [stateReady], timeout: timeout)
+    XCTAssertEqual(button.isEnabled, enabled, "模式按钮 \(id) 可用态应为 \(enabled)", file: file, line: line)
+    return button
+  }
+
   private func tapVisible(_ element: XCUIElement, _ app: XCUIApplication) {
     for _ in 0..<5 where !element.isHittable { app.swipeUp() }
+    for _ in 0..<5 where !element.isHittable { app.swipeDown() }
     // Compose scroll momentum is not included in XCTest's UIKit idle detection.
     Thread.sleep(forTimeInterval: 1)
     XCTAssertTrue(element.isHittable, app.debugDescription)

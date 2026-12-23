@@ -16,10 +16,11 @@ interface DemoActions {
     fun exportReport(json: String)
 }
 
-/** Backend offered by the Host for realtime super-resolution playback. */
+/** Backend candidate offered by the Host for realtime super-resolution playback. */
 data class DemoPlaybackBackend(
     val backendId: String,
     val label: String,
+    val available: Boolean,
 )
 
 /** Actual playback presentation confirmed by the Host; null backendId means original. */

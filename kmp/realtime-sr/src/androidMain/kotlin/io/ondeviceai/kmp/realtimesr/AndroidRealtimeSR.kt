@@ -95,7 +95,6 @@ class GlesCuNNyShaderEngine(
     internal fun prepare(width: Int, height: Int, allocateOutputTexture: Boolean) {
         close()
         require(width > 0 && height > 0) { "Image dimensions must be positive" }
-        require(allocateOutputTexture || spatialOnly) { "Omitting output texture requires Spatial" }
         checkGl("prepare start")
         val major = IntArray(1)
         val minor = IntArray(1)
@@ -136,7 +135,9 @@ class GlesCuNNyShaderEngine(
                 for (i in 0..2) newPrograms[i] = loadProgram("$assetPrefix/cunny$i.comp")
                 newTextures[0] = createTexture(width * 2, height)
                 newTextures[1] = createTexture(width * 2, height)
-                newTextures[2] = createTexture(width * 2, height * 2)
+                if (allocateOutputTexture) {
+                    newTextures[2] = createTexture(width * 2, height * 2)
+                }
             }
             newSampler = IntArray(1).also { GLES30.glGenSamplers(1, it, 0) }[0]
             checkGl("create sampler")
@@ -186,7 +187,6 @@ class GlesCuNNyShaderEngine(
 
     internal fun dispatch(rgbTex: Int, outputTex: Int): Int {
         require(rgbTex != 0) { "Input texture must be valid" }
-        require(outputTex == 0 || spatialOnly) { "External output requires Spatial" }
         if (spatialOnly) {
             check(programs.size == 1 && textures.size == 1) { "Call prepare before dispatch" }
             val target = if (outputTex != 0) outputTex else textures[0]
@@ -207,7 +207,10 @@ class GlesCuNNyShaderEngine(
         }
 
         check(programs.size == 3 && textures.size == 3) { "Call prepare before dispatch" }
+        val finalTarget = if (outputTex != 0) outputTex else textures[2]
+        check(finalTarget != 0) { "Output texture is required when prepared without an internal output texture" }
         for (i in 0..2) {
+            val stageTarget = if (i == 2) finalTarget else textures[i]
             GLES20.glUseProgram(programs[i])
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (i == 0) rgbTex else textures[i - 1])
@@ -217,7 +220,7 @@ class GlesCuNNyShaderEngine(
             GLES30.glBindSampler(1, sampler)
             GLES20.glUniform1i(inputLocations[i], 0)
             GLES20.glUniform1i(baseLocations[i], 1)
-            GLES31.glBindImageTexture(0, textures[i], 0, false, 0, GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA16F)
+            GLES31.glBindImageTexture(0, stageTarget, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA16F)
             checkGl("bind CuNNy stage $i")
             GLES31.glDispatchCompute((width + 7) / 8, (height + 7) / 8, 1)
             GLES31.glMemoryBarrier(
@@ -225,7 +228,7 @@ class GlesCuNNyShaderEngine(
             )
             checkGl("dispatch CuNNy stage $i")
         }
-        return textures[2]
+        return finalTarget
     }
 
     /** 释放所有已分配的着色器程序、纹理及采样器对象。 */

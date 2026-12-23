@@ -38,6 +38,7 @@ class SrRenderer(
         val slot: Slot,
         val offer: Offer,
         val generation: Long,
+        val requestedBackendId: String,
     ) {
         var settled = false
         var closedOrConsumed = false
@@ -514,7 +515,8 @@ class SrRenderer(
 
     private fun submitExternal(slot: Slot, offer: Offer) {
         val proc = externalProcessor ?: return
-        if (!offer.spatial || !proc.isBackendAvailable(RealtimeSRBackends.SPATIAL)) {
+        val backendId = if (offer.spatial) RealtimeSRBackends.SPATIAL else RealtimeSRBackends.CUNNY
+        if (!proc.isBackendAvailable(backendId)) {
             val reason = if (!proc.isProbed()) "sdk_probing" else "sdk_unavailable"
             synchronized(lock) { slot.extSkipReason = reason }
             onEvent(offer.id, "sr_skipped", mapOf("reason" to reason))
@@ -543,7 +545,7 @@ class SrRenderer(
             input = input,
             onLeaseStateChanged = { schedulePollOnRender() },
         )
-        val support = proc.diagnose(lease, RealtimeSRBackends.SPATIAL)
+        val support = proc.diagnose(lease, backendId)
         if (support is FrameSupport.Unsupported) {
             lease.release()
             synchronized(lock) { slot.extSkipReason = "sdk_unsupported" }
@@ -555,7 +557,7 @@ class SrRenderer(
             return
         }
 
-        val mailbox = ExternalMailbox(slot, offer, offer.id.generation)
+        val mailbox = ExternalMailbox(slot, offer, offer.id.generation, backendId)
         synchronized(lock) {
             captureFenceRef.set(slot.captureFence)
             slot.captureFence = 0L
@@ -569,7 +571,7 @@ class SrRenderer(
         val timeoutMs = ((offer.targetNs - PRESENT_LEAD_NS - System.nanoTime()) / NANOS_PER_MILLI)
             .coerceIn(MIN_EXT_TIMEOUT_MS, MAX_EXT_TIMEOUT_MS)
         val accepted = try {
-            proc.submit(lease, RealtimeSRBackends.SPATIAL, timeoutMs, offer.id.generation) { result ->
+            proc.submit(lease, backendId, timeoutMs, offer.id.generation) { result ->
                 onExternalResult(mailbox, result)
             }
         } catch (t: Throwable) {
@@ -599,9 +601,9 @@ class SrRenderer(
     private fun onExternalResult(mailbox: ExternalMailbox, result: ExternalFrameResult) {
         var staleToRelease: FrameBuffer? = null
         var shouldWake = false
-        val knownSpatial = !result.fellBack &&
+        val matchedBackend = !result.fellBack &&
             result.output != null &&
-            result.actualBackendId == RealtimeSRBackends.SPATIAL
+            result.actualBackendId == mailbox.requestedBackendId
         val deliveredSuccess: Boolean
         synchronized(lock) {
             val valid = !closed &&
@@ -612,7 +614,7 @@ class SrRenderer(
                 mailbox.slot.offer === mailbox.offer &&
                 mailbox.generation == generation
             mailbox.settled = true
-            if (valid && knownSpatial) {
+            if (valid && matchedBackend) {
                 mailbox.output = result.output
                 mailbox.actualBackendId = result.actualBackendId
                 mailbox.fellBack = false
@@ -925,27 +927,30 @@ class SrRenderer(
         var enhancedTexture = 0
         var extOutput: FrameBuffer? = null
         var glesOutput: GlesFrameOutput? = null
+        var extBackendId: String? = null
         var extFellBack = false
         var extSkipReason: String? = null
         if (externalProcessor != null) {
-            var extBackendId: String? = null
+            var expectedBackendId: String? = null
             synchronized(lock) {
                 slot.extMailbox?.let { mb ->
                     mb.closedOrConsumed = true
                     extOutput = mb.output
                     mb.output = null
                     extBackendId = mb.actualBackendId
+                    expectedBackendId = mb.requestedBackendId
                     extFellBack = mb.fellBack
                 }
                 extSkipReason = slot.extSkipReason
             }
             val handle = extOutput?.nativeHandle as? GlesFrameOutput
-            if (extOutput != null && extBackendId == RealtimeSRBackends.SPATIAL && handle != null && handle.textureId > 0) {
+            if (extOutput != null && expectedBackendId != null && extBackendId == expectedBackendId && handle != null && handle.textureId > 0) {
                 glesOutput = handle
                 enhancedTexture = handle.textureId
             } else if (extOutput != null) {
                 extOutput?.release()
                 extOutput = null
+                extBackendId = null
             }
         } else if (offer.enhance) {
             val workerState = synchronized(lock) {
@@ -962,7 +967,12 @@ class SrRenderer(
         val frameEglId = if (timingEnabled) EglTiming.safeNextId().takeIf { it >= 0 } else null
         val submittedBackend = when {
             enhancedTexture == 0 -> "ORIGINAL"
-            externalProcessor != null || offer.spatial -> "SPATIAL"
+            externalProcessor != null -> when (extBackendId) {
+                RealtimeSRBackends.SPATIAL -> "SPATIAL"
+                RealtimeSRBackends.CUNNY -> "CUNNY"
+                else -> "ORIGINAL"
+            }
+            offer.spatial -> "SPATIAL"
             else -> "CUNNY"
         }
         val reason = when {

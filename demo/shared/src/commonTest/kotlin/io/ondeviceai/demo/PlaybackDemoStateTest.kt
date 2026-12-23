@@ -11,8 +11,8 @@ class PlaybackDemoStateTest {
         val requestedBackend = "vendor-future-sr-2027"
         val actualBackend = "experimental-tile-sr"
         val backends = listOf(
-            DemoPlaybackBackend(requestedBackend, "Future SR"),
-            DemoPlaybackBackend(actualBackend, "Tile SR"),
+            DemoPlaybackBackend(requestedBackend, "Future SR", available = true),
+            DemoPlaybackBackend(actualBackend, "Tile SR", available = false),
         )
         val player = object : PlaybackEnhancementDemoActions {
             override val playerAvailable = true
@@ -56,7 +56,7 @@ class PlaybackDemoStateTest {
         assertFalse(state.fallbackToOriginal)
 
         val original = object : RealtimeSRDemoActions {
-            override val availableBackends = listOf(DemoPlaybackBackend("custom-sr", "Custom SR"))
+            override val availableBackends = listOf(DemoPlaybackBackend("custom-sr", "Custom SR", available = true))
             override val selectedBackendId = "custom-sr"
             override val presentation = DemoPlaybackPresentation(null)
             override val fallbackToOriginal = true
@@ -77,5 +77,46 @@ class PlaybackDemoStateTest {
         assertNull(state.selectedBackendId)
         assertNull(state.presentation)
         assertFalse(state.fallbackToOriginal)
+        assertFalse(state.canSelect(null))
+        assertFalse(state.canSelect("vendor-future-sr-2027"))
+    }
+
+    @Test fun canSelectGuardsSourcePlayingAvailabilityUnknownAndFutureIds() {
+        val futureAvailableId = "vendor-future-sr-2027"
+        val disabledId = "future-disabled-sr"
+        val unknownId = "unregistered-sr"
+        val candidates = listOf(
+            DemoPlaybackBackend(futureAvailableId, "Future SR", available = true),
+            DemoPlaybackBackend(disabledId, "Disabled SR", available = false),
+        )
+
+        fun stateFor(hasVideo: Boolean, isPlaying: Boolean) = PlaybackDemoState(
+            hasVideo = hasVideo,
+            isPlaying = isPlaying,
+            inputName = if (hasVideo) "clip.mp4" else null,
+            status = "status",
+            availableBackends = candidates,
+            selectedBackendId = null,
+            presentation = null,
+            fallbackToOriginal = false,
+        )
+
+        val noSource = stateFor(hasVideo = false, isPlaying = false)
+        assertFalse(noSource.canSelect(null))
+        assertFalse(noSource.canSelect(futureAvailableId))
+        assertFalse(noSource.canSelect(disabledId))
+        assertFalse(noSource.canSelect(unknownId))
+
+        val playing = stateFor(hasVideo = true, isPlaying = true)
+        assertFalse(playing.canSelect(null))
+        assertFalse(playing.canSelect(futureAvailableId))
+        assertFalse(playing.canSelect(disabledId))
+        assertFalse(playing.canSelect(unknownId))
+
+        val paused = stateFor(hasVideo = true, isPlaying = false)
+        assertTrue(paused.canSelect(null))
+        assertTrue(paused.canSelect(futureAvailableId))
+        assertFalse(paused.canSelect(disabledId))
+        assertFalse(paused.canSelect(unknownId))
     }
 }
