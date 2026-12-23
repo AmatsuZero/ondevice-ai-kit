@@ -149,8 +149,9 @@ suspend fun runOfflineVideoSr(
     )
 
     try {
-        // 1) 查询当前设备所有已挂载后端与可用性
-        val descriptors = client.listBackends()
+        // 1) 查询当前设备所有已挂载后端的描述符（含支持倍率与音轨策略）
+        //    若只需通用可用性状态请用 client.listBackends()，仅看可用项请用 client.availableBackends()
+        val descriptors = client.listBackendDescriptors()
         descriptors.forEach { d ->
             println("${d.info.backendId} [${d.info.kind}] scales=${d.supportedScaleFactors} available=${d.info.available}")
         }
@@ -210,8 +211,9 @@ fun configureRealtimeSr(context: OnDeviceAIContext, rendererHost: RealtimeSRRend
     val probed = probeRealtimeSRCapabilities(context)
     println("Probed realtime SR backends: $probed")
 
-    // 2) 创建控制器并显式切换后端
+    // 2) 创建控制器：listBackends() 返回全部已注册后端（诊断用），availableBackends() 仅返回 AVAILABLE 项
     val controller = RealtimeSuperResolutionController(host = rendererHost)
+    println("all=${controller.listBackends().size}, available=${controller.availableBackends().size}")
 
     // 例：优先系统超分，不支持时回退 CuNNy，仍不可用时允许回退原画
     val outcome = controller.select(
@@ -242,7 +244,7 @@ fun configureRealtimeSr(context: OnDeviceAIContext, rendererHost: RealtimeSRRend
 
 ### 5.3 逐帧超分数据面（`FrameSRClient`）
 
-`kmp-realtime-sr` 已内置 2× 逐帧超分后端：Android 提供 `AndroidGlesSpatialFrameSRBackend`（共享 EGL 上下文中的 RGBA 纹理）、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝计算）；iOS 提供 `IosMetalSpatialFrameSRBackend`（Metal 2× Spatial）、`IosMetalCunnyFrameSRBackend`（Metal 2× CuNNy）与 `IosVideoToolboxFrameSRBackend`（iOS 26+ 真机 `VTFrameProcessor` 低延迟 2× 超分），三者均输入 BT.709 NV12 `CVPixelBuffer`、输出 IOSurface BGRA `CVPixelBuffer`。调用方将这些实例（或自定义 `FrameSRBackend`）注册进 `FrameSRClient`；每个播放器视图可复用一个 client。调用 `isAvailable(BackendPreference.Explicit(id))` 会刷新后端快照，之后可同步调用 `diagnose()`；后者返回不支持原因和非空 detail。可用性只表示当前偏好能选中 `AVAILABLE` 后端，不保证这一帧处理成功（如 KM9 真机 `540p 30fps` 下 CuNNy 因 ~40–73 ms/帧超出实时预算而回退原画，无 shader 编译错误）。
+`kmp-realtime-sr` 已内置 2× 逐帧超分后端：Android 提供 `AndroidGlesSpatialFrameSRBackend`（共享 EGL 上下文中的 RGBA 纹理）、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝计算）；iOS 提供 `IosMetalSpatialFrameSRBackend`（Metal 2× Spatial）、`IosMetalCunnyFrameSRBackend`（Metal 2× CuNNy）与 `IosVideoToolboxFrameSRBackend`（iOS 26+ 真机 `VTFrameProcessor` 低延迟 2× 超分，CBridge 已对齐 `420f` 并提供 `odai_realtime_sr_vt_supports_size` 尺寸预检；真机验证仍待执行），三者均输入 BT.709 NV12 `CVPixelBuffer`、输出 IOSurface BGRA `CVPixelBuffer`。默认 iOS Demo（`demo/iosApp`）已通过 `createIosPlaybackFrameSRClient` 切换至 SDK 的 `Spatial` / `CuNNy` / `VideoToolbox(frameTimeoutMs = 18)` 后端，并删除了重复的 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal` 与 `PlaybackEnhancementSpatial.metal`（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）。调用方将这些实例（或自定义 `FrameSRBackend`）注册进 `FrameSRClient`；每个播放器视图可复用一个 client。调用 `isAvailable(BackendPreference.Explicit(id))` 会刷新后端快照，之后可同步调用 `diagnose()`；后者返回不支持原因和非空 detail。可用性只表示当前偏好能选中 `AVAILABLE` 后端，不保证这一帧处理成功（如 KM9 真机 `540p 30fps` 下 CuNNy 因 ~40–73 ms/帧超出实时预算而回退原画，无 shader 编译错误）。
 
 以下 helper 约定传入的 caller lease 由当前帧请求独占管理：原画渲染完成后释放该 lease；超分成功后不再需要原帧时释放它。客户端丢弃过期 generation，或在 `close()` 前仍未交付结果时，不会再调用结果回调；负责帧队列的调用方仍需释放这类请求保留的 caller lease。后端拒绝帧时不得调用结果回调。
 
@@ -405,22 +407,27 @@ suspend fun checkAvailability(
     // 2) 指定偏好：Android 上若接入品牌插件则反映其可用性；iOS 不产生 VENDOR 后端，恒为 false
     val vendorOk = videoClient.isAvailable(BackendPreference.ByKind(CapabilityProviderKind.VENDOR))
 
-    // 3) 明细层：listBackends() 给出不可用原因 / 后端 ID / 最低系统版本
-    //    多数 Client 返回 List<CapabilityBackendInfo>；Video 例外，需先取 .info
+    // 3) 明细层：listBackends() 返回全部已注册后端及不可用原因 / 后端 ID / 最低系统版本
+    //    availableBackends() 仅返回 AVAILABLE 后端；视频倍率与音轨描述符使用 listBackendDescriptors()
     speechClient.listBackends(SpeechCapability.ASR).forEach { info ->
         println("${info.backendId} [${info.kind}] available=${info.available} reason=${info.unavailableReason} minOS=${info.minimumOS}")
     }
-    videoClient.listBackends().map { it.info }.forEach { info ->
+    videoClient.availableBackends().forEach { info ->
         println("${info.backendId} [${info.kind}] available=${info.available}")
+    }
+    videoClient.listBackendDescriptors().forEach { descriptor ->
+        println("${descriptor.info.backendId} scales=${descriptor.supportedScaleFactors}")
     }
 
     // 4) Speech 按 TTS / ASR 分开判定
     val asrOk = speechClient.isAvailable(SpeechCapability.ASR)
+    val asrReady = speechClient.availableBackends(SpeechCapability.ASR)
+    println("asrOk=$asrOk, ready=${asrReady.size}")
 }
 ```
 
-- **跨平台行为**：`VENDOR` 专指 Android 品牌方私有 API（如小米超分，分期接入）；iOS 系统能力仍标 `SYSTEM`，不产生 VENDOR 后端，`ByKind(VENDOR)` 在 iOS 恒为 `false`。未引入品牌插件时 `isAvailable` 同样为 `false`，区分"未接入"与"接入但不满足条件"看 `listBackends()` 的 `unavailableReason`（`BACKEND_NOT_LINKED` / `UNSUPPORTED_DEVICE`）。
-- **例外签名**：`SpeechClient` 需传 `capability`（TTS / ASR 分开判定）；`RealtimeSuperResolutionController` 为同步 `fun isAvailable`（后端由 host 预探测），其余 Client 为 `suspend`。
+- **跨平台行为**：`VENDOR` 专指 Android 品牌方私有 API（如小米超分，分期接入）；iOS 系统能力仍标 `SYSTEM`，不产生 VENDOR 后端，`ByKind(VENDOR)` 在 iOS 恒为 `false`。未引入品牌插件时 `isAvailable` 同样为 `false`，区分"未接入"与"接入但不满足条件"看 `listBackends()` 的 `unavailableReason`（`BACKEND_NOT_LINKED` / `UNSUPPORTED_DEVICE`）。高系统版本 API（如 iOS 26+ `VideoToolbox`）在低版本或模拟器运行时报告 `UNAVAILABLE` / `REQUIRES_OS_VERSION`，并从 `availableBackends()` 中剔除；默认 `FallbackPolicy.STRICT` 调用不可用后端时抛出 `OnDeviceAIError.BackendUnavailable`。
+- **例外签名**：`SpeechClient` 需传 `capability`（TTS / ASR 分开判定，`listBackends(capability)` / `availableBackends(capability)` / `isAvailable(capability, preference)`）；`RealtimeSuperResolutionController` 为同步 `listBackends()` / `availableBackends()` / `isAvailable(preference)`（后端由 host 预探测），其余实现 `CapabilityClient` 的门面均为 `suspend`。
 - **保证边界**：`isAvailable == true` 仅表示按偏好能选中一个 `AVAILABLE` 后端，**不代表真实调用一定成功**——Identity 已校准、Video `scaleFactor` / `audioPolicy`、Multimodal `supportsVideo` 等校验另行判断；`FallbackOriginal` 不算可用。
 
 ---

@@ -11,17 +11,24 @@
 - **KMP 消费接入**：支持的模块可由业务工程在 `commonMain` 引入 `io.ondeviceai:kmp-*` Maven 依赖。若 iOS framework 的公开 API 暴露 SDK 依赖类型，宿主还需按模块接入配置 `api` / `export` 并用 Swift 编译验证；逐帧帧句柄与播放器 adapter 的 iOS 导出仍须在 shared 集成任务中单独验收。
 - **iOS 内嵌静态桥接**：`native/apple-cbridge/` 通过薄 `@_cdecl` C ABI 封装 `native/apple/Sources/ODAIKit*` 原生 Swift 引擎与 Metal 着色器，由 `scripts/build-kmp-apple-cbridge.sh` 编译 `iphoneos` / `iphonesimulator` 共 **8 个静态库**（`ODAIKitCore` 独立归属 `kmp-core`，各能力与着色器互不重复符号），并通过 Kotlin/Native `cinterop` (`staticLibraries`) 直接内嵌进对应架构 `.klib`。
 - **按需裁剪**：核心契约与可选重型后端（LiteRT、ML Kit、CuNNy、Sherpa、MLX、OpenCV）分模块发布，不强绑重型运行时。
-- **统一显式后端选择**：所有能力共用 `BackendPreference`（`Auto` / `ByKind(SYSTEM|MODEL|SHADER)` / `Explicit(id)` / `Priority(order)`），默认 `FallbackPolicy.STRICT`，绝不静默切换后端。
+- **统一能力协议与显式后端选择**：所有能力共用 `CapabilityBackendProvider`、`CapabilityClient`、`CapabilityExecutionMetadata` 与组合式 `CapabilityExecutor<P>`（`SpeechClient` 为双执行器聚合客户端），通过 `BackendPreference`（`Auto` / `ByKind(SYSTEM|MODEL|SHADER|VENDOR)` / `Explicit(id)` / `Priority(order)`）路由，默认 `FallbackPolicy.STRICT`，绝不静默切换后端。
+
+## 可用性检查约定
+
+- 调用能力或显式选择后端前，先调用 `isAvailable(preference)` 或 `availableBackends()`；`availableBackends()` 仅包含 `CapabilityStatus.AVAILABLE` 的后端。
+- `listBackends()` 返回全部已注册后端（含不可用项），仅用于诊断和读取 `unavailableReason` / `minimumOS`；离线视频倍率与音轨描述符查询使用 `VideoSuperResolutionClient.listBackendDescriptors()`。
+- 默认 `FallbackPolicy.STRICT` 下，调用不可用后端会直接抛出 `OnDeviceAIError.BackendUnavailable`，绝不静默降级。
+- 高系统版本 API（如 iOS 26+ `VideoToolbox`）在低版本系统或模拟器运行时上报 `UNAVAILABLE` / `REQUIRES_OS_VERSION`，不会出现在 `availableBackends()` 中；iOS 26+ 真机 `VideoToolbox` 实时 2× 路径仍待真机验证。
 
 ## 模块与 Maven 坐标（共 12 个模块 / 48 个多平台坐标）
 
 | Gradle 模块 | Maven 坐标 | 说明 |
 | --- | --- | --- |
-| `:kmp:kmp-core` | `io.ondeviceai:kmp-core:0.4.0-SNAPSHOT` | `OnDeviceAIContext`、`CapabilityProviderKind`、`BackendPreference`、`BackendResolver`、`OnDeviceAIError` 与通用逐帧 `FrameBuffer` / `FrameSRBackend` 契约 |
-| `:kmp:kmp-video` | `io.ondeviceai:kmp-video:0.4.0-SNAPSHOT` | 离线视频门面 `VideoSuperResolutionClient` 与异步逐帧门面 `FrameSRClient`（帧 lease、超时回退、generation 过期丢弃） |
+| `:kmp:kmp-core` | `io.ondeviceai:kmp-core:0.4.0-SNAPSHOT` | `OnDeviceAIContext`、`CapabilityProviderKind`、`CapabilityBackendProvider`、`CapabilityClient`、`CapabilityExecutionMetadata`、`CapabilityExecutor`、`BackendPreference`、`BackendResolver`、`OnDeviceAIError` 与通用逐帧 `FrameBuffer` / `FrameSRBackend` 契约 |
+| `:kmp:kmp-video` | `io.ondeviceai:kmp-video:0.4.0-SNAPSHOT` | 离线视频门面 `VideoSuperResolutionClient`（`listBackends()` + `listBackendDescriptors()`）与异步逐帧门面 `FrameSRClient`（帧 lease、超时回退、generation 过期丢弃） |
 | `:kmp:kmp-video-cunny` | `io.ondeviceai:kmp-video-cunny:0.4.0-SNAPSHOT` | 双端 CuNNy 2× 离线视频文件超分后端（`backendId = "cunny.x2"`, `kind = SHADER`）：iOS 使用 Metal + `AVAssetReader`/`AVAssetWriter`，Android 使用 GLES 3.1 + 离屏 EGL + `MediaCodec`/`MediaMuxer` |
 | `:kmp:kmp-video-litert` | `io.ondeviceai:kmp-video-litert:0.4.0-SNAPSHOT` | 可选 Android LiteRT ESRGAN 4× 模型后端插件（`kind = MODEL`，iOS 返回 `null`） |
-| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.4.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController` 与内置 2× 逐帧 `FrameSRBackend`：Android 提供 `AndroidGlesSpatialFrameSRBackend`、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝，`libodai_vulkan_sr.so` + `spatial.spv`）；iOS 提供 `IosMetalSpatialFrameSRBackend`、`IosMetalCunnyFrameSRBackend`（Metal + BT.709 NV12 `CVPixelBuffer`）与 `IosVideoToolboxFrameSRBackend`（iOS 26+ 真机 `VTFrameProcessor` 2×） |
+| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.4.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController`（同步 `listBackends()` / `availableBackends()`）与内置 2× 逐帧 `FrameSRBackend`：Android 提供 `AndroidGlesSpatialFrameSRBackend`、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝，`libodai_vulkan_sr.so` + `spatial.spv`）；iOS 提供 `IosMetalSpatialFrameSRBackend`、`IosMetalCunnyFrameSRBackend`（Metal + BT.709 NV12 `CVPixelBuffer`）与 `IosVideoToolboxFrameSRBackend`（CBridge 已对齐 `420f` 并提供 `odai_realtime_sr_vt_supports_size`，iOS 26+ 真机待验证） |
 | `:kmp:kmp-face` | `io.ondeviceai:kmp-face:0.4.0-SNAPSHOT` | 人脸检测门面 `FaceDetectionClient`，iOS 内置 `apple.vision.face` 系统后端 |
 | `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit:0.4.0-SNAPSHOT` | 可选 Android bundled ML Kit 人脸检测插件（`kind = MODEL`，iOS 返回 `null`） |
 | `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech:0.4.0-SNAPSHOT` | 语音 TTS / ASR（文件 + 实时麦克风）门面 `SpeechClient`（支持 `finishMicrophone()`），iOS 内置 `apple.avspeech` 与 `apple.speech.recognizer` 系统后端 |

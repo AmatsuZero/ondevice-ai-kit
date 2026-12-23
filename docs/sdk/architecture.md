@@ -111,6 +111,7 @@ flowchart LR
 - **单一符号归属原则**：`ODAIKitCore.o` 仅归属于 `libODAIKitCoreCBridge.a`（由 `:kmp:kmp-core` 携带），其余 7 个能力静态库均以 `-I modules` 动态引用其 `.swiftmodule`，绝不重复打包 `ODAIKitCore` 目标文件，确保多模块组合链接零重复符号。
 - **Swift 兼容性库剥离**：所有 CBridge 编译均传入 `-runtime-compatibility-version none`，消除 `__swift_FORCE_LOAD_$_swiftCompatibility56` 未定义符号问题，支持 Kotlin/Native `iosSimulatorArm64Test` 与 Xcode 16+/27 直接链接。
 - **重要集成边界**：若业务 iOS 工程已通过 KMP SDK 消费 `io.ondeviceai:kmp-*`，**请勿同时通过 SwiftPM 链接同名 `ODAIKitCore` / `ODAIKitVideo` 等包**，否则静态库中的同名 Swift 模块会产生重复符号冲突（仓库内统一 Demo `demo/iosApp` 已验证全量移除 SwiftPM `ODAIKit*`，仅链接 `ODAIKitDemo.framework` 即可双架构编译通过）。
+- **iOS Demo 播放超分切流**：默认 `demo/iosApp`（通过 `demo/shared` 的 `createIosPlaybackFrameSRClient`）已切至 SDK 逐帧后端 `IosMetalSpatialFrameSRBackend`、`IosMetalCunnyFrameSRBackend` 与 `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复的 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal` 与 `PlaybackEnhancementSpatial.metal` 已删除，仅保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`。`VideoToolbox` CBridge 已对齐 `420f`（`kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`）并新增 `odai_realtime_sr_vt_supports_size(width, height)`；iOS 26+ 真机 `VideoToolbox` 实时 2× 仍待真机验收。
 
 ---
 
@@ -164,7 +165,59 @@ flowchart TD
 
 ---
 
-## 6. 与旧版原生分发的关系
+## 6. 新增能力接入规范（以文生图为例）
+
+新增任何 KMP 能力模块时，统一遵循**协议 + 组合执行器**模式，而非泛型基类继承，并保持 `commonMain` 不引入任何重型运行时依赖（重型推理库放入独立可选插件模块）：
+
+1. **后端 SPI**：继承 `CapabilityBackendProvider`，声明 `backendId`、`engineFamily`、`kind`、可选 `requiresModelAssets`、`availability()` 与 `close()`。
+2. **执行结果**：实现 `CapabilityExecutionMetadata`，透传 `actualBackendId`、`actualEngineFamily`、`actualKind` 与 `fellBack`。
+3. **客户端门面**：实现 `CapabilityClient` 并**组合** `CapabilityExecutor<P>`（单在途能力设 `exclusive = true`；如 `SpeechClient` 这类多子能力聚合客户端可组合多个执行器，并在 `close()` 前对全部执行器调用 `markClosed()`）。
+4. **平台边界**：`commonMain` 只保留纯契约与调度；平台默认实现通过 `expect/actual` 注入，重型模型后端按独立插件模块分发（类似 `kmp-video-litert` / `kmp-face-mlkit`）。
+
+```kotlin
+// commonMain：零重型运行时依赖
+interface TextToImageBackendProvider : CapabilityBackendProvider {
+    suspend fun generate(request: TextToImageRequest): TextToImagePayload
+}
+
+data class TextToImageResult(
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
+    val outputPath: String,
+) : CapabilityExecutionMetadata
+
+class TextToImageClient(
+    backends: List<TextToImageBackendProvider>,
+    defaultBackendId: String? = null,
+) : CapabilityClient {
+    private val executor = CapabilityExecutor("text-to-image", backends, defaultBackendId, exclusive = true)
+
+    override suspend fun listBackends(): List<CapabilityBackendInfo> = executor.listBackends()
+    override suspend fun availableBackends(): List<CapabilityBackendInfo> = executor.availableBackends()
+    override suspend fun isAvailable(preference: BackendPreference): Boolean = executor.isAvailable(preference)
+    override suspend fun close() = executor.close()
+
+    suspend fun generate(
+        request: TextToImageRequest,
+        preference: BackendPreference = BackendPreference.Auto,
+    ): TextToImageResult = executor.execute(preference) { provider, selected ->
+        val payload = provider.generate(request)
+        TextToImageResult(
+            actualBackendId = selected.backend.backendId,
+            actualEngineFamily = selected.backend.engineFamily,
+            actualKind = selected.backend.kind,
+            fellBack = selected.fellBack,
+            outputPath = payload.outputPath,
+        )
+    }
+}
+```
+
+---
+
+## 7. 与旧版原生分发的关系
 
 - **推荐新业务接入**：直接使用 `io.ondeviceai:kmp-*`（本文档体系）。
 - **纯原生接入保留**：`native/apple/`（SwiftPM / XCFramework）与 `native/android/*` 原生模块继续保留并由 KMP SDK 复用底层实现。

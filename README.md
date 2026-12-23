@@ -7,7 +7,7 @@
 ## 核心特性
 
 - **零 Swift 胶水 KMP 接入**：iOS 原生实现与 Metal 着色器通过静态 CBridge 直接内嵌进 `.klib`，业务工程零 Swift 桥接代码。
-- **统一显式后端路由**：所有能力共用 `BackendPreference`（`Auto` / `ByKind(SYSTEM|MODEL|SHADER|VENDOR)` / `Explicit(id)` / `Priority(order)`），默认严格模式（`FallbackPolicy.STRICT`），绝不静默降级或切换后端。
+- **统一显式后端路由**：所有能力共用 `CapabilityBackendProvider` / `CapabilityClient` / `CapabilityExecutor` 协议与 `BackendPreference`（`Auto` / `ByKind(SYSTEM|MODEL|SHADER|VENDOR)` / `Explicit(id)` / `Priority(order)`），默认严格模式（`FallbackPolicy.STRICT`），绝不静默降级或切换后端。
 - **按需裁剪、解耦重型运行时**：核心契约与可选重型后端（LiteRT、ML Kit、CuNNy、Sherpa ONNX、OpenCV、MLX VLM 等）分模块独立分发。
 - **严格生命周期与资源所有权**：支持协程取消与关闭排空（`close()` 等待底层任务结束）；文件产出采用 `OutputLease` 租约模式，交付后独立于客户端生命周期，由调用方显式调用 `release()` 清理。
 - **纯离线可控**：模型资产校验/安装与系统权限（相机、麦克风、语音识别等）由宿主管理，SDK 不隐式弹窗或下载可执行代码。
@@ -97,6 +97,13 @@ try {
 ```
 
 完整示例见 [examples/kmp-consumer](examples/kmp-consumer) 与 [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md)。
+
+### 可用性检查约定
+
+- 调用能力或显式选择后端前，先调用 `isAvailable(preference)` 或 `availableBackends()` 确认目标可用；`availableBackends()` 仅返回 `CapabilityStatus.AVAILABLE` 的后端。
+- `listBackends()` 返回全部已注册后端（含不可用项），用于诊断与展示 `unavailableReason`；离线视频描述符查询使用 `VideoSuperResolutionClient.listBackendDescriptors()`，实时超分控制器使用同步 `listBackends()` / `availableBackends()`。
+- 默认 `FallbackPolicy.STRICT` 下，调用不可用后端会抛出 `OnDeviceAIError.BackendUnavailable`，不会静默降级。
+- 依赖高系统版本的 API（如 iOS 26+ `VideoToolbox` 超分）在运行时于低版本系统或模拟器上报 `UNAVAILABLE` / `REQUIRES_OS_VERSION`，并自动从 `availableBackends()` 中过滤；iOS 26+ 真机 `VideoToolbox` 实时路径仍待真机验收。
 
 ## 原生接入与可选扩展
 

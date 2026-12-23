@@ -68,13 +68,13 @@ sealed interface BackendPreference {
 
 - **仅 `Selected` 算可用**：`FallbackOriginal` 不算；宿主显式 `Priority` 命中次候选得到 `Selected(fellBack=true)` 仍算可用，`isAvailable` 不解读 `fellBack`。
 - **保证边界**：`isAvailable == true` 只保证按 preference 能选中某个 `AVAILABLE` 后端，**不保证真实调用成功**——选中后仍有能力特有校验：Identity 的已校准检查、Video 的 `scaleFactor` / `audioPolicy`、Multimodal 的 `supportsVideo`。这些属于入参/业务状态校验，不在可用性判定范围内。
-- **原因明细仍看 `listBackends()`**：`isAvailable` 只返回 `Boolean`；`unavailableReason` / `backendId` / `minimumOS` 用 `listBackends()` 查询。
+- **原因明细仍看 `listBackends()`**：`isAvailable` 只返回 `Boolean`；`availableBackends()` 仅返回 `status == AVAILABLE` 的后端快照；`unavailableReason` / `backendId` / `minimumOS` 通过 `listBackends()` 查询（包含不可用后端）。
 - **生命周期**：`close()` 后调用抛 `OnDeviceAIError.Closed`，与真实调用一致。
 - **例外签名**：
-  - 多数 Client（Face / Video / VoiceEffects / Multimodal / Identity）：`suspend fun isAvailable(preference: BackendPreference = Auto): Boolean`。
-  - `SpeechClient`：`suspend fun isAvailable(capability: SpeechCapability, preference: BackendPreference = Auto): Boolean`（TTS / ASR 两套注册表分开判定）。
-  - `RealtimeSuperResolutionController`：`fun isAvailable(preference: BackendPreference = Auto): Boolean`（同步，后端由 host 预探测）。
-  - `VideoSuperResolutionClient`：`listBackends()` 返回 `List<VideoBackendDescriptor>`，`isAvailable` 内部 `.map { it.info }` 适配；调用方查明细时需自行取 `.info`。
+  - 多数实现 `CapabilityClient` 的门面（Face / Video / FrameSR / VoiceEffects / Multimodal / Identity）：`suspend fun listBackends()`、`suspend fun availableBackends()` 与 `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`。
+  - `SpeechClient`（聚合客户端）：`suspend fun listBackends(capability: SpeechCapability)`、`suspend fun availableBackends(capability: SpeechCapability)` 与 `suspend fun isAvailable(capability: SpeechCapability, preference: BackendPreference = BackendPreference.Auto): Boolean`（TTS / ASR 两套执行器分开判定）。
+  - `RealtimeSuperResolutionController`：`fun listBackends()`（全部已注册，含不可用）、`fun availableBackends()`（仅 `AVAILABLE`）与 `fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`（均为同步，后端由 host 预探测）。
+  - `VideoSuperResolutionClient`：`listBackends()` 返回 `List<CapabilityBackendInfo>`；需要倍率与音轨策略描述符时调用 `listBackendDescriptors(): List<VideoBackendDescriptor>`。
 
 ### 1.5 错误模型：`OnDeviceAIError`
 继承自 `IllegalStateException`，包含以下封闭子类：
@@ -86,18 +86,71 @@ sealed interface BackendPreference {
 - `OnDeviceAIError.Closed`
 - `OnDeviceAIError.PlatformFailure(domain: String, code: Int, detail: String? = null, cause: Throwable? = null)`
 
+### 1.6 统一能力协议与执行器
+
+```kotlin
+interface CapabilityBackendProvider {
+    val backendId: String
+    val engineFamily: String
+    val kind: CapabilityProviderKind
+    val requiresModelAssets: Boolean // 默认 kind == CapabilityProviderKind.MODEL
+    suspend fun availability(): CapabilityBackendInfo
+    suspend fun close()
+}
+
+interface CapabilityClient {
+    suspend fun listBackends(): List<CapabilityBackendInfo>
+    suspend fun availableBackends(): List<CapabilityBackendInfo> // 默认 listBackends().filter { it.available }
+    suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
+    suspend fun close()
+}
+
+interface CapabilityExecutionMetadata {
+    val actualBackendId: String
+    val actualEngineFamily: String
+    val actualKind: CapabilityProviderKind
+    val fellBack: Boolean
+}
+
+class CapabilityExecutor<P : CapabilityBackendProvider>(
+    capabilityName: String,
+    backends: List<P>,
+    defaultBackendId: String? = null,
+    exclusive: Boolean = false,
+) {
+    val orderedBackends: List<P>
+    fun backend(id: String): P
+    suspend fun isClosed(): Boolean
+    suspend fun markClosed()
+    suspend fun ensureOpen()
+    suspend fun listBackends(): List<CapabilityBackendInfo>
+    suspend fun availableBackends(): List<CapabilityBackendInfo>
+    suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
+    suspend fun <R> execute(
+        preference: BackendPreference,
+        block: suspend (provider: P, selected: BackendResolution.Selected) -> R,
+    ): R
+    suspend fun close()
+}
+```
+
+- **严格模式语义**：`CapabilityExecutor.execute` 不放行 `FallbackPolicy.FALLBACK_ORIGINAL`，而是抛出 `OnDeviceAIError.BackendUnavailable(capabilityName, UnavailableReason.UNSUPPORTED_DEVICE)`。
+- **关闭与取消语义**：`close()` 先调用 `markClosed()`，在 `NonCancellable` 上下文中逐一关闭尚未完成的后端；若发生取消，未完成关闭的后端不会被标记为已完成（可由后续 `close()` 继续），且 `CancellationException` 不会被吞入首个非取消异常。
+
 ---
 
 ## 2. 离线视频超分：`kmp-video` / `kmp-video-cunny` / `kmp-video-litert`
 
 ### 2.1 核心门面（`io.ondeviceai.kmp.video`）
-- **`VideoSuperResolutionClient`**
+- **`VideoSuperResolutionClient : CapabilityClient`**
   - `VideoSuperResolutionClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<VideoBackendProvider> = emptyList()): VideoSuperResolutionClient`
-  - `suspend fun listBackends(): List<VideoBackendDescriptor>`
-  - `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
+  - `override suspend fun listBackends(): List<CapabilityBackendInfo>`
+  - `override suspend fun availableBackends(): List<CapabilityBackendInfo>`
+  - `suspend fun listBackendDescriptors(): List<VideoBackendDescriptor>`
+  - `override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
   - `suspend fun process(request: VideoSuperResolutionRequest, preference: BackendPreference = BackendPreference.Auto, onProgress: ((VideoProcessingProgress) -> Unit)? = null): VideoSuperResolutionResult`
   - `fun processAsFlow(request: VideoSuperResolutionRequest, preference: BackendPreference = BackendPreference.Auto): Flow<VideoSuperResolutionEvent>`
-  - `suspend fun close()`
+  - `override suspend fun close()`
 - **请求与结果模型**
   - `enum class VideoAudioPolicy { PRESERVE, DISCARD }`
   - `data class VideoSuperResolutionRequest(val inputPath: String, val scaleFactor: Int = 4, val audioPolicy: VideoAudioPolicy = VideoAudioPolicy.PRESERVE)`
@@ -105,9 +158,9 @@ sealed interface BackendPreference {
   - `data class VideoProcessingProgress(val completedFrames: Int, val totalFrames: Int? = null)`
   - `data class VideoOutputInfo(val width: Int, val height: Int, val frameCount: Int, val durationSeconds: Double, val audioTrackCount: Int)`
   - `interface VideoOutputLease { val outputPath: String; val info: VideoOutputInfo; suspend fun release() }`
-  - `data class VideoSuperResolutionResult(val actualBackendId: String, val actualEngineFamily: String, val actualKind: CapabilityProviderKind, val fellBack: Boolean, val output: VideoOutputLease)`
+  - `data class VideoSuperResolutionResult(...) : CapabilityExecutionMetadata`（含 `actualBackendId`, `actualEngineFamily`, `actualKind`, `fellBack`, `output: VideoOutputLease`）
   - `sealed interface VideoSuperResolutionEvent`: `Progress(progress)` / `Completed(result)`
-- **扩展 SPI**：`interface VideoBackendProvider`（供自定义后端实现）。
+- **扩展 SPI**：`interface VideoBackendProvider : CapabilityBackendProvider`（补充 `supportedScaleFactors`、`supportedAudioPolicies` 与 `process(...)`）。
 
 ### 2.2 可选后端插件
 - **`io.ondeviceai.kmp.video.cunny`**（`kmp-video-cunny`）：
@@ -155,22 +208,20 @@ data class ByteArrayFrameBuffer(
     override fun release() = Unit
 }
 
-interface FrameSRBackend {
-    val backendId: String
-    val kind: CapabilityProviderKind
-    suspend fun availability(): CapabilityBackendInfo
+interface FrameSRBackend : CapabilityBackendProvider {
+    // 继承自 CapabilityBackendProvider：backendId / engineFamily / kind / requiresModelAssets / availability() / close()
     fun support(frame: FrameBuffer): FrameSupport
     fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean
-    suspend fun close()
 }
 
 class FrameSRClient(
     backends: List<FrameSRBackend>,
     defaultBackendId: String? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) {
-    suspend fun listBackends(): List<CapabilityBackendInfo>
-    suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
+) : CapabilityClient {
+    override suspend fun listBackends(): List<CapabilityBackendInfo>
+    override suspend fun availableBackends(): List<CapabilityBackendInfo>
+    override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean
     fun diagnose(frame: FrameBuffer, preference: BackendPreference = BackendPreference.Auto): FrameSupport
     fun submit(
         frame: FrameBuffer,
@@ -179,7 +230,7 @@ class FrameSRClient(
         generation: Long,
         callback: (FrameSRResult) -> Unit,
     ): Boolean
-    suspend fun close()
+    override suspend fun close()
 }
 
 data class FrameSRResult(
@@ -220,7 +271,8 @@ data class FrameSRStatus(
 - **能力探测**：
   - `expect fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<CapabilityBackendInfo>`
 - **控制器 `RealtimeSuperResolutionController(host: RealtimeSRRendererHost, defaultBackendId: String? = null)`**：
-  - `fun availableBackends(): List<CapabilityBackendInfo>`
+  - `fun listBackends(): List<CapabilityBackendInfo>`（同步，返回宿主已注册的全部后端，含不可用项）
+  - `fun availableBackends(): List<CapabilityBackendInfo>`（同步，仅返回 `status == CapabilityStatus.AVAILABLE` 的后端）
   - `fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`（同步）
   - `fun select(preference: BackendPreference): RealtimeSRSelectionOutcome`（返回 `Applied(backend, generation, fellBack)` / `Disabled(generation)` / `Rejected(error)`）
   - `fun disable(): RealtimeSRSelectionOutcome`
@@ -229,18 +281,23 @@ data class FrameSRStatus(
 - **宿主接口 `RealtimeSRRendererHost`**：
   - `fun registeredBackends(): List<CapabilityBackendInfo>`
   - `fun applyBackend(backendId: String?, generation: Long): Boolean`
+- **iOS `VideoToolbox` CBridge 与 Demo 切流**：
+  - `odai_realtime_sr_vt_supports_size(int32_t width, int32_t height): int32_t`（非正尺寸、模拟器、OS < 26 或不支持尺寸返回 `0`）
+  - `OdaiVtRealtimeSRSession` 输入偏好像素格式已对齐为 `420f`（`kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`）
+  - 默认 iOS Demo（`demo/iosApp`）已切换为 SDK `IosMetalSpatialFrameSRBackend` / `IosMetalCunnyFrameSRBackend` / `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复实现 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal`、`PlaybackEnhancementSpatial.metal` 已删除（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）；iOS 26+ 真机 `VideoToolbox` 实时验证仍待执行。
 
 ---
 
 ## 4. 人脸检测：`kmp-face` / `kmp-face-mlkit`
 
-- **包名：`io.ondeviceai.kmp.face`**
+- **包名：`io.ondeviceai.kmp.face`**（`FaceDetectionClient : CapabilityClient`）
   - `FaceDetectionClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<FaceBackendProvider> = emptyList()): FaceDetectionClient`
-  - `suspend fun listBackends(): List<CapabilityBackendInfo>`
-  - `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
+  - `override suspend fun listBackends(): List<CapabilityBackendInfo>`
+  - `override suspend fun availableBackends(): List<CapabilityBackendInfo>`
+  - `override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
   - `suspend fun detect(request: FaceDetectionRequest, preference: BackendPreference = BackendPreference.Auto): FaceDetectionResult`
-  - `suspend fun close()`
-  - 数据模型：`FaceDetectionRequest(imagePath: String, landmarks: Boolean = true)`、`FaceBox(x, y, width, height)`、`FaceObservation(box, landmarkTopology, yaw?, pitch?, roll?, quality?, confidence?, trackingId?)`、`FaceDetectionResult(frameId, orientedWidth, orientedHeight, actualBackendId, actualEngineFamily, actualKind, fellBack, faces)`
+  - `override suspend fun close()`
+  - 数据模型：`FaceDetectionRequest(imagePath: String, landmarks: Boolean = true)`、`FaceBox(x, y, width, height)`、`FaceObservation(box, landmarkTopology, yaw?, pitch?, roll?, quality?, confidence?, trackingId?)`、`FaceDetectionResult(...) : CapabilityExecutionMetadata`（含 `frameId`, `orientedWidth`, `orientedHeight`, `actualBackendId`, `actualEngineFamily`, `actualKind`, `fellBack`, `faces`）
 - **插件包名：`io.ondeviceai.kmp.face.mlkit`**（`kmp-face-mlkit`）
   - `expect fun createMlKitFaceBackend(): FaceBackendProvider?`（Android 返回 `android.mlkit.face.bundled`，iOS 返回 `null`）
 
@@ -248,16 +305,17 @@ data class FrameSRStatus(
 
 ## 5. 语音 TTS / ASR：`kmp-speech` / `kmp-speech-system`
 
-- **包名：`io.ondeviceai.kmp.speech`**
+- **包名：`io.ondeviceai.kmp.speech`**（聚合客户端：内部组合 `ttsExecutor` + `asrExecutor` 两个 `CapabilityExecutor`，`close()` 前先对两者执行 `markClosed()` 再逐一释放）
   - `enum class SpeechCapability { TTS, ASR }`
   - `SpeechClient.create(context: OnDeviceAIContext, defaultAsrLocale: String = "en-US", defaultTtsBackendId: String? = null, defaultAsrBackendId: String? = null, extraTtsBackends: List<SpeechTtsBackendProvider> = emptyList(), extraAsrBackends: List<SpeechAsrBackendProvider> = emptyList()): SpeechClient`
   - `suspend fun listBackends(capability: SpeechCapability): List<CapabilityBackendInfo>`
+  - `suspend fun availableBackends(capability: SpeechCapability): List<CapabilityBackendInfo>`
   - `suspend fun isAvailable(capability: SpeechCapability, preference: BackendPreference = BackendPreference.Auto): Boolean`
   - `suspend fun speak(request: SpeechTtsRequest, preference: BackendPreference = BackendPreference.Auto): SpeechTtsResult`
   - `suspend fun recognize(request: SpeechAsrRequest, preference: BackendPreference = BackendPreference.Auto): SpeechAsrResult`（`audioPath != null` 为文件转写，`audioPath == null` 为实时麦克风识别）
   - `suspend fun finishMicrophone()`（主动结束麦克风采集并等待最终识别结果）
   - `suspend fun close()`
-  - 数据模型：`SpeechTtsRequest(text, locale, voiceId?)`、`SpeechTtsResult(actualBackendId, actualEngineFamily, actualKind, fellBack, voiceId?)`、`SpeechAsrRequest(locale, audioPath?)`、`SpeechAsrResult(actualBackendId, actualEngineFamily, actualKind, fellBack, transcript, confidence?)`
+  - 数据模型：`SpeechTtsRequest(text, locale, voiceId?)`、`SpeechTtsResult(...) : CapabilityExecutionMetadata`、`SpeechAsrRequest(locale, audioPath?)`、`SpeechAsrResult(...) : CapabilityExecutionMetadata`
 - **插件包名：`io.ondeviceai.kmp.speech.system`**（`kmp-speech-system`）
   - `expect suspend fun createSystemTtsBackend(context: OnDeviceAIContext): SpeechTtsBackendProvider?`
   - `expect fun createSystemAsrBackend(context: OnDeviceAIContext, timeoutMillis: Long = 10_000L): SpeechAsrBackendProvider?`
@@ -269,11 +327,13 @@ data class FrameSRStatus(
 包名：`io.ondeviceai.kmp.voiceeffects`
 
 - `enum class VoiceEffectsPreset { ORIGINAL, HIGH, LOW }`
+- `VoiceEffectsClient : CapabilityClient`
 - `VoiceEffectsClient.create(context: OnDeviceAIContext, outputDirPath: String? = null, defaultBackendId: String? = null, extraBackends: List<VoiceEffectsBackendProvider> = emptyList()): VoiceEffectsClient`
-- `suspend fun listBackends(): List<CapabilityBackendInfo>`
-- `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
+- `override suspend fun listBackends(): List<CapabilityBackendInfo>`
+- `override suspend fun availableBackends(): List<CapabilityBackendInfo>`
+- `override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun process(request: VoiceEffectsRequest, preference: BackendPreference = BackendPreference.Auto): VoiceEffectsResult`
-- `suspend fun close()`
+- `override suspend fun close()`
 - `interface VoiceEffectsOutputLease { val outputId: String; val outputPath: String; val sampleRate: Int; val frameCount: Long; val durationSeconds: Double; suspend fun release() }`
 
 ---
@@ -281,23 +341,27 @@ data class FrameSRStatus(
 ## 7. 多模态与身份门面：`kmp-multimodal` / `kmp-identity`
 
 ### 7.1 `io.ondeviceai.kmp.multimodal`
+- `MultimodalClient : CapabilityClient`
 - `MultimodalClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<MultimodalBackendProvider> = emptyList())`
-- `suspend fun listBackends(): List<CapabilityBackendInfo>`
-- `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
+- `override suspend fun listBackends(): List<CapabilityBackendInfo>`
+- `override suspend fun availableBackends(): List<CapabilityBackendInfo>`
+- `override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun generateImage(request: MultimodalImageRequest, preference: BackendPreference = BackendPreference.Auto, onUpdate: ((MultimodalTextUpdate) -> Unit)? = null): MultimodalGenerationResult`
 - `fun generateImageAsFlow(request: MultimodalImageRequest, preference: BackendPreference = BackendPreference.Auto): Flow<MultimodalGenerationEvent>`
 - `suspend fun generateVideo(request: MultimodalVideoRequest, preference: BackendPreference = BackendPreference.Auto, onUpdate: ((MultimodalTextUpdate) -> Unit)? = null): MultimodalGenerationResult`
-- `suspend fun close()`
+- `override suspend fun close()`
 
 ### 7.2 `io.ondeviceai.kmp.identity`
 - `enum class IdentityCalibrationState { UNVERIFIED, CALIBRATED }`
 - `enum class IdentityVerificationOutcome { MATCH, NON_MATCH, INSUFFICIENT_QUALITY }`
+- `IdentityClient : CapabilityClient`
 - `IdentityClient.create(context: OnDeviceAIContext, defaultBackendId: String? = null, extraBackends: List<IdentityBackendProvider> = emptyList())`
 - `val calibrationState: IdentityCalibrationState`（无已校准后端时恒为 `UNVERIFIED`）
-- `suspend fun listBackends(): List<CapabilityBackendInfo>`
-- `suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
+- `override suspend fun listBackends(): List<CapabilityBackendInfo>`
+- `override suspend fun availableBackends(): List<CapabilityBackendInfo>`
+- `override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun verify(request: IdentityVerificationRequest, preference: BackendPreference = BackendPreference.Auto): IdentityVerificationResult`（未校准后端将抛出 `OnDeviceAIError.BackendUnavailable(..., MISSING_ASSETS)`）
-- `suspend fun close()`
+- `override suspend fun close()`
 
 ---
 
