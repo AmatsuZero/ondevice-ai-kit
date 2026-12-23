@@ -5,3 +5,6 @@ vertex PlaybackVertex playbackVertex(uint id [[vertex_id]]) { const float2 p[]={
 fragment float4 playbackFragment(PlaybackVertex in [[stage_in]], texture2d<float> y [[texture(0)]], texture2d<float> uv [[texture(1)]]) {
  constexpr sampler s(filter::linear,address::clamp_to_edge); float l=y.sample(s,in.uv).r; float2 c=uv.sample(s,in.uv).rg-float2(.5); return float4(l+1.5748*c.y,l-.187324*c.x-.468124*c.y,l+1.8556*c.x,1);
 }
+fragment float4 playbackBgraFragment(PlaybackVertex in [[stage_in]], texture2d<float> bgra [[texture(0)]]) {
+ constexpr sampler s(filter::linear,address::clamp_to_edge); return float4(bgra.sample(s,in.uv).rgb,1);
+}
