@@ -61,8 +61,8 @@ final class PlaybackEnhancementUITests: XCTestCase {
       let entry = element("capability-playback_enhancement")
       XCTAssertTrue(entry.waitForExistence(timeout: 5), "未找到 capability-playback_enhancement")
       let video = app.buttons["视频"]
-      video.tap()
-      entry.tap()
+      tapVisible(video, app)
+      tapVisible(entry, app)
 
       let openPlayer = app.buttons["open-realtime-player"]
       let togglePlayer = app.buttons["toggle-realtime-player"]
@@ -143,21 +143,53 @@ final class PlaybackEnhancementUITests: XCTestCase {
   }
 
   func testUnifiedVideoContinuesRenderingAcrossModesAndBackground() {
-    let app = openVideo("odai-sr-motion-540-v2,")
+    #if targetEnvironment(simulator)
+      let app = openVideo("odai-sr-motion-540-v2,")
+    #else
+      let app = openVideo("odai-frame-sr-540-bt709-20261223,")
+    #endif
     let entry = app.descendants(matching: .any)["capability-playback_enhancement"]
     let status = app.staticTexts["playback-host-status"]
     waitForOriginal(status)
     assertMoving(app, name: "original-motion")
-    for (mode, label) in [("auto", "AUTO"), ("cunny", "CUNNY"), ("spatial", "SPATIAL")] {
-      tapVisible(app.buttons["playback-mode-\(mode)"], app)
+    let backendId = "realtime.sr.spatial.x2"
+    let backendLabel = "Spatial (Metal)"
+    let backendButton = app.buttons["playback-backend-\(backendId)"]
+    #if targetEnvironment(simulator)
+      // 模拟器不提供上屏确认；后端不可用时跳过选择，不声称物理覆盖。
+      _ = backendButton.waitForExistence(timeout: 10)
+      if backendButton.exists {
+        tapVisible(backendButton, app)
+        expectation(
+          for: NSPredicate(format: "label CONTAINS %@", backendLabel),
+          evaluatedWith: app.staticTexts["playback-selected-mode"])
+        waitForExpectations(timeout: 10)
+        assertMoving(app, name: "spatial-motion")
+        print("SR_STATUS spatial: \(status.label)")
+        XCTAssertTrue(app.staticTexts["playback-presented-mode"].label.contains("等待播放器确认上屏"))
+      }
+    #else
       expectation(
-        for: NSPredicate(format: "label CONTAINS %@", label),
+        for: NSPredicate(format: "label CONTAINS %@", "原画"),
+        evaluatedWith: app.staticTexts["playback-presented-mode"])
+      waitForExpectations(timeout: 20)
+      tapVisible(backendButton, app)
+      expectation(
+        for: NSPredicate(format: "label CONTAINS %@", backendLabel),
         evaluatedWith: app.staticTexts["playback-selected-mode"])
       waitForExpectations(timeout: 10)
-      assertMoving(app, name: "\(mode)-motion")
-      print("SR_STATUS \(mode): \(status.label)")
-      XCTAssertTrue(app.staticTexts["playback-presented-mode"].label.contains("等待播放器确认上屏"))
-    }
+      expectation(
+        for: NSPredicate(format: "label CONTAINS %@", backendLabel),
+        evaluatedWith: app.staticTexts["playback-presented-mode"])
+      waitForExpectations(timeout: 20)
+      assertMoving(app, name: "spatial-motion")
+      print("SR_STATUS spatial: \(status.label)")
+      tapVisible(app.buttons["playback-mode-original"], app)
+      expectation(
+        for: NSPredicate(format: "label CONTAINS %@", "原画"),
+        evaluatedWith: app.staticTexts["playback-presented-mode"])
+      waitForExpectations(timeout: 20)
+    #endif
     tapVisible(app.buttons["toggle-realtime-player"], app)
     expectation(for: NSPredicate(format: "label CONTAINS %@", "播放"), evaluatedWith: app.buttons["toggle-realtime-player"])
     waitForExpectations(timeout: 5)
@@ -213,7 +245,11 @@ final class PlaybackEnhancementUITests: XCTestCase {
 
   private func waitForOriginal(_ status: XCUIElement) {
     XCTAssertTrue(status.waitForExistence(timeout: 20))
-    expectation(for: NSPredicate(format: "label CONTAINS %@", "模拟器渲染：original"), evaluatedWith: status)
+    #if targetEnvironment(simulator)
+      expectation(for: NSPredicate(format: "label CONTAINS %@", "模拟器渲染：original"), evaluatedWith: status)
+    #else
+      expectation(for: NSPredicate(format: "label CONTAINS %@", "实际上屏：原画"), evaluatedWith: status)
+    #endif
     waitForExpectations(timeout: 20)
   }
 
@@ -231,10 +267,10 @@ final class PlaybackEnhancementUITests: XCTestCase {
     // 先切到“视频”分类，再等待 LazyColumn 条目，确保 tap 的是分类筛选后的入口。
     let videoTab = app.buttons["视频"]
     XCTAssertTrue(videoTab.waitForExistence(timeout: 20), app.debugDescription)
-    videoTab.tap()
+    tapVisible(videoTab, app)
     let entry = app.descendants(matching: .any)["capability-playback_enhancement"]
     XCTAssertTrue(entry.waitForExistence(timeout: 20), app.debugDescription)
-    entry.tap()
+    tapVisible(entry, app)
     XCTAssertTrue(
       app.buttons["open-realtime-player"].waitForExistence(timeout: 10), app.debugDescription)
     tapVisible(app.buttons["open-realtime-player"], app)
@@ -248,7 +284,12 @@ final class PlaybackEnhancementUITests: XCTestCase {
     let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name))
       .firstMatch
     if !file.waitForExistence(timeout: 2) {
-      let folder = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "ODAI Synthetic,"))
+      #if targetEnvironment(simulator)
+        let folderPrefix = "ODAI Synthetic,"
+      #else
+        let folderPrefix = "IdentityInput"
+      #endif
+      let folder = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", folderPrefix))
         .firstMatch
       if !folder.exists {
         let browse = app.tabBars.buttons.matching(

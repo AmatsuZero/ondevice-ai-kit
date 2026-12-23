@@ -97,11 +97,11 @@ interface UnifiedDemoModelActions {
 }
 
 interface RealtimeSRDemoActions {
-    val supportedModes: List<DemoRealtimeSRMode>
-    val selectedMode: DemoRealtimeSRMode
-    val presentedMode: DemoRealtimeSRMode?
+    val availableBackends: List<DemoPlaybackBackend>
+    val selectedBackendId: String?
+    val presentation: DemoPlaybackPresentation?
     val fallbackToOriginal: Boolean
-    fun selectMode(mode: DemoRealtimeSRMode): Boolean
+    fun selectBackend(backendId: String?): Boolean
 }
 
 /** Opens the platform player that owns decoded frames and realtime SR presentation. */
@@ -473,7 +473,7 @@ private fun PlaybackEnhancementPage(
                     }
                 }
 
-                // 3. Supported modes are generated from the Host; chips wrap safely on narrow screens.
+                // 3. Backend chips are supplied by the Host; chips wrap safely on narrow screens.
                 // 4. Presented / fallback is reported by the Host and never synthesized from selection.
                 actions?.let {
                     Card(Modifier.fillMaxWidth()) {
@@ -482,28 +482,25 @@ private fun PlaybackEnhancementPage(
                             Text(player?.playerDescription ?: "当前播放器未提供增强说明", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                state.supportedModes.forEach { mode ->
-                                    FilterChip(selected = mode == state.selectedMode,
-                                        onClick = { it.selectMode(mode); state = PlaybackDemoState.read(player, actions) },
-                                        label = {
-                                            Text(
-                                                when (mode) {
-                                                    DemoRealtimeSRMode.ORIGINAL -> "原画"
-                                                    DemoRealtimeSRMode.AUTO -> "自动"
-                                                    DemoRealtimeSRMode.SYSTEM -> "系统 (System)"
-                                                    DemoRealtimeSRMode.CUNNY -> "CuNNy 着色器"
-                                                    DemoRealtimeSRMode.SPATIAL -> "Spatial 着色器"
-                                                    DemoRealtimeSRMode.LITERT -> "LiteRT 端侧模型"
-                                                },
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("playback-mode-${mode.name.lowercase()}"))
+                                FilterChip(selected = state.selectedBackendId == null,
+                                    onClick = { it.selectBackend(null); state = PlaybackDemoState.read(player, actions) },
+                                    label = { Text("原画") },
+                                    modifier = Modifier.testTag("playback-mode-original"))
+                                state.availableBackends.forEach { backend ->
+                                    FilterChip(selected = state.selectedBackendId == backend.backendId,
+                                        onClick = { it.selectBackend(backend.backendId); state = PlaybackDemoState.read(player, actions) },
+                                        label = { Text(backend.label) },
+                                        modifier = Modifier.testTag("playback-backend-${backend.backendId}"))
                                 }
                             }
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            Text("用户选择：${state.selectedMode}", Modifier.testTag("playback-selected-mode"))
+                            val labelForId: (String?) -> String = { backendId ->
+                                if (backendId == null) "原画"
+                                else state.availableBackends.firstOrNull { it.backendId == backendId }?.label ?: backendId
+                            }
+                            Text("用户选择：${labelForId(state.selectedBackendId)}", Modifier.testTag("playback-selected-mode"))
                             val presented = if (!state.hasVideo) "尚未播放"
-                                else (state.presentedMode?.name ?: "等待播放器确认上屏")
+                                else state.presentation?.let { labelForId(it.backendId) } ?: "等待播放器确认上屏"
                             Text("实际呈现：$presented", Modifier.testTag("playback-presented-mode"))
                             Text("开始播放后显示实际使用的增强方式；增强不可用时自动回退原画。",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -93,6 +93,12 @@ class SrEgl(window: Surface) : AutoCloseable {
 
     fun height(): Int = queryWindow(EGL14.EGL_HEIGHT)
 
+    fun eglDisplay(): EGLDisplay = display
+
+    fun eglConfig(): EGLConfig = checkNotNull(config) { "EGLConfig is not initialized" }
+
+    fun eglRenderContext(): EGLContext = renderContext
+
     override fun close() {
         releaseInternal()
     }

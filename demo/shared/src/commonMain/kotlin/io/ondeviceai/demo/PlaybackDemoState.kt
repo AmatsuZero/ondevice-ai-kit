@@ -6,9 +6,9 @@ data class PlaybackDemoState(
     val isPlaying: Boolean,
     val inputName: String?,
     val status: String,
-    val supportedModes: List<DemoRealtimeSRMode>,
-    val selectedMode: DemoRealtimeSRMode?,
-    val presentedMode: DemoRealtimeSRMode?,
+    val availableBackends: List<DemoPlaybackBackend>,
+    val selectedBackendId: String?,
+    val presentation: DemoPlaybackPresentation?,
     val fallbackToOriginal: Boolean,
 ) {
     companion object {
@@ -17,9 +17,9 @@ data class PlaybackDemoState(
             player?.isPlaying == true,
             player?.inputName,
             player?.playbackStatus ?: "尚未接入播放器",
-            sr?.supportedModes?.toList().orEmpty(),
-            sr?.selectedMode,
-            sr?.presentedMode,
+            sr?.availableBackends?.toList().orEmpty(),
+            sr?.selectedBackendId,
+            sr?.presentation,
             sr?.fallbackToOriginal == true,
         )
     }

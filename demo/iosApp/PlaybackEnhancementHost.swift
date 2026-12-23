@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, RealtimeSRDemoActions
 {
   let controlsAvailable = true
-  let playerDescription = "本地视频 · 540p/1080p、≤30 fps、无旋转 BT.709 SDR 可尝试 2× 超分；系统后端按设备支持开放。"
+  let playerDescription = "本地视频 · 540p/1080p、≤30 fps、无旋转 BT.709 SDR 可尝试 2× 超分；仅开放当前可用的 SDK 后端。"
   let viewController: UIViewController
   private let controller: PlaybackEnhancementViewController
   var playerAvailable: Bool { true }
@@ -17,9 +17,9 @@ final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, R
   var isPlaying: Bool { controller.isPlaying }
   var inputName: String? { controller.inputName }
   var playbackStatus: String { controller.playbackStatus }
-  var supportedModes: [DemoRealtimeSRMode] { controller.renderer?.supported ?? [.original] }
-  var selectedMode: DemoRealtimeSRMode { controller.renderer?.selected ?? .original }
-  var presentedMode: DemoRealtimeSRMode? { controller.renderer?.presented }
+  var availableBackends: [DemoPlaybackBackend] { controller.renderer?.availableBackends ?? [] }
+  var selectedBackendId: String? { controller.renderer?.selectedBackendId }
+  var presentation: DemoPlaybackPresentation? { controller.renderer?.presentation }
   var fallbackToOriginal: Bool { controller.renderer?.fallback ?? false }
   var presentationController: UIViewController? {
     get { controller.presentationControllerHost }
@@ -32,9 +32,9 @@ final class PlaybackEnhancementHost: NSObject, PlaybackEnhancementDemoActions, R
   }
   func openPlayer() { controller.chooseVideo() }
   func togglePlayback() { controller.togglePlayback() }
-  func showOriginal() { _ = selectMode(mode: .original) }
-  func showEnhancedPreview() { _ = selectMode(mode: .auto_) }
-  func selectMode(mode: DemoRealtimeSRMode) -> Bool { controller.select(mode) }
+  func showOriginal() { _ = selectBackend(backendId: nil) }
+  func showEnhancedPreview() { _ = selectBackend(backendId: availableBackends.first?.backendId) }
+  func selectBackend(backendId: String?) -> Bool { controller.select(backendId) }
   func enter() { controller.active = true }
   func background() { controller.background() }
   func foreground() { controller.foreground() }
@@ -120,7 +120,7 @@ private final class PlaybackEnhancementViewController: UIViewController, UIDocum
       player.play()
     }
   }
-  func select(_ mode: DemoRealtimeSRMode) -> Bool { renderer?.select(mode) ?? (mode == .original) }
+  func select(_ backendId: String?) -> Bool { renderer?.select(backendId) ?? (backendId == nil) }
   private func open(_ url: URL) {
     closeMedia()
     active = true

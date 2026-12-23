@@ -572,7 +572,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         DemoCapabilityId.FILE_SUPER_RESOLUTION -> videoStatus()
         DemoCapabilityId.PLAYBACK_ENHANCEMENT -> DemoCapabilityStatus(
             DemoCapabilityAvailabilityKind.READY,
-            "CMP 内嵌实时播放器；支持原画/自动/CuNNy/Spatial",
+            "CMP 内嵌实时播放器；增强选项由当前可用的 SDK 逐帧后端提供",
         )
         DemoCapabilityId.VIDEO_UNDERSTANDING, DemoCapabilityId.IDENTITY_LIVENESS ->
             DemoCapabilityStatus(DemoCapabilityAvailabilityKind.FROZEN_PREVIEW, "研发暂停")

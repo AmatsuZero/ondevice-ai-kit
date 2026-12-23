@@ -31,6 +31,7 @@ class RealtimePlaybackSession(
     private val onRunEnded: () -> Unit = {},
     private val onRunError: (String) -> Unit = {},
     private val onSrEvent: (FrameId, String, Map<String, Any?>) -> Unit = { _, _, _ -> },
+    private val externalProcessorFactory: (() -> ExternalFrameProcessor)? = null,
 ) {
     fun selectSource(uri: Uri) {
         if (closed) return
@@ -50,7 +51,16 @@ class RealtimePlaybackSession(
     }
 
     fun selectMode(mode: PlaybackMode): Boolean {
-        val sameMode = currentMode == mode
+        val effectiveMode = if (externalProcessorFactory != null) {
+            when (mode) {
+                PlaybackMode.ORIGINAL -> PlaybackMode.ORIGINAL
+                PlaybackMode.SPATIAL -> PlaybackMode.SPATIAL
+                PlaybackMode.AUTO, PlaybackMode.CUNNY -> return false
+            }
+        } else mode
+        if (externalProcessorFactory != null && effectiveMode == PlaybackMode.SPATIAL &&
+            (!externalProbeComplete || RealtimeSRBackends.SPATIAL !in externalAvailableIds)) return false
+        val sameMode = currentMode == effectiveMode
         val keepPreview = !isPlaying
         keepPreviewOnModeChange = keepPreview
         val accepted: Boolean
@@ -74,11 +84,11 @@ class RealtimePlaybackSession(
                     }
                 }
                 accepted = outcome is RealtimeSRSelectionOutcome.Disabled
-                if (accepted && !resetScheduled && ((previousMode != mode) || (sameMode && keepPreview))) {
+                if (accepted && !resetScheduled && ((previousMode != effectiveMode) || (sameMode && keepPreview))) {
                     resetRendererForMode(PlaybackMode.ORIGINAL)
                 }
             } else {
-                val preference = when (mode) {
+                val preference = when (effectiveMode) {
                     PlaybackMode.AUTO -> BackendPreference.Explicit(RealtimeSRBackends.CUNNY)
                     PlaybackMode.CUNNY -> BackendPreference.Explicit(RealtimeSRBackends.CUNNY)
                     PlaybackMode.SPATIAL -> BackendPreference.Explicit(RealtimeSRBackends.SPATIAL)
@@ -86,12 +96,12 @@ class RealtimePlaybackSession(
                 }
                 val previousMode = currentMode
                 val outcome = synchronized(controllerLock) {
-                    pendingMode = mode
+                    pendingMode = effectiveMode
                     applyResetInSelect = false
                     try {
                         controller.select(preference).also {
                             if (it is RealtimeSRSelectionOutcome.Applied) {
-                                currentMode = mode
+                                currentMode = effectiveMode
                                 resetScheduled = applyResetInSelect
                             }
                         }
@@ -101,8 +111,8 @@ class RealtimePlaybackSession(
                     }
                 }
                 accepted = outcome is RealtimeSRSelectionOutcome.Applied
-                if (accepted && !resetScheduled && (previousMode != mode || (sameMode && keepPreview))) {
-                    resetRendererForMode(mode)
+                if (accepted && !resetScheduled && (previousMode != effectiveMode || (sameMode && keepPreview))) {
+                    resetRendererForMode(effectiveMode)
                 }
             }
         } finally {
@@ -151,6 +161,9 @@ class RealtimePlaybackSession(
     private val presentationLock = Any()
     @Volatile private var activityResumed = false
     @Volatile private var enhancementAvailable = true
+    @Volatile private var externalProbeComplete = externalProcessorFactory == null
+    @Volatile private var externalRegisteredBackends: List<CapabilityBackendInfo> = emptyList()
+    @Volatile private var externalAvailableIds: Set<String> = emptySet()
     private val swapLock = Any()
     private data class Swap(
         val eglFrameId: String,
@@ -168,6 +181,16 @@ class RealtimePlaybackSession(
         worker = Handler(workerThread.looper)
         val rendererHost = object : RealtimeSRRendererHost {
             override fun registeredBackends(): List<CapabilityBackendInfo> {
+                if (externalProcessorFactory != null) {
+                    if (!externalProbeComplete) return emptyList()
+                    val allow = !useDirectOutput() && enhancementAvailable
+                    return externalRegisteredBackends.map { info ->
+                        if (allow && info.backendId in externalAvailableIds) info else info.copy(
+                            status = CapabilityStatus.UNAVAILABLE,
+                            unavailableReason = info.unavailableReason ?: UnavailableReason.UNSUPPORTED_DEVICE,
+                        )
+                    }
+                }
                 val available = !useDirectOutput() && enhancementAvailable
                 val status = if (available) CapabilityStatus.AVAILABLE else CapabilityStatus.UNAVAILABLE
                 val reason = if (available) null else UnavailableReason.UNSUPPORTED_DEVICE
@@ -196,7 +219,9 @@ class RealtimePlaybackSession(
             override fun applyBackend(backendId: String?, generation: Long): Boolean {
                 val mode = when (backendId) {
                     RealtimeSRBackends.SPATIAL -> PlaybackMode.SPATIAL
-                    RealtimeSRBackends.CUNNY -> if ((pendingMode ?: currentMode) == PlaybackMode.AUTO) PlaybackMode.AUTO else PlaybackMode.CUNNY
+                    RealtimeSRBackends.CUNNY -> if (externalProcessorFactory != null) return false else {
+                        if ((pendingMode ?: currentMode) == PlaybackMode.AUTO) PlaybackMode.AUTO else PlaybackMode.CUNNY
+                    }
                     null -> PlaybackMode.ORIGINAL
                     else -> return false
                 }
@@ -206,7 +231,22 @@ class RealtimePlaybackSession(
             }
         }
         controller = RealtimeSuperResolutionController(rendererHost)
+        if (externalProcessorFactory != null) {
+            worker.post { probeExternalBackends() }
+        }
         refreshStatus()
+    }
+
+    private fun probeExternalBackends() {
+        val factory = externalProcessorFactory ?: return
+        val probe = runCatching {
+            factory().use { it.probeBlocking() }
+        }.getOrElse { ExternalBackendProbe(emptyList(), emptySet()) }
+        if (closed) return
+        externalRegisteredBackends = probe.registeredBackends
+        externalAvailableIds = probe.availableBackendIds
+        externalProbeComplete = true
+        main.post { refreshStatus() }
     }
 
     private fun resetRendererForMode(mode: PlaybackMode) {
@@ -324,13 +364,20 @@ class RealtimePlaybackSession(
                         val initiallyPresentable = synchronized(presentationLock) {
                             activityResumed && outputSurface === surface && surface.isValid
                         }
-                        val created = SrRenderer(
-                            context.assets,
-                            surface,
-                            { id, stage, fields -> rendererEvent(id, stage, fields) },
-                            initiallyPresentable,
-                            earlySubmitReady = useEarlySubmit()
-                        )
+                        val ext = externalProcessorFactory?.invoke()
+                        val created = try {
+                            SrRenderer(
+                                context.assets,
+                                surface,
+                                { id, stage, fields -> rendererEvent(id, stage, fields) },
+                                initiallyPresentable,
+                                earlySubmitReady = useEarlySubmit(),
+                                externalProcessor = ext,
+                            )
+                        } catch (t: Throwable) {
+                            runCatching { ext?.close() }
+                            throw t
+                        }
                         synchronized(rendererLock) { renderer = created }
                         synchronized(presentationLock) {
                             if (activityResumed && outputSurface === surface && surface.isValid) {
@@ -450,7 +497,9 @@ class RealtimePlaybackSession(
                 val id = FrameId(generation, 0, ordinal.toInt())
                 val current = renderer
                 val mode = currentMode
-                val requestedEnhancement = mode != PlaybackMode.ORIGINAL && inputEligibility.eligible
+                val externalReady = externalProcessorFactory == null ||
+                    (externalProbeComplete && RealtimeSRBackends.SPATIAL in externalAvailableIds)
+                val requestedEnhancement = mode != PlaybackMode.ORIGINAL && inputEligibility.eligible && externalReady
                 val autoAllowed = mode != PlaybackMode.AUTO ||
                     autoCadence.shouldTry(generation, System.nanoTime())
                 updateAutoCooldown(generation, !autoAllowed)
@@ -627,11 +676,30 @@ class RealtimePlaybackSession(
     val supportedModes: List<PlaybackMode>
         get() = buildList {
             add(PlaybackMode.ORIGINAL)
-            if (!useDirectOutput() && enhancementAvailable) {
+            if (externalProcessorFactory != null) {
+                if (externalProbeComplete && RealtimeSRBackends.SPATIAL in externalAvailableIds &&
+                    !useDirectOutput() && enhancementAvailable
+                ) add(PlaybackMode.SPATIAL)
+            } else if (!useDirectOutput() && enhancementAvailable) {
                 add(PlaybackMode.AUTO)
                 add(PlaybackMode.CUNNY)
                 add(PlaybackMode.SPATIAL)
             }
+        }
+    val availableBackendIds: List<String>
+        get() = if (externalProcessorFactory != null) {
+            if (externalProbeComplete && !useDirectOutput() && enhancementAvailable) {
+                externalRegisteredBackends.map { it.backendId }.filter { it in externalAvailableIds }
+            } else emptyList()
+        } else if (!useDirectOutput() && enhancementAvailable) {
+            listOf(RealtimeSRBackends.CUNNY, RealtimeSRBackends.SPATIAL)
+        } else emptyList()
+    val selectedBackendId: String?
+        get() = when (currentMode) {
+            PlaybackMode.ORIGINAL -> null
+            PlaybackMode.SPATIAL -> RealtimeSRBackends.SPATIAL
+            PlaybackMode.AUTO, PlaybackMode.CUNNY ->
+                if (externalProcessorFactory != null) null else RealtimeSRBackends.CUNNY
         }
     val selectedMode: PlaybackMode get() = currentMode
     val isPresentationConfirmed: Boolean get() = hasConfirmedPresentation

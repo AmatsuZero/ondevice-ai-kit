@@ -81,9 +81,14 @@ class GlesFrameOutput internal constructor(
  * instance when the producer context changes. Outputs are [GlesFrameOutput] handles.
  *
  * @param context SDK context used to probe GPU support and load the bundled Spatial shader.
+ * @param onFrameFailure Optional diagnostic callback invoked on the GLES worker thread when
+ * processing a frame fails. Receives a stage plus exception type and message without frame
+ * pixels, texture IDs, handles, dimensions, or timestamps. Listener exceptions are ignored
+ * and never alter cleanup, lease release, or the `null` frame result.
  */
 class AndroidGlesSpatialFrameSRBackend(
     private val context: OnDeviceAIContext,
+    private val onFrameFailure: ((String) -> Unit)? = null,
 ) : FrameSRBackend {
 
     /** Identifier of the Spatial backend. */
@@ -378,8 +383,10 @@ class AndroidGlesSpatialFrameSRBackend(
     ) {
         var outTex = 0
         var glSubmitted = false
+        var stage = STAGE_EGL_SETUP
         try {
             ensureWorkerEglOnThread(input.display, input.shareContext, input.config)
+            stage = STAGE_ENGINE_PREPARE
             val srEngine = engine ?: GlesCuNNyShaderEngine(context, spatialOnly = true).also { engine = it }
             if (preparedWidth != frame.width || preparedHeight != frame.height) {
                 preparedWidth = 0
@@ -388,13 +395,17 @@ class AndroidGlesSpatialFrameSRBackend(
                 preparedWidth = frame.width
                 preparedHeight = frame.height
             }
+            stage = STAGE_AWAIT_READY
             glSubmitted = true
             input.awaitReady()
+            stage = STAGE_OUTPUT_ALLOCATE
             outTex = allocateOutputTexture(frame.width * 2, frame.height * 2)
+            stage = STAGE_DISPATCH
             srEngine.dispatch(input.textureId, outTex)
+            stage = STAGE_GL_FINISH
             GLES20.glFinish()
             checkGl("glFinish after dispatch")
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
             if (glSubmitted && workerEglReady) {
                 runCatching { GLES20.glFinish() }
             }
@@ -402,6 +413,7 @@ class AndroidGlesSpatialFrameSRBackend(
                 runCatching { deleteTexture(outTex) }
                 outTex = 0
             }
+            notifySpatialFrameFailure(stage, t, onFrameFailure)
         }
 
         val shouldDeliver: Boolean
@@ -655,7 +667,30 @@ class AndroidGlesSpatialFrameSRBackend(
         const val MAX_OUTSTANDING_OUTPUTS = 2
         const val MAX_LONG_EDGE = 1920
         const val MAX_SHORT_EDGE = 1080
+        const val STAGE_EGL_SETUP = "egl_setup"
+        const val STAGE_ENGINE_PREPARE = "engine_prepare"
+        const val STAGE_AWAIT_READY = "await_ready"
+        const val STAGE_OUTPUT_ALLOCATE = "output_allocate"
+        const val STAGE_DISPATCH = "dispatch"
+        const val STAGE_GL_FINISH = "gl_finish"
         val PBUFFER_ATTRIBS = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
         val CONTEXT_ATTRIBS = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
+    }
+}
+
+internal fun formatSpatialFrameFailureDiagnostic(stage: String, failure: Throwable): String {
+    val typeName = failure::class.simpleName ?: failure::class.java.name
+    val detail = failure.message?.trim()?.takeIf { it.isNotEmpty() } ?: "no message"
+    return "stage=$stage error=$typeName: $detail"
+}
+
+internal fun notifySpatialFrameFailure(
+    stage: String,
+    failure: Throwable,
+    listener: ((String) -> Unit)?,
+) {
+    if (listener == null) return
+    runCatching {
+        listener(formatSpatialFrameFailureDiagnostic(stage, failure))
     }
 }

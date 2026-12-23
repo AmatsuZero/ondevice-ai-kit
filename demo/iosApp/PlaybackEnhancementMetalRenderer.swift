@@ -4,21 +4,35 @@ import ODAIKitDemo
 
 @MainActor
 final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
+  private final class SDKBackendChoice {
+    let backendId: String
+    let label: String
+    let preference: BackendPreferenceExplicit
+
+    init(backendId: String, label: String) {
+      self.backendId = backendId
+      self.label = label
+      self.preference = BackendPreferenceExplicit(
+        id: backendId, fallback: FallbackPolicy.strict)
+    }
+  }
+
   private final class SDKSpatialSession {
     let client: FrameSRClient
     var isProbing = false
+    var pendingProbes = 0
     var closeRequested = false
     var isClosed = false
-    var preference: BackendPreferenceExplicit?
-    var backendId: String?
+    var choices: [SDKBackendChoice] = []
+    var choiceById: [String: SDKBackendChoice] = [:]
 
     init(client: FrameSRClient) {
       self.client = client
     }
 
     func requestClose() {
-      preference = nil
-      backendId = nil
+      choices = []
+      choiceById = [:]
       closeRequested = true
       if !isProbing {
         performCloseIfNeeded()
@@ -59,7 +73,6 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
 
   private struct PendingDraw {
     let pixelBuffer: CVPixelBuffer
-    let luma: UHSRLuma?
     let sdkLease: SDKFrameLease?
     let requested: Bool
     let fallbackDetail: String?
@@ -71,33 +84,21 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
   private let pipeline: MTLRenderPipelineState
   private let bgraPipeline: MTLRenderPipelineState
   private let cache: CVMetalTextureCache
-  private var engines: [UHRealtimeSRBackend: UHPlayerSuperResolution] = [:]
   private var sdkSession: SDKSpatialSession?
   private var epoch: UInt64 = 0
-  private var preparationEpoch: UInt64 = 0
-  private var preparedSize: String?
-  private var preparingSize: String?
   private var choice = UHPlayerFrameChoice()
   private var lastFrame: (CVPixelBuffer, CMTime)?
   private var lastPresented = 0.0
   private var outstanding = 0
   private var pendingDraw: PendingDraw?
-  private(set) var selected: DemoRealtimeSRMode = .original
-  private(set) var presented: DemoRealtimeSRMode?
+  private(set) var selectedBackendId: String?
+  private(set) var presentation: DemoPlaybackPresentation?
   private(set) var fallback = false
   private(set) var status = "选择 BT.709 SDR 视频以体验 2× 超分"
-  var supported: [DemoRealtimeSRMode] {
-    var modes: [DemoRealtimeSRMode] = [.original, .auto_]
-    if sdkSession?.preference != nil {
-      modes.append(.spatial)
+  var availableBackends: [DemoPlaybackBackend] {
+    (sdkSession?.choices ?? []).map {
+      DemoPlaybackBackend(backendId: $0.backendId, label: $0.label)
     }
-    if engines[.cunny] != nil {
-      modes.append(.cunny)
-    }
-    if engines[.system] != nil {
-      modes.append(.system)
-    }
-    return modes
   }
 
   init?(device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
@@ -133,9 +134,11 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     view.accessibilityIdentifier = "playback-preview"
     view.isAccessibilityElement = true
   }
-  func select(_ mode: DemoRealtimeSRMode) -> Bool {
-    guard supported.contains(mode) else { return false }
-    selected = mode
+  func select(_ backendId: String?) -> Bool {
+    if let backendId {
+      guard sdkSession?.choiceById[backendId] != nil else { return false }
+    }
+    selectedBackendId = backendId
     invalidate()
     if let f = lastFrame { render(f.0, pts: f.1) }
     return true
@@ -144,17 +147,13 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     detachSDKSession()
     invalidate()
     lastFrame = nil
-    selected = .original
-    engines.removeAll()
-    preparationEpoch &+= 1
-    preparedSize = nil
-    preparingSize = nil
+    selectedBackendId = nil
     view.isHidden = true
   }
   func invalidate() {
     epoch &+= 1
     choice.reset(deadline: 0)
-    presented = nil
+    presentation = nil
     fallback = false
   }
   private func detachSDKSession() {
@@ -180,53 +179,48 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
           session.requestClose()
           return
         }
-        guard error == nil,
-          let spatialInfo = backends?.first(where: { $0.engineFamily == "spatial" })
-        else {
+        guard error == nil, let backends else {
           session.isProbing = false
+          session.performCloseIfNeeded()
           return
         }
-        let preference = BackendPreferenceExplicit(
-          id: spatialInfo.backendId, fallback: FallbackPolicy.strict)
-        session.client.isAvailable(preference: preference) { [weak self] available, error in
-          DispatchQueue.main.async {
-            session.isProbing = false
-            if session.closeRequested {
-              session.performCloseIfNeeded()
-              return
-            }
-            guard let self, self.sdkSession === session else {
-              session.requestClose()
-              return
-            }
-            if error == nil, available?.boolValue == true {
-              session.preference = preference
-              session.backendId = spatialInfo.backendId
+        var candidates: [SDKBackendChoice] = []
+        var seen = Set<String>()
+        for info in backends {
+          let label = info.engineFamily == "spatial" ? "Spatial (Metal)" : info.backendId
+          let candidate = SDKBackendChoice(backendId: info.backendId, label: label)
+          if seen.insert(candidate.backendId).inserted {
+            candidates.append(candidate)
+          }
+        }
+        guard !candidates.isEmpty else {
+          session.isProbing = false
+          session.performCloseIfNeeded()
+          return
+        }
+        session.pendingProbes = candidates.count
+        for candidate in candidates {
+          session.client.isAvailable(preference: candidate.preference) { [weak self] available, error in
+            DispatchQueue.main.async {
+              session.pendingProbes -= 1
+              if session.pendingProbes == 0 {
+                session.isProbing = false
+              }
+              if session.closeRequested {
+                session.performCloseIfNeeded()
+                return
+              }
+              guard let self, self.sdkSession === session else {
+                session.requestClose()
+                return
+              }
+              if error == nil, available?.boolValue == true {
+                session.choices.append(candidate)
+                session.choiceById[candidate.backendId] = candidate
+              }
             }
           }
         }
-      }
-    }
-  }
-  private func prepare(_ width: Int, _ height: Int) {
-    guard preparedSize != "\(width)x\(height)", preparingSize != "\(width)x\(height)",
-      let device = view.device
-    else { return }
-    preparingSize = "\(width)x\(height)"
-    let token = preparationEpoch
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      var r: [UHRealtimeSRBackend: UHPlayerSuperResolution] = [:]
-      if let lib = device.makeDefaultLibrary() {
-        r[.cunny] = UHPlayerSuperResolution(
-          library: lib, width: width, height: height, backend: .cunny)
-      }
-      r[.system] = UHPlayerSuperResolution.automatic(
-        device: device, compatibilityLibrary: nil, width: width, height: height)
-      DispatchQueue.main.async {
-        guard let self, self.preparationEpoch == token else { return }
-        self.engines = r
-        self.preparedSize = "\(width)x\(height)"
-        self.preparingSize = nil
       }
     }
   }
@@ -234,124 +228,71 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     choice.reset(deadline: 0)
     guard accepts(buffer) else {
       lastFrame = nil
-      useSystemOriginal("片源不是 540p/1080p BT.709 full-range NV12", requested: selected != .original)
+      useSystemOriginal("片源不是 540p/1080p BT.709 full-range NV12", requested: selectedBackendId != nil)
       return
     }
     lastFrame = (buffer, pts)
-    let w = CVPixelBufferGetWidth(buffer)
-    let h = CVPixelBufferGetHeight(buffer)
-    prepare(w, h)
     ensureSDKSpatialSession()
     let token = epoch
-    if selected == .original {
-      draw(buffer, luma: nil, sdkLease: nil, requested: false, epoch: token)
+    guard let backendId = selectedBackendId else {
+      draw(buffer, sdkLease: nil, requested: false, epoch: token)
       return
     }
-    if selected == .spatial {
-      if let session = sdkSession, let preference = session.preference,
-        let expectedBackendId = session.backendId
-      {
-        renderSDKSpatial(
-          buffer, pts: pts, session: session, preference: preference,
-          expectedBackendId: expectedBackendId, epoch: token)
-      } else {
-        draw(buffer, luma: nil, sdkLease: nil, requested: true, epoch: token)
-      }
+    guard let session = sdkSession, let selected = session.choiceById[backendId] else {
+      draw(buffer, sdkLease: nil, requested: true, epoch: token)
       return
     }
-    if selected == .auto_, engines[.system] == nil, let session = sdkSession,
-      let preference = session.preference, let expectedBackendId = session.backendId
-    {
-      renderSDKSpatial(
-        buffer, pts: pts, session: session, preference: preference,
-        expectedBackendId: expectedBackendId, epoch: token)
-      return
-    }
-    let engine: UHPlayerSuperResolution? =
-      selected == .auto_
-      ? (engines[.system] ?? engines[.cunny])
-      : selected.backend.flatMap { engines[$0] }
-    guard let engine, engine.accepts(buffer) else {
-      draw(buffer, luma: nil, sdkLease: nil, requested: true, epoch: token)
-      return
-    }
-    let deadline = CACurrentMediaTime() + 0.018
-    choice.reset(deadline: deadline)
-    choice.attempt()
-    choice.didSubmit()
-    let generation = choice.generation
-    guard
-      engine.startFrame(
-        buffer, pts: pts, deadline: deadline,
-        completion: { [weak self] luma in
-          guard let self, self.epoch == token,
-            let use = self.choice.resolve(
-              generation, now: CACurrentMediaTime(), hasTexture: luma != nil)
-          else { return }
-          self.draw(buffer, luma: use ? luma : nil, sdkLease: nil, requested: true, epoch: token)
-        })
-    else {
-      _ = choice.resolve(generation, now: CACurrentMediaTime(), hasTexture: false)
-      draw(buffer, luma: nil, sdkLease: nil, requested: true, epoch: token)
-      return
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.018) { [weak self] in
-      guard let self, self.epoch == token,
-        self.choice.resolve(generation, now: CACurrentMediaTime(), hasTexture: false) != nil
-      else { return }
-      self.draw(buffer, luma: nil, sdkLease: nil, requested: true, epoch: token)
-    }
+    renderSDKBackend(
+      buffer, pts: pts, session: session, selected: selected, epoch: token)
   }
-  private func renderSDKSpatial(
+  private func renderSDKBackend(
     _ buffer: CVPixelBuffer, pts: CMTime, session: SDKSpatialSession,
-    preference: BackendPreferenceExplicit, expectedBackendId: String, epoch token: UInt64
+    selected: SDKBackendChoice, epoch token: UInt64
   ) {
     let scaled = CMTimeConvertScale(pts, timescale: 1_000_000_000, method: .default)
     let timestampNs: Int64 = scaled.isNumeric ? max(0, scaled.value) : 0
     let inputFrame = IosPlaybackFrameBridgeKt.wrapIosPlaybackFrame(
       pixelBuffer: Unmanaged.passUnretained(buffer).toOpaque(), timestampNs: timestampNs)
     defer { inputFrame.release() }
-    let support = session.client.diagnose(frame: inputFrame, preference: preference)
+    let support = session.client.diagnose(frame: inputFrame, preference: selected.preference)
     if !(support is FrameSupportSupported) {
       let detail = (support as? FrameSupportUnsupported)?.detail
       draw(
-        buffer, luma: nil, sdkLease: nil, requested: true, fallbackDetail: detail, epoch: token)
+        buffer, sdkLease: nil, requested: true, fallbackDetail: detail, epoch: token)
       return
     }
     let deadline = CACurrentMediaTime() + 0.018
     choice.reset(deadline: deadline)
     choice.attempt()
-    choice.didSubmit()
     let generation = choice.generation
+    let expectedBackendId = selected.backendId
     let accepted = session.client.submit(
-      frame: inputFrame, preference: preference, timeoutMs: 18,
+      frame: inputFrame, preference: selected.preference, timeoutMs: 18,
       generation: Int64(bitPattern: token)
     ) { [weak self] result -> Void in
-      let rawLease = result.output.map {
-        SDKFrameLease(frame: $0, backendId: result.actualBackendId ?? "")
+      let lease = result.output.map {
+        SDKFrameLease(frame: $0, backendId: expectedBackendId)
       }
-      let lease =
-        !result.fellBack && result.actualBackendId == expectedBackendId
-        ? rawLease
-        : nil
+      let eligible = !result.fellBack && result.actualBackendId == expectedBackendId
       DispatchQueue.main.async {
         guard let self, self.epoch == token, self.sdkSession === session,
           let use = self.choice.resolve(
-            generation, now: CACurrentMediaTime(), hasTexture: lease != nil)
+            generation, now: CACurrentMediaTime(), hasTexture: eligible && lease != nil)
         else { return }
-        self.draw(buffer, luma: nil, sdkLease: use ? lease : nil, requested: true, epoch: token)
+        self.draw(buffer, sdkLease: use ? lease : nil, requested: true, epoch: token)
       }
     }
     guard accepted else {
       _ = choice.resolve(generation, now: CACurrentMediaTime(), hasTexture: false)
-      draw(buffer, luma: nil, sdkLease: nil, requested: true, epoch: token)
+      draw(buffer, sdkLease: nil, requested: true, epoch: token)
       return
     }
+    choice.didSubmit()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.018) { [weak self] in
       guard let self, self.epoch == token, self.sdkSession === session,
         self.choice.resolve(generation, now: CACurrentMediaTime(), hasTexture: false) != nil
       else { return }
-      self.draw(buffer, luma: nil, sdkLease: nil, requested: true, epoch: token)
+      self.draw(buffer, sdkLease: nil, requested: true, epoch: token)
     }
   }
   private func accepts(_ pb: CVPixelBuffer) -> Bool {
@@ -367,12 +308,12 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     ].allSatisfy { (CVBufferCopyAttachment(pb, $0.0, nil) as? String) == $0.1 as String }
   }
   private func draw(
-    _ pb: CVPixelBuffer, luma: UHSRLuma?, sdkLease: SDKFrameLease?, requested: Bool,
+    _ pb: CVPixelBuffer, sdkLease: SDKFrameLease?, requested: Bool,
     fallbackDetail: String? = nil, epoch token: UInt64
   ) {
     guard token == epoch else { return }
     pendingDraw = PendingDraw(
-      pixelBuffer: pb, luma: luma, sdkLease: sdkLease, requested: requested,
+      pixelBuffer: pb, sdkLease: sdkLease, requested: requested,
       fallbackDetail: fallbackDetail, epoch: token)
     view.draw()
     pendingDraw = nil
@@ -381,7 +322,6 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
   func draw(in view: MTKView) {
     guard let draw = pendingDraw, draw.epoch == epoch else { return }
     let pb = draw.pixelBuffer
-    let luma = draw.luma
     let requested = draw.requested
     let fallbackDetail = draw.fallbackDetail
     let token = draw.epoch
@@ -418,11 +358,9 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     }
     var y: CVMetalTexture?
     var uv: CVMetalTexture?
-    let presentedMode: DemoRealtimeSRMode
+    let presentedBackendId: String?
     let backendLabel: String
-    let isOriginal: Bool
     let latchedSession: SDKSpatialSession?
-    let latchedBackendId: String?
     if let bgraMetalTex, let activeLease {
       guard let enc = command.makeRenderCommandEncoder(descriptor: pass) else {
         useSystemOriginal("视频纹理暂不可用", requested: requested)
@@ -433,11 +371,10 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
       enc.setFragmentTexture(bgraMetalTex, index: 0)
       enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
       enc.endEncoding()
-      presentedMode = .spatial
-      backendLabel = UHRealtimeSRBackend.spatial.rawValue
-      isOriginal = false
+      presentedBackendId = activeLease.backendId
+      backendLabel =
+        sdkSession?.choiceById[activeLease.backendId]?.label ?? activeLease.backendId
       latchedSession = sdkSession
-      latchedBackendId = activeLease.backendId
     } else {
       guard
         CVMetalTextureCacheCreateTextureFromImage(nil, cache, pb, nil, .r8Unorm, w, h, 0, &y)
@@ -452,16 +389,13 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
       }
       enc.setRenderPipelineState(pipeline)
       enc.setViewport(viewport)
-      enc.setFragmentTexture(luma?.texture ?? yt, index: 0)
+      enc.setFragmentTexture(yt, index: 0)
       enc.setFragmentTexture(uvt, index: 1)
       enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
       enc.endEncoding()
-      let backend = luma?.backend ?? .original
-      presentedMode = backend.mode
-      backendLabel = backend.rawValue
-      isOriginal = backend == .original
+      presentedBackendId = nil
+      backendLabel = "original"
       latchedSession = nil
-      latchedBackendId = nil
     }
     view.isHidden = false
     outstanding += 1
@@ -471,21 +405,26 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
           guard let self, self.epoch == token, d.presentedTime > 0,
             d.presentedTime > self.lastPresented
           else { return }
-          if let latchedBackendId,
-            self.sdkSession !== latchedSession || self.sdkSession?.backendId != latchedBackendId
+          if let presentedBackendId,
+            self.sdkSession !== latchedSession
+              || self.sdkSession?.choiceById[presentedBackendId] == nil
           {
             return
           }
           self.lastPresented = d.presentedTime
-          self.presented = presentedMode
-          self.fallback = requested && isOriginal
-          let reason = fallbackDetail ?? "超时/忙时逐帧回退"
-          self.status = self.fallback ? "实际上屏：原画（\(reason)）" : "实际上屏：\(backendLabel)"
+          self.presentation = DemoPlaybackPresentation(backendId: presentedBackendId)
+          self.fallback = requested && presentedBackendId == nil
+          if presentedBackendId == nil {
+            let reason = fallbackDetail ?? "超时/忙时逐帧回退"
+            self.status = self.fallback ? "实际上屏：原画（\(reason)）" : "实际上屏：原画"
+          } else {
+            self.status = "实际上屏：\(backendLabel)"
+          }
         }
       }
     #endif
     command.addCompletedHandler { [weak self] command in
-      withExtendedLifetime((pb, y, uv, luma, bgraCVTex, activeLease)) {}
+      withExtendedLifetime((pb, y, uv, bgraCVTex, activeLease)) {}
       DispatchQueue.main.async {
         guard let self else { return }
         self.outstanding -= 1
@@ -495,9 +434,14 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
           return
         }
         #if targetEnvironment(simulator)
-          self.fallback = requested && isOriginal
-          let detailSuffix = (self.fallback ? fallbackDetail : nil).map { "（\($0)）" } ?? ""
-          self.status = "模拟器渲染：\(backendLabel)\(detailSuffix)；系统不提供上屏确认"
+          let fallbackSuffix: String
+          if requested && presentedBackendId == nil {
+            fallbackSuffix =
+              fallbackDetail.map { "（已请求回退原画：\($0)）" } ?? "（已请求回退原画）"
+          } else {
+            fallbackSuffix = ""
+          }
+          self.status = "模拟器渲染：\(backendLabel)\(fallbackSuffix)；系统不提供上屏确认"
         #endif
       }
     }
@@ -507,27 +451,7 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
   private func useSystemOriginal(_ reason: String, requested: Bool) {
     invalidate()
     view.isHidden = true
-    fallback = requested
-    status = "系统原画播放：\(reason)；无上屏确认"
-  }
-}
-extension DemoRealtimeSRMode {
-  fileprivate var backend: UHRealtimeSRBackend? {
-    switch self {
-    case .system: return .system
-    case .spatial: return .spatial
-    case .cunny: return .cunny
-    default: return nil
-    }
-  }
-}
-extension UHRealtimeSRBackend {
-  fileprivate var mode: DemoRealtimeSRMode {
-    switch self {
-    case .system: return .system
-    case .spatial: return .spatial
-    case .cunny: return .cunny
-    default: return .original
-    }
+    let fallbackHint = requested ? "；已请求回退原画" : ""
+    status = "系统原画播放：\(reason)\(fallbackHint)；无上屏确认"
   }
 }

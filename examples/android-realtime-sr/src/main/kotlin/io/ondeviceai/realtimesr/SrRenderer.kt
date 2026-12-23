@@ -7,10 +7,16 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.view.Surface
+import io.ondeviceai.kmp.core.FrameBuffer
+import io.ondeviceai.kmp.core.FrameSupport
+import io.ondeviceai.kmp.realtimesr.GlesFrameInput
+import io.ondeviceai.kmp.realtimesr.GlesFrameOutput
+import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class SrRenderer(
@@ -18,7 +24,8 @@ class SrRenderer(
     private val window: Surface,
     private val onEvent: (FrameId, String, Map<String, Any?>) -> Unit,
     initiallyPresentable: Boolean = true,
-    private val earlySubmitReady: Boolean = false
+    private val earlySubmitReady: Boolean = false,
+    private val externalProcessor: ExternalFrameProcessor? = null,
 ) : AutoCloseable {
     private data class Offer(val id: FrameId, val ptsUs: Long, val targetNs: Long, val enhance: Boolean, val spatial: Boolean)
 
@@ -26,6 +33,18 @@ class SrRenderer(
         val frameId: FrameId,
         val submittedNs: Long
     )
+
+    private class ExternalMailbox(
+        val slot: Slot,
+        val offer: Offer,
+        val generation: Long,
+    ) {
+        var settled = false
+        var closedOrConsumed = false
+        var output: FrameBuffer? = null
+        var actualBackendId: String? = null
+        var fellBack = false
+    }
 
     private class Slot(val source: SrDraw.Source) {
         val monitor = java.lang.Object()
@@ -43,6 +62,10 @@ class SrRenderer(
         var decisionMade = true
         var resultTexture = 0
         var dispatchFailed = false
+        var extMailbox: ExternalMailbox? = null
+        var extLease: ExternalInputLease? = null
+        var extCaptureFence: AtomicLong? = null
+        var extSkipReason: String? = null
     }
 
     private val lock = Any()
@@ -54,6 +77,7 @@ class SrRenderer(
     private val preview = PausedPreview(assets)
     private val offers = LinkedHashMap<FrameId, Offer>()
     private val slots = mutableListOf<Slot>()
+    private val pinnedExternalSlots = mutableListOf<Slot>()
     private val displayFrames = LinkedHashMap<Long, PendingDisplay>()
     private val initFailure = AtomicReference<Throwable?>()
     private val workerFailure = AtomicReference<Throwable?>()
@@ -121,8 +145,10 @@ class SrRenderer(
             val workerReady = CountDownLatch(1)
             check(workerHandler.post {
                 try {
-                    egl!!.workerCurrent()
-                    processor = GlesCunny(assets)
+                    if (externalProcessor == null) {
+                        egl!!.workerCurrent()
+                        processor = GlesCunny(assets)
+                    }
                 } catch (t: Throwable) {
                     initFailure.set(t)
                 } finally {
@@ -130,6 +156,13 @@ class SrRenderer(
                 }
             })
             awaitInitialization(workerReady, "worker initialization")
+
+            if (externalProcessor != null) {
+                workerHandler.post {
+                    externalProcessor.probeBlocking()
+                    schedulePollOnRender()
+                }
+            }
 
             check(renderHandler.post { schedulePoll(0L) })
         } catch (t: Throwable) {
@@ -165,11 +198,13 @@ class SrRenderer(
     private fun canPresent(): Boolean = !closed && presentationEnabled && window.isValid
 
     private fun skipPresentation(slot: Slot, offer: Offer, reason: String) {
-        synchronized(lock) {
+        val stale = synchronized(lock) {
             slot.invalidated = true
             slot.presentationComplete = true
             decidePresentation(slot, null)
+            cancelExternalMailboxLocked(slot)
         }
+        stale?.release()
         onEvent(offer.id, "capture_skipped", mapOf("reason" to reason))
     }
 
@@ -182,7 +217,7 @@ class SrRenderer(
             texture!!.setDefaultBufferSize(width, height)
             maybeApplyConfiguration()
 
-            check(workerHandler.post {
+            if (externalProcessor == null) check(workerHandler.post {
                 try {
                     processor!!.prepare(width, height)
                     synchronized(lock) {
@@ -219,6 +254,7 @@ class SrRenderer(
     fun reset(generation: Long, keepPreview: Boolean = false) {
         runOnRenderSync {
             if (!keepPreview || !preview.frozen) preview.clear()
+            val staleOutputs = mutableListOf<FrameBuffer>()
             synchronized(lock) {
                 this.generation = generation
                 binding.reset(generation)
@@ -228,15 +264,18 @@ class SrRenderer(
                     if (slot.offer?.id?.generation != generation) {
                         slot.invalidated = true
                         decidePresentation(slot, null)
+                        cancelExternalMailboxLocked(slot)?.let { staleOutputs += it }
                     }
                 }
             }
+            staleOutputs.forEach { it.release() }
             maybeApplyConfiguration()
             schedulePoll(0L)
         }
     }
 
     override fun close() {
+        val staleOutputs = mutableListOf<FrameBuffer>()
         synchronized(lock) {
             if (closed) return
             closed = true
@@ -245,16 +284,28 @@ class SrRenderer(
             for (slot in slots) {
                 slot.invalidated = true
                 decidePresentation(slot, null)
+                cancelExternalMailboxLocked(slot)?.let { staleOutputs += it }
             }
         }
+        staleOutputs.forEach { it.release() }
 
         var closeFailure: Throwable? = null
+        var externalDrained = true
         try {
             runOnRenderSync {
                 renderHandler.removeCallbacks(pollRunnable)
                 pollScheduled = false
                 texture?.setOnFrameAvailableListener(null)
                 preview.clear()
+            }
+
+            if (externalProcessor != null) {
+                try {
+                    externalProcessor.close()
+                } catch (t: Throwable) {
+                    externalDrained = false
+                    closeFailure = t
+                }
             }
 
             val workerReleased = CountDownLatch(1)
@@ -271,8 +322,10 @@ class SrRenderer(
                     if (previous == null) closeFailure = t else previous.addSuppressed(t)
                 } finally {
                     try {
-                        GLES30.glFinish()
-                        egl?.releaseWorker()
+                        if (externalProcessor == null) {
+                            GLES30.glFinish()
+                            egl?.releaseWorker()
+                        }
                     } catch (t: Throwable) {
                         val previous = closeFailure
                         if (previous == null) closeFailure = t else previous.addSuppressed(t)
@@ -287,18 +340,19 @@ class SrRenderer(
             runOnRenderSync {
                 GLES30.glFinish()
                 preview.close()
-                for (slot in slots) {
-                    deleteSync(slot.captureFence)
-                    deleteSync(slot.workerFence)
-                    deleteSync(slot.renderFence)
-                    deleteSync(slot.consumerFence)
-                    draw?.release(slot.source)
-                }
-                slots.clear()
                 if (::decoderSurfaceInternal.isInitialized) decoderSurfaceInternal.release()
                 texture?.release()
-                draw?.close()
-                egl?.close()
+                if (externalDrained) {
+                    for (slot in slots) releaseSlotResources(slot)
+                    slots.clear()
+                    for (slot in pinnedExternalSlots) releaseSlotResources(slot)
+                    pinnedExternalSlots.clear()
+                    draw?.close()
+                    egl?.close()
+                } else {
+                    // Do not destroy producer EGL/textures while external SDK still holds leases.
+                    slots.clear()
+                }
             }
         } catch (t: Throwable) {
             val previous = closeFailure
@@ -403,6 +457,10 @@ class SrRenderer(
             sourceSlot.decisionMade = false
             sourceSlot.resultTexture = 0
             sourceSlot.dispatchFailed = false
+            sourceSlot.extMailbox = null
+            sourceSlot.extLease = null
+            sourceSlot.extCaptureFence = null
+            sourceSlot.extSkipReason = null
         }
 
         renderer.capture(sourceSlot.source, matrix)
@@ -413,7 +471,9 @@ class SrRenderer(
         check(sourceSlot.captureFence != 0L) { "failed to create capture fence" }
         GLES30.glFlush()
 
-        if (matchedOffer.enhance) {
+        if (externalProcessor != null && matchedOffer.enhance) {
+            submitExternal(sourceSlot, matchedOffer)
+        } else if (matchedOffer.enhance) {
             val prepared = matchedOffer.spatial || synchronized(lock) {
                 workerConfiguredWidth == requestedWidth &&
                     workerConfiguredHeight == requestedHeight
@@ -450,6 +510,132 @@ class SrRenderer(
         }
 
         schedulePoll(0L)
+    }
+
+    private fun submitExternal(slot: Slot, offer: Offer) {
+        val proc = externalProcessor ?: return
+        if (!offer.spatial || !proc.isBackendAvailable(RealtimeSRBackends.SPATIAL)) {
+            val reason = if (!proc.isProbed()) "sdk_probing" else "sdk_unavailable"
+            synchronized(lock) { slot.extSkipReason = reason }
+            onEvent(offer.id, "sr_skipped", mapOf("reason" to reason))
+            return
+        }
+
+        val captureFenceRef = AtomicLong(0L)
+        val sharedEgl = egl!!
+        val input = GlesFrameInput(
+            textureId = slot.source.tex,
+            display = sharedEgl.eglDisplay(),
+            shareContext = sharedEgl.eglRenderContext(),
+            config = sharedEgl.eglConfig(),
+            awaitReady = {
+                val fence = captureFenceRef.getAndSet(0L)
+                if (fence != 0L) {
+                    GLES30.glWaitSync(fence, 0, GLES30.GL_TIMEOUT_IGNORED)
+                    GLES30.glDeleteSync(fence)
+                }
+            },
+        )
+        val lease = proc.createInputLease(
+            width = slot.source.width,
+            height = slot.source.height,
+            timestampNs = offer.ptsUs * 1_000L,
+            input = input,
+            onLeaseStateChanged = { schedulePollOnRender() },
+        )
+        val support = proc.diagnose(lease, RealtimeSRBackends.SPATIAL)
+        if (support is FrameSupport.Unsupported) {
+            lease.release()
+            synchronized(lock) { slot.extSkipReason = "sdk_unsupported" }
+            onEvent(
+                offer.id,
+                "sr_skipped",
+                mapOf("reason" to "sdk_unsupported", "supportReason" to support.reason.name, "detail" to support.detail),
+            )
+            return
+        }
+
+        val mailbox = ExternalMailbox(slot, offer, offer.id.generation)
+        synchronized(lock) {
+            captureFenceRef.set(slot.captureFence)
+            slot.captureFence = 0L
+            slot.extMailbox = mailbox
+            slot.extLease = lease
+            slot.extCaptureFence = captureFenceRef
+            slot.jobStarted = true
+            slot.jobFinished = false
+            slot.workerRetired = false
+        }
+        val timeoutMs = ((offer.targetNs - PRESENT_LEAD_NS - System.nanoTime()) / NANOS_PER_MILLI)
+            .coerceIn(MIN_EXT_TIMEOUT_MS, MAX_EXT_TIMEOUT_MS)
+        val accepted = try {
+            proc.submit(lease, RealtimeSRBackends.SPATIAL, timeoutMs, offer.id.generation) { result ->
+                onExternalResult(mailbox, result)
+            }
+        } catch (t: Throwable) {
+            onEvent(offer.id, "sr_error", mapOf("message" to t.message))
+            false
+        } finally {
+            lease.release()
+        }
+        if (!accepted) {
+            synchronized(lock) {
+                mailbox.closedOrConsumed = true
+                slot.captureFence = captureFenceRef.getAndSet(0L)
+                slot.extMailbox = null
+                slot.extLease = null
+                slot.extCaptureFence = null
+                slot.jobStarted = false
+                slot.jobFinished = true
+                slot.workerRetired = true
+                slot.extSkipReason = "sdk_rejected"
+            }
+            onEvent(offer.id, "sr_skipped", mapOf("reason" to "sdk_rejected"))
+            return
+        }
+        onEvent(offer.id, "srStart", emptyMap())
+    }
+
+    private fun onExternalResult(mailbox: ExternalMailbox, result: ExternalFrameResult) {
+        var staleToRelease: FrameBuffer? = null
+        var shouldWake = false
+        val knownSpatial = !result.fellBack &&
+            result.output != null &&
+            result.actualBackendId == RealtimeSRBackends.SPATIAL
+        val deliveredSuccess: Boolean
+        synchronized(lock) {
+            val valid = !closed &&
+                !mailbox.closedOrConsumed &&
+                !mailbox.slot.invalidated &&
+                !mailbox.slot.presentationComplete &&
+                mailbox.slot.extMailbox === mailbox &&
+                mailbox.slot.offer === mailbox.offer &&
+                mailbox.generation == generation
+            mailbox.settled = true
+            if (valid && knownSpatial) {
+                mailbox.output = result.output
+                mailbox.actualBackendId = result.actualBackendId
+                mailbox.fellBack = false
+                deliveredSuccess = true
+                shouldWake = true
+            } else {
+                staleToRelease = result.output
+                mailbox.fellBack = true
+                deliveredSuccess = false
+                shouldWake = valid
+            }
+        }
+        staleToRelease?.release()
+        if (deliveredSuccess) {
+            onEvent(mailbox.offer.id, "srEnd", mapOf("gpuTimingValid" to false, "gpuElapsedNs" to 0L))
+        }
+        if (shouldWake && !(!closed && renderHandler.post { schedulePoll(0L) })) {
+            val stranded = synchronized(lock) {
+                mailbox.closedOrConsumed = true
+                mailbox.output.also { mailbox.output = null }
+            }
+            stranded?.release()
+        }
     }
 
     private fun runEnhancement(slot: Slot, offer: Offer) {
@@ -615,26 +801,35 @@ class SrRenderer(
                         offer.id.generation != generation
                 }
                 if (invalid) {
-                    synchronized(lock) {
+                    val stale = synchronized(lock) {
                         slot.invalidated = true
                         if (!slot.presentationComplete) {
                             slot.presentationComplete = true
                             decidePresentation(slot, null)
                         }
+                        cancelExternalMailboxLocked(slot)
                     }
+                    stale?.release()
                 } else if ((earlySubmitReady && !offer.enhance) ||
                     (earlySubmitReady && offer.enhance && run {
-                        val workerState = synchronized(lock) {
-                            Triple(slot.jobFinished, slot.workerFence, slot.resultTexture)
+                        if (externalProcessor != null) {
+                            synchronized(lock) {
+                                slot.extMailbox?.let { it.settled && it.output != null } == true
+                            }
+                        } else {
+                            val workerState = synchronized(lock) {
+                                Triple(slot.jobFinished, slot.workerFence, slot.resultTexture)
+                            }
+                            workerState.first && workerState.second != 0L &&
+                                workerState.third != 0 && isSignaled(workerState.second)
                         }
-                        workerState.first && workerState.second != 0L &&
-                            workerState.third != 0 && isSignaled(workerState.second)
                     }) || nowNs >= offer.targetNs - PRESENT_LEAD_NS
                 ) {
                     present(slot, offer)
                 }
             }
 
+            var detachedPinned = false
             synchronized(lock) {
                 if (!slot.jobStarted && slot.captureFence != 0L &&
                     isSignaled(slot.captureFence)
@@ -653,17 +848,38 @@ class SrRenderer(
                     slot.renderFence = 0L
                 }
 
-                if (slot.inUse && slot.presentationComplete &&
-                    slot.workerRetired && slot.captureFence == 0L &&
-                    slot.workerFence == 0L && slot.renderFence == 0L &&
-                    slot.consumerFence == 0L
+                val extLease = slot.extLease
+                if (externalProcessor != null && slot.inUse && slot.presentationComplete &&
+                    slot.renderFence == 0L && extLease != null &&
+                    extLease.isSessionPinned && extLease.isPerFrameReleased
                 ) {
+                    slots.remove(slot)
+                    pinnedExternalSlots += slot
+                    detachedPinned = true
+                } else if (slot.inUse && slot.presentationComplete &&
+                    slot.captureFence == 0L && slot.workerFence == 0L &&
+                    slot.renderFence == 0L && slot.consumerFence == 0L &&
+                    if (externalProcessor != null) (extLease == null || extLease.isFullyReleased) else slot.workerRetired
+                ) {
+                    deleteSync(slot.extCaptureFence?.getAndSet(0L) ?: 0L)
                     slot.inUse = false
                     slot.offer = null
                     slot.jobStarted = false
                     slot.jobFinished = true
+                    slot.workerRetired = true
                     slot.resultTexture = 0
                     slot.dispatchFailed = false
+                    slot.extMailbox = null
+                    slot.extLease = null
+                    slot.extCaptureFence = null
+                    slot.extSkipReason = null
+                }
+            }
+            if (detachedPinned && configuredWidth > 0 && configuredHeight > 0 &&
+                configuredWidth == requestedWidth && configuredHeight == requestedHeight
+            ) {
+                draw?.let { Slot(it.allocate(configuredWidth, configuredHeight)) }?.let { replacement ->
+                    synchronized(lock) { slots += replacement }
                 }
             }
         }
@@ -686,24 +902,52 @@ class SrRenderer(
                 offer.id.generation == generation && !slot.presentationComplete
         }
         if (!valid) {
-            synchronized(lock) {
+            val stale = synchronized(lock) {
                 slot.invalidated = true
                 slot.presentationComplete = true
                 decidePresentation(slot, null)
+                cancelExternalMailboxLocked(slot)
             }
+            stale?.release()
             return
         }
         if (preview.frozen) {
-            synchronized(lock) {
+            val stale = synchronized(lock) {
                 slot.invalidated = true
                 slot.presentationComplete = true
                 decidePresentation(slot, null)
+                cancelExternalMailboxLocked(slot)
             }
+            stale?.release()
             return
         }
 
         var enhancedTexture = 0
-        if (offer.enhance) {
+        var extOutput: FrameBuffer? = null
+        var glesOutput: GlesFrameOutput? = null
+        var extFellBack = false
+        var extSkipReason: String? = null
+        if (externalProcessor != null) {
+            var extBackendId: String? = null
+            synchronized(lock) {
+                slot.extMailbox?.let { mb ->
+                    mb.closedOrConsumed = true
+                    extOutput = mb.output
+                    mb.output = null
+                    extBackendId = mb.actualBackendId
+                    extFellBack = mb.fellBack
+                }
+                extSkipReason = slot.extSkipReason
+            }
+            val handle = extOutput?.nativeHandle as? GlesFrameOutput
+            if (extOutput != null && extBackendId == RealtimeSRBackends.SPATIAL && handle != null && handle.textureId > 0) {
+                glesOutput = handle
+                enhancedTexture = handle.textureId
+            } else if (extOutput != null) {
+                extOutput?.release()
+                extOutput = null
+            }
+        } else if (offer.enhance) {
             val workerState = synchronized(lock) {
                 Triple(slot.jobFinished, slot.workerFence, slot.resultTexture)
             }
@@ -718,17 +962,19 @@ class SrRenderer(
         val frameEglId = if (timingEnabled) EglTiming.safeNextId().takeIf { it >= 0 } else null
         val submittedBackend = when {
             enhancedTexture == 0 -> "ORIGINAL"
-            offer.spatial -> "SPATIAL"
+            externalProcessor != null || offer.spatial -> "SPATIAL"
             else -> "CUNNY"
         }
         val reason = when {
             enhancedTexture != 0 -> "enhanced"
             !offer.enhance -> "enhancement_not_requested"
+            externalProcessor != null -> extSkipReason ?: if (extFellBack) "enhancement_failed" else "enhancement_not_ready"
             synchronized(lock) { slot.dispatchFailed } -> "enhancement_failed"
             else -> "enhancement_not_ready"
         }
 
         if (!canPresent()) {
+            extOutput?.release()
             skipPresentation(
                 slot,
                 offer,
@@ -751,11 +997,25 @@ class SrRenderer(
         check(slot.renderFence != 0L) { "failed to create render fence" }
         GLES30.glFlush()
 
-        if (enhancedTexture != 0) {
-            val consumerFence = GLES30.glFenceSync(
-                GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,
-                0
-            )
+        if (externalProcessor != null) {
+            if (extOutput != null && glesOutput != null && enhancedTexture != 0) {
+                val consumerFence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+                if (consumerFence != 0L) {
+                    GLES30.glFlush()
+                    try {
+                        glesOutput.releaseAfterGpuFence(consumerFence)
+                    } catch (_: Throwable) {
+                        waitForSync(consumerFence)
+                        deleteSync(consumerFence)
+                        extOutput.release()
+                    }
+                } else {
+                    GLES30.glFinish()
+                    extOutput.release()
+                }
+            }
+        } else if (enhancedTexture != 0) {
+            val consumerFence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
             check(consumerFence != 0L) { "failed to create consumer fence" }
             GLES30.glFlush()
             synchronized(lock) {
@@ -765,7 +1025,7 @@ class SrRenderer(
 
         synchronized(lock) {
             slot.presentationComplete = true
-            decidePresentation(slot, slot.consumerFence.takeIf { enhancedTexture != 0 })
+            decidePresentation(slot, if (externalProcessor == null && enhancedTexture != 0) slot.consumerFence else null)
         }
 
         if (swapped && frameEglId != null && frameEglId >= 0) {
@@ -817,7 +1077,7 @@ class SrRenderer(
             return@runOnRenderSync false
         }
         val previewFrameId = FrameId(generation, pinned.id.loop, pinned.id.sourceOrdinal)
-        val enhancedTexture = if (enhance) preview.enhancedTexture(spatial) else 0
+        val enhancedTexture = if (externalProcessor == null && enhance) preview.enhancedTexture(spatial) else 0
         val renderer = draw!!
         val frameEglId = if (timingEnabled) EglTiming.safeNextId().takeIf { it >= 0 } else null
         val submittedBackend = when {
@@ -828,6 +1088,7 @@ class SrRenderer(
         val reason = when {
             enhancedTexture != 0 -> "enhanced"
             !enhance -> "enhancement_not_requested"
+            externalProcessor != null -> "paused_preview_original"
             else -> "enhancement_not_ready"
         }
 
@@ -964,11 +1225,7 @@ class SrRenderer(
         val renderer = draw ?: return
         preview.clear()
         for (slot in slots) {
-            deleteSync(slot.captureFence)
-            deleteSync(slot.workerFence)
-            deleteSync(slot.renderFence)
-            deleteSync(slot.consumerFence)
-            renderer.release(slot.source)
+            releaseSlotResources(slot)
         }
         slots.clear()
         repeat(SOURCE_SLOT_COUNT) {
@@ -976,6 +1233,21 @@ class SrRenderer(
         }
         configuredWidth = requestedWidth
         configuredHeight = requestedHeight
+    }
+
+    private fun cancelExternalMailboxLocked(slot: Slot): FrameBuffer? {
+        val mb = slot.extMailbox ?: return null
+        mb.closedOrConsumed = true
+        return mb.output.also { mb.output = null }
+    }
+
+    private fun releaseSlotResources(slot: Slot) {
+        deleteSync(slot.extCaptureFence?.getAndSet(0L) ?: 0L)
+        deleteSync(slot.captureFence)
+        deleteSync(slot.workerFence)
+        deleteSync(slot.renderFence)
+        deleteSync(slot.consumerFence)
+        draw?.release(slot.source)
     }
 
     private fun waitForSync(sync: Long) {
@@ -1024,6 +1296,7 @@ class SrRenderer(
     }
 
     private fun cleanupFailedInitialization() {
+        val externalDrained = runCatching { externalProcessor?.close() }.isSuccess
         try {
             val workerDone = CountDownLatch(1)
             if (workerHandler.post {
@@ -1052,8 +1325,10 @@ class SrRenderer(
                             decoderSurfaceInternal.release()
                         }
                         texture?.release()
-                        draw?.close()
-                        egl?.close()
+                        if (externalDrained) {
+                            draw?.close()
+                            egl?.close()
+                        }
                     } finally {
                         renderDone.countDown()
                     }
@@ -1084,5 +1359,7 @@ class SrRenderer(
         const val SYNC_WAIT_NS = 1_000_000L
         const val MAX_PENDING_DISPLAYS = 64
         const val DISPLAY_STALE_NS = 2_000_000_000L
+        const val MIN_EXT_TIMEOUT_MS = 12L
+        const val MAX_EXT_TIMEOUT_MS = 100L
     }
 }
