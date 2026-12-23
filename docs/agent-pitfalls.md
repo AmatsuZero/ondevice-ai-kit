@@ -19,7 +19,13 @@ Android 文件超分卡显示“当前构建未接入”，本次根因是 Demo 
 
 ## CMP iOS：Swift 实现 FrameBuffer 的 release() 冲突（2026-12-23）
 
-Kotlin 导出的帧租约协议把 ObjC 的 `release_` 导入为 Swift 的 `release()`。Swift 帧类继承 `NSObject` 时，ARC 不允许调用的 `NSObject.release()` 也会成为协议匹配候选，导致编译器报告 `multiple matching functions named 'release()'`。仅给实现标注 `@objc(release_)` 无效。让帧类直接遵循 `FrameBuffer` 即可，持有资源的每份租约独立释放。隔离头文件检查在 iPhone 与模拟器的 arm64 Swift 目标均通过，仍须用重新链接的 KMP framework 验证完整应用。
+Kotlin 导出的帧租约协议把 ObjC 的 `release_` 导入为 Swift 的 `release()`。Swift 帧类继承 `NSObject` 时，ARC 不允许调用的 `NSObject.release()` 也会成为协议匹配候选，导致编译器报告 `multiple matching functions named 'release()'`。仅给实现标注 `@objc(release_)` 无效。让帧类直接遵循 `FrameBuffer` 即可，持有资源的每份租约独立释放。已用 Gradle 重新链接两个 arm64 framework，经 Xcode 构建、模拟器 UI 测试和 iPhone 真机播放验证。
+
+## CMP：离线缓存无法解决 Gradle 的本机 socket 限制（2026-12-23）
+
+独立缓存配合 `--offline --no-daemon` 仍在 `FileLockContentionHandler` 启动时收到 `java.net.SocketException: Operation not permitted`，未开始依赖解析或编译。优先使用宿主 Gradle。临时用 Kotlin/Native 链接缓存 klib 时，依赖版本必须从该 worktree 的 Gradle 构建记录核对。首份隔离模拟器包用了较新的 Compose 传递依赖并在 `SurfaceMetalRedrawer` 退出；按 Gradle 记录重建后启动成功，但崩溃根因尚未定论。
+
+沙箱构建还出现 `missing Metal Toolchain`、找不到签名身份。先检查宿主构建，不据此更改项目配置或签名。最终宿主 Gradle 和 Xcode 标准构建成功，模拟器四项播放 UI 测试通过，独立验收包签名校验和 `devicectl` 安装成功。证据：`/private/tmp/odai-kn-gradle-graph-bte4570k/` 下的 `gradle-offline.log`、`official-ui.log`、`official-device.log` 及 `ios-presentation.txt`。
 
 ## 统一实时超分：异步打开完成与 CMP 按钮节点（2026-11-21）
 
