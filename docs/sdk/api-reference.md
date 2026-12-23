@@ -118,7 +118,7 @@ sealed interface BackendPreference {
 
 ### 2.3 逐帧视频超分数据面（`FrameSRClient`）
 
-包名：`io.ondeviceai.kmp.core` / `io.ondeviceai.kmp.video`。`kmp-core` 定义帧与后端 SPI，`kmp-video` 提供客户端；首版不内置逐帧后端，调用方或 adapter 负责创建并注入 `FrameSRBackend` 实例。
+包名：`io.ondeviceai.kmp.core` / `io.ondeviceai.kmp.video` / `io.ondeviceai.kmp.realtimesr`。`kmp-core` 定义帧与后端 SPI，`kmp-video` 提供客户端，`kmp-realtime-sr` 内置 Android `Spatial`（GLES / Vulkan）与 `CuNNy`（GLES）、iOS `Spatial`（Metal）逐帧后端实现。调用方或 adapter 负责创建并注入所需的 `FrameSRBackend` 实例。
 
 ```kotlin
 import io.ondeviceai.kmp.core.*
@@ -311,6 +311,7 @@ data class FrameSRStatus(
 | 实时超分 | `realtime.sr.system` | `system` | `SYSTEM` | iOS 26+ / 支持设备 | 播放时系统增强 |
 | 实时超分 | `realtime.sr.cunny.x2` | `cunny` | `SHADER` | iOS 15+ (Metal) / Android API 26+ (GLES 3.1) | 播放时 2× CuNNy 着色器 |
 | 实时超分 | `realtime.sr.spatial.x2` | `spatial` | `SHADER` | iOS 15+ (Metal) / Android API 26+ (GLES 3.1) | 播放时 2× Spatial 着色器 |
+| 实时超分 | `realtime.sr.vulkan.x2` | `vulkan` | `SHADER` | Android API 26+ (Vulkan 1.1+) | 播放时 2× Vulkan Spatial（`HardwareBuffer` 零拷贝） |
 | 实时超分 | `realtime.sr.litert` | `litert` | `MODEL` | Android API 26+ | 播放时 LiteRT 模型增强 |
 | 人脸检测 | `apple.vision.face` | `vision` | `SYSTEM` | iOS 15+ | 内置于 `kmp-face` |
 | 人脸检测 | `android.mlkit.face.bundled` | `mlkit` | `MODEL` | Android API 26+ | 需引入 `kmp-face-mlkit` |

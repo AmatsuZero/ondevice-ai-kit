@@ -21,7 +21,7 @@
 | `:kmp:kmp-video` | `io.ondeviceai:kmp-video:0.4.0-SNAPSHOT` | 离线视频门面 `VideoSuperResolutionClient` 与异步逐帧门面 `FrameSRClient`（帧 lease、超时回退、generation 过期丢弃） |
 | `:kmp:kmp-video-cunny` | `io.ondeviceai:kmp-video-cunny:0.4.0-SNAPSHOT` | 双端 CuNNy 2× 离线视频文件超分后端（`backendId = "cunny.x2"`, `kind = SHADER`）：iOS 使用 Metal + `AVAssetReader`/`AVAssetWriter`，Android 使用 GLES 3.1 + 离屏 EGL + `MediaCodec`/`MediaMuxer` |
 | `:kmp:kmp-video-litert` | `io.ondeviceai:kmp-video-litert:0.4.0-SNAPSHOT` | 可选 Android LiteRT ESRGAN 4× 模型后端插件（`kind = MODEL`，iOS 返回 `null`） |
-| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.4.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController`（支持 `SYSTEM` / `SHADER(cunny, spatial)` / `MODEL(litert)` 动态注册与代次帧序守卫）；Android 内置 GLES `GlesCuNNyShaderEngine` + `.comp`，iOS 内置 Metal CuNNy/Spatial 着色器与探测 |
+| `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr:0.4.0-SNAPSHOT` | 播放时实时超分统一控制器 `RealtimeSuperResolutionController` 与内置 2× 逐帧 `FrameSRBackend`：Android 提供 `AndroidGlesSpatialFrameSRBackend`、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝，`libodai_vulkan_sr.so` + `spatial.spv`）；iOS 提供 `IosMetalSpatialFrameSRBackend`（Metal + BT.709 NV12 `CVPixelBuffer`） |
 | `:kmp:kmp-face` | `io.ondeviceai:kmp-face:0.4.0-SNAPSHOT` | 人脸检测门面 `FaceDetectionClient`，iOS 内置 `apple.vision.face` 系统后端 |
 | `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit:0.4.0-SNAPSHOT` | 可选 Android bundled ML Kit 人脸检测插件（`kind = MODEL`，iOS 返回 `null`） |
 | `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech:0.4.0-SNAPSHOT` | 语音 TTS / ASR（文件 + 实时麦克风）门面 `SpeechClient`（支持 `finishMicrophone()`），iOS 内置 `apple.avspeech` 与 `apple.speech.recognizer` 系统后端 |

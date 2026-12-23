@@ -17,8 +17,10 @@ kotlin {
         withHostTest {}
     }
 
-    iosArm64()
-    iosSimulatorArm64()
+    if (providers.gradleProperty("odaiDocsAndroidOnly").orNull?.toBoolean() != true) {
+        iosArm64()
+        iosSimulatorArm64()
+    }
 
     sourceSets {
         commonMain.dependencies {

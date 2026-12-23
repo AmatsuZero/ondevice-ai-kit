@@ -242,7 +242,7 @@ fun configureRealtimeSr(context: OnDeviceAIContext, rendererHost: RealtimeSRRend
 
 ### 5.3 逐帧超分数据面（`FrameSRClient`）
 
-`FrameSRClient` 接收由业务或 adapter 注册的 `FrameSRBackend`；该版本没有内置逐帧后端。每个播放器视图可复用一个 client。调用 `isAvailable()` 会刷新后端快照，之后可同步调用 `diagnose()`；后者返回不支持原因和非空 detail。可用性只表示当前偏好能选中 `AVAILABLE` 后端，不保证这一帧处理成功。
+`kmp-realtime-sr` 已内置 2× 逐帧超分后端：Android 提供 `AndroidGlesSpatialFrameSRBackend`（共享 EGL 上下文中的 RGBA 纹理）、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝计算），iOS 提供 `IosMetalSpatialFrameSRBackend`（BT.709 NV12 `CVPixelBuffer`）。调用方将这些实例（或自定义 `FrameSRBackend`）注册进 `FrameSRClient`；每个播放器视图可复用一个 client。调用 `isAvailable(BackendPreference.Explicit(id))` 会刷新后端快照，之后可同步调用 `diagnose()`；后者返回不支持原因和非空 detail。可用性只表示当前偏好能选中 `AVAILABLE` 后端，不保证这一帧处理成功（如 KM9 真机 `540p 30fps` 下 CuNNy 因 ~40–73 ms/帧超出实时预算而回退原画，无 shader 编译错误）。
 
 以下 helper 约定传入的 caller lease 由当前帧请求独占管理：原画渲染完成后释放该 lease；超分成功后不再需要原帧时释放它。客户端丢弃过期 generation，或在 `close()` 前仍未交付结果时，不会再调用结果回调；负责帧队列的调用方仍需释放这类请求保留的 caller lease。后端拒绝帧时不得调用结果回调。
 

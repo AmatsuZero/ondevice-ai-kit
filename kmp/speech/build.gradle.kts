@@ -17,29 +17,31 @@ kotlin {
         withHostTest {}
     }
 
-    iosArm64 {
-        compilations.getByName("main") {
-            cinterops.create("odaiSpeechCBridge") {
-                definitionFile.set(file("src/nativeInterop/cinterop/odai_speech_cbridge.def"))
-                includeDirs(rootProject.file("native/apple-cbridge/speech/include"))
-                val archiveDir = rootProject.file("native/apple-cbridge/build/iphoneos")
-                extraOpts("-libraryPath", archiveDir.absolutePath)
-                tasks.named(interopProcessingTaskName) {
-                    inputs.file(archiveDir.resolve("libODAIKitSpeechCBridge.a"))
+    if (providers.gradleProperty("odaiDocsAndroidOnly").orNull?.toBoolean() != true) {
+        iosArm64 {
+            compilations.getByName("main") {
+                cinterops.create("odaiSpeechCBridge") {
+                    definitionFile.set(file("src/nativeInterop/cinterop/odai_speech_cbridge.def"))
+                    includeDirs(rootProject.file("native/apple-cbridge/speech/include"))
+                    val archiveDir = rootProject.file("native/apple-cbridge/build/iphoneos")
+                    extraOpts("-libraryPath", archiveDir.absolutePath)
+                    tasks.named(interopProcessingTaskName) {
+                        inputs.file(archiveDir.resolve("libODAIKitSpeechCBridge.a"))
+                    }
                 }
             }
         }
-    }
 
-    iosSimulatorArm64 {
-        compilations.getByName("main") {
-            cinterops.create("odaiSpeechCBridge") {
-                definitionFile.set(file("src/nativeInterop/cinterop/odai_speech_cbridge.def"))
-                includeDirs(rootProject.file("native/apple-cbridge/speech/include"))
-                val archiveDir = rootProject.file("native/apple-cbridge/build/iphonesimulator")
-                extraOpts("-libraryPath", archiveDir.absolutePath)
-                tasks.named(interopProcessingTaskName) {
-                    inputs.file(archiveDir.resolve("libODAIKitSpeechCBridge.a"))
+        iosSimulatorArm64 {
+            compilations.getByName("main") {
+                cinterops.create("odaiSpeechCBridge") {
+                    definitionFile.set(file("src/nativeInterop/cinterop/odai_speech_cbridge.def"))
+                    includeDirs(rootProject.file("native/apple-cbridge/speech/include"))
+                    val archiveDir = rootProject.file("native/apple-cbridge/build/iphonesimulator")
+                    extraOpts("-libraryPath", archiveDir.absolutePath)
+                    tasks.named(interopProcessingTaskName) {
+                        inputs.file(archiveDir.resolve("libODAIKitSpeechCBridge.a"))
+                    }
                 }
             }
         }

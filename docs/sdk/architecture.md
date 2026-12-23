@@ -25,7 +25,7 @@ flowchart TD
         Video["kmp-video\nVideoSuperResolutionClient"]
         VideoCuNNy["kmp-video-cunny\nCuNNy 2x 离线视频超分"]
         VideoLiteRT["kmp-video-litert\nLiteRT ESRGAN 4x 插件"]
-        RtSR["kmp-realtime-sr\nRealtimeSuperResolutionController"]
+        RtSR["kmp-realtime-sr\nRealtimeSuperResolutionController\nSpatial(GLES/Vulkan/Metal) · CuNNy(GLES)"]
         Face["kmp-face + kmp-face-mlkit\nFaceDetectionClient"]
         Speech["kmp-speech + kmp-speech-system\nSpeechClient (TTS + File/Mic ASR)"]
         Voice["kmp-voice-effects\nVoiceEffectsClient"]
@@ -79,7 +79,7 @@ flowchart TD
 | 视频超分（门面） | `:kmp:kmp-video` | `io.ondeviceai:kmp-video` | `android:video` 契约 | `libODAIKitVideoCBridge.a`（`apple.videotoolbox.sr` 4×） |
 | 视频超分（着色器） | `:kmp:kmp-video-cunny` | `io.ondeviceai:kmp-video-cunny` | GLES 3.1 + EGL + MediaCodec（`cunny.x2` 2×） | `libODAIKitVideoCuNNyCBridge.a`（Metal `cunny.x2` 2×） |
 | 视频超分（模型插件） | `:kmp:kmp-video-litert` | `io.ondeviceai:kmp-video-litert` | LiteRT ESRGAN（`litert.esrgan.x4` 4×） | 空实现（返回 `null`，`commonMain` 安全挂载） |
-| 实时超分 | `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr` | `GlesCuNNyShaderEngine` + `.comp` 资产 + 能力探测 | `libODAIKitRealtimeSRCBridge.a`（内嵌 Metal 着色器 + 探测） |
+| 实时超分 | `:kmp:kmp-realtime-sr` | `io.ondeviceai:kmp-realtime-sr` | 内置逐帧 `Spatial`（GLES / Vulkan 1.1+ `libodai_vulkan_sr.so` + `spatial.spv`）与 `CuNNy`（GLES）+ 探测 | `libODAIKitRealtimeSRCBridge.a`（内置 `IosMetalSpatialFrameSRBackend` 与着色器/探测） |
 | 人脸检测 | `:kmp:kmp-face` | `io.ondeviceai:kmp-face` | `android:face` 契约 | `libODAIKitFaceCBridge.a`（`apple.vision.face`） |
 | 人脸插件 | `:kmp:kmp-face-mlkit` | `io.ondeviceai:kmp-face-mlkit` | Bundled ML Kit（`android.mlkit.face.bundled`） | 空实现（返回 `null`） |
 | 语音 | `:kmp:kmp-speech` | `io.ondeviceai:kmp-speech` | `android:speech` 契约 | `libODAIKitSpeechCBridge.a`（`apple.avspeech` + `apple.speech.recognizer` 文件/麦克风） |

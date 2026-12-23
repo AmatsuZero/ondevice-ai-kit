@@ -31,10 +31,21 @@ subprojects {
     if (path in kmpSdkProjects) {
         apply(plugin = "org.jetbrains.dokka")
         extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension>("dokka") {
+            val docsAndroidOnly = providers.gradleProperty("odaiDocsAndroidOnly").orNull?.toBoolean() == true
             val moduleDoc = project.file("Module.md")
             if (moduleDoc.exists()) {
                 dokkaSourceSets.configureEach {
                     includes.from(moduleDoc)
+                }
+            }
+            if (docsAndroidOnly) {
+                dokkaSourceSets.configureEach {
+                    if (name.contains("ios", ignoreCase = true) ||
+                        name.contains("apple", ignoreCase = true) ||
+                        name.contains("native", ignoreCase = true)
+                    ) {
+                        suppress.set(true)
+                    }
                 }
             }
         }

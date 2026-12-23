@@ -17,29 +17,31 @@ kotlin {
         withHostTest {}
     }
 
-    iosArm64 {
-        compilations.getByName("main") {
-            cinterops.create("odaiVoiceEffectsCBridge") {
-                definitionFile.set(file("src/nativeInterop/cinterop/odai_voice_effects_cbridge.def"))
-                includeDirs(rootProject.file("native/apple-cbridge/voice-effects/include"))
-                val archiveDir = rootProject.file("native/apple-cbridge/build/iphoneos")
-                extraOpts("-libraryPath", archiveDir.absolutePath)
-                tasks.named(interopProcessingTaskName) {
-                    inputs.file(archiveDir.resolve("libODAIKitVoiceEffectsCBridge.a"))
+    if (providers.gradleProperty("odaiDocsAndroidOnly").orNull?.toBoolean() != true) {
+        iosArm64 {
+            compilations.getByName("main") {
+                cinterops.create("odaiVoiceEffectsCBridge") {
+                    definitionFile.set(file("src/nativeInterop/cinterop/odai_voice_effects_cbridge.def"))
+                    includeDirs(rootProject.file("native/apple-cbridge/voice-effects/include"))
+                    val archiveDir = rootProject.file("native/apple-cbridge/build/iphoneos")
+                    extraOpts("-libraryPath", archiveDir.absolutePath)
+                    tasks.named(interopProcessingTaskName) {
+                        inputs.file(archiveDir.resolve("libODAIKitVoiceEffectsCBridge.a"))
+                    }
                 }
             }
         }
-    }
 
-    iosSimulatorArm64 {
-        compilations.getByName("main") {
-            cinterops.create("odaiVoiceEffectsCBridge") {
-                definitionFile.set(file("src/nativeInterop/cinterop/odai_voice_effects_cbridge.def"))
-                includeDirs(rootProject.file("native/apple-cbridge/voice-effects/include"))
-                val archiveDir = rootProject.file("native/apple-cbridge/build/iphonesimulator")
-                extraOpts("-libraryPath", archiveDir.absolutePath)
-                tasks.named(interopProcessingTaskName) {
-                    inputs.file(archiveDir.resolve("libODAIKitVoiceEffectsCBridge.a"))
+        iosSimulatorArm64 {
+            compilations.getByName("main") {
+                cinterops.create("odaiVoiceEffectsCBridge") {
+                    definitionFile.set(file("src/nativeInterop/cinterop/odai_voice_effects_cbridge.def"))
+                    includeDirs(rootProject.file("native/apple-cbridge/voice-effects/include"))
+                    val archiveDir = rootProject.file("native/apple-cbridge/build/iphonesimulator")
+                    extraOpts("-libraryPath", archiveDir.absolutePath)
+                    tasks.named(interopProcessingTaskName) {
+                        inputs.file(archiveDir.resolve("libODAIKitVoiceEffectsCBridge.a"))
+                    }
                 }
             }
         }

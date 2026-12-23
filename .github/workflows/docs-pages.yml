@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Set up JDK 17
@@ -36,10 +36,8 @@ jobs:
           java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
-      - name: Build Apple CBridge (iphoneos + iphonesimulator)
-        run: bash scripts/build-kmp-apple-cbridge.sh
       - name: Generate Dokka HTML API documentation
-        run: ./gradlew :dokkaGenerate --no-daemon --console=plain
+        run: ./gradlew :dokkaGenerate -PodaiDocsAndroidOnly=true --no-daemon --console=plain
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5.0.1
         with:
