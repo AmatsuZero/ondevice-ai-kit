@@ -96,12 +96,6 @@ private final class OdaiVtRealtimeSRSession {
               Config.supportedScaleFactors(frameWidth: width, frameHeight: height).contains(2) else {
             return nil
         }
-        if #available(iOS 27, *) {
-            guard (Config.maximumDimension(forSpatialScaleFactor: 2) ?? 0) >= max(width, height),
-                  (Config.maximumPixelCount(forSpatialScaleFactor: 2) ?? 0) >= width * height else {
-                return nil
-            }
-        }
         let config = Config(frameWidth: width, frameHeight: height, scaleFactor: 2)
         let preferredInput = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         func pickFormat(_ attrs: [String: Any], preferred: OSType) -> OSType? {
