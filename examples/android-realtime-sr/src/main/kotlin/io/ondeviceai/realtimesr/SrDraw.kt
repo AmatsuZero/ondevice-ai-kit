@@ -17,6 +17,7 @@ class SrDraw : AutoCloseable {
     private val winSrcLoc: Int
     private val winEnhLoc: Int
     private val winHasEnhLoc: Int
+    private val winEnhIsRgbLoc: Int
     private val winWinAspectLoc: Int
     private val winSrcAspectLoc: Int
 
@@ -33,6 +34,7 @@ class SrDraw : AutoCloseable {
         winSrcLoc = GLES30.glGetUniformLocation(windowProgram, "uSrc")
         winEnhLoc = GLES30.glGetUniformLocation(windowProgram, "uEnh")
         winHasEnhLoc = GLES30.glGetUniformLocation(windowProgram, "uHasEnh")
+        winEnhIsRgbLoc = GLES30.glGetUniformLocation(windowProgram, "uEnhIsRgb")
         winWinAspectLoc = GLES30.glGetUniformLocation(windowProgram, "uWinAspect")
         winSrcAspectLoc = GLES30.glGetUniformLocation(windowProgram, "uSrcAspect")
 
@@ -94,7 +96,31 @@ class SrDraw : AutoCloseable {
         restoreViewport()
     }
 
-    fun window(src: Source, enhanced: Int, winWidth: Int, winHeight: Int) {
+    fun copyToFbo(src: Source, dstFbo: Int, width: Int, height: Int) {
+        saveViewport()
+        GLES30.glBindVertexArray(vao[0])
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, dstFbo)
+        GLES30.glViewport(0, 0, width, height)
+
+        GLES30.glUseProgram(windowProgram)
+        GLES30.glBindSampler(0, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, src.tex)
+        GLES30.glUniform1i(winSrcLoc, 0)
+        GLES30.glUniform1i(winHasEnhLoc, 0)
+        GLES30.glUniform1i(winEnhIsRgbLoc, 0)
+        GLES30.glUniform1f(winWinAspectLoc, 1.0f)
+        GLES30.glUniform1f(winSrcAspectLoc, 1.0f)
+
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindVertexArray(0)
+        restoreViewport()
+    }
+
+    fun window(src: Source, enhanced: Int, winWidth: Int, winHeight: Int, enhIsRgb: Boolean = false) {
         saveViewport()
         GLES30.glBindVertexArray(vao[0])
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -112,8 +138,10 @@ class SrDraw : AutoCloseable {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, enhanced)
             GLES30.glUniform1i(winEnhLoc, 1)
             GLES30.glUniform1i(winHasEnhLoc, 1)
+            GLES30.glUniform1i(winEnhIsRgbLoc, if (enhIsRgb) 1 else 0)
         } else {
             GLES30.glUniform1i(winHasEnhLoc, 0)
+            GLES30.glUniform1i(winEnhIsRgbLoc, 0)
         }
 
         val winAspect = winWidth.toFloat() / winHeight.toFloat()
@@ -241,6 +269,7 @@ class SrDraw : AutoCloseable {
             uniform sampler2D uSrc;
             uniform sampler2D uEnh;
             uniform int uHasEnh;
+            uniform int uEnhIsRgb;
             uniform float uWinAspect;
             uniform float uSrcAspect;
             out vec4 fragColor;
@@ -258,9 +287,13 @@ class SrDraw : AutoCloseable {
                 }
                 vec3 rgb = texture(uSrc, uv).rgb;
                 if (uHasEnh == 1) {
-                    float ehY = texture(uEnh, uv).r;
-                    float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-                    rgb = clamp(rgb + (ehY - y), 0.0, 1.0);
+                    if (uEnhIsRgb == 1) {
+                        rgb = texture(uEnh, uv).rgb;
+                    } else {
+                        float ehY = texture(uEnh, uv).r;
+                        float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+                        rgb = clamp(rgb + (ehY - y), 0.0, 1.0);
+                    }
                 }
                 fragColor = vec4(rgb, 1.0);
             }

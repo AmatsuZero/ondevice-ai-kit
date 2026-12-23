@@ -22,6 +22,7 @@ actual fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<Capabil
     val gles31Supported = supportsGles31(context.applicationContext)
     val shaderStatus = if (gles31Supported) CapabilityStatus.AVAILABLE else CapabilityStatus.UNAVAILABLE
     val shaderReason = if (gles31Supported) null else UnavailableReason.UNSUPPORTED_DEVICE
+    val vulkanSupported = VulkanSrNative.isSupported()
     return listOf(
         CapabilityBackendInfo(
             backendId = RealtimeSRBackends.CUNNY,
@@ -38,6 +39,15 @@ actual fun probeRealtimeSRCapabilities(context: OnDeviceAIContext): List<Capabil
             kind = CapabilityProviderKind.SHADER,
             status = shaderStatus,
             unavailableReason = shaderReason,
+            minimumOS = "26",
+            offline = true,
+        ),
+        CapabilityBackendInfo(
+            backendId = RealtimeSRBackends.VULKAN,
+            engineFamily = RealtimeSRBackends.FAMILY_VULKAN,
+            kind = CapabilityProviderKind.SHADER,
+            status = if (vulkanSupported) CapabilityStatus.AVAILABLE else CapabilityStatus.UNAVAILABLE,
+            unavailableReason = if (vulkanSupported) null else UnavailableReason.UNSUPPORTED_DEVICE,
             minimumOS = "26",
             offline = true,
         ),

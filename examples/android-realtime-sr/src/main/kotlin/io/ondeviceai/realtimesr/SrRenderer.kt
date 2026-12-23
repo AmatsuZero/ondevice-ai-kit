@@ -2,6 +2,7 @@ package io.ondeviceai.realtimesr
 
 import android.content.res.AssetManager
 import android.graphics.SurfaceTexture
+import android.hardware.HardwareBuffer
 import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
@@ -12,6 +13,9 @@ import io.ondeviceai.kmp.core.FrameSupport
 import io.ondeviceai.kmp.realtimesr.GlesFrameInput
 import io.ondeviceai.kmp.realtimesr.GlesFrameOutput
 import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
+import io.ondeviceai.kmp.realtimesr.VulkanFrameInput
+import io.ondeviceai.kmp.realtimesr.VulkanFrameOutput
+import io.ondeviceai.kmp.realtimesr.VulkanSrNative
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
@@ -27,7 +31,14 @@ class SrRenderer(
     private val earlySubmitReady: Boolean = false,
     private val externalProcessor: ExternalFrameProcessor? = null,
 ) : AutoCloseable {
-    private data class Offer(val id: FrameId, val ptsUs: Long, val targetNs: Long, val enhance: Boolean, val spatial: Boolean)
+    private data class Offer(
+        val id: FrameId,
+        val ptsUs: Long,
+        val targetNs: Long,
+        val enhance: Boolean,
+        val spatial: Boolean,
+        val vulkan: Boolean = false,
+    )
 
     private data class PendingDisplay(
         val frameId: FrameId,
@@ -67,6 +78,10 @@ class SrRenderer(
         var extLease: ExternalInputLease? = null
         var extCaptureFence: AtomicLong? = null
         var extSkipReason: String? = null
+        var vkInputBuffer: HardwareBuffer? = null
+        var vkInputEglImage: Long = 0L
+        var vkInputTex: Int = 0
+        var vkInputFbo: Int = 0
     }
 
     private val lock = Any()
@@ -234,7 +249,7 @@ class SrRenderer(
         }
     }
 
-    fun offer(id: FrameId, ptsUs: Long, targetNs: Long, enhance: Boolean, spatial: Boolean = false): Boolean {
+    fun offer(id: FrameId, ptsUs: Long, targetNs: Long, enhance: Boolean, spatial: Boolean = false, vulkan: Boolean = false): Boolean {
         synchronized(lock) {
             if (closed || id.generation != generation ||
                 requestedWidth == 0 || requestedHeight == 0
@@ -242,7 +257,7 @@ class SrRenderer(
                 return false
             }
             if (!binding.offer(id, ptsUs)) return false
-            offers[id] = Offer(id, ptsUs, targetNs, enhance, spatial)
+            offers[id] = Offer(id, ptsUs, targetNs, enhance, spatial, vulkan)
             return true
         }
     }
@@ -515,7 +530,11 @@ class SrRenderer(
 
     private fun submitExternal(slot: Slot, offer: Offer) {
         val proc = externalProcessor ?: return
-        val backendId = if (offer.spatial) RealtimeSRBackends.SPATIAL else RealtimeSRBackends.CUNNY
+        val backendId = when {
+            offer.vulkan -> RealtimeSRBackends.VULKAN
+            offer.spatial -> RealtimeSRBackends.SPATIAL
+            else -> RealtimeSRBackends.CUNNY
+        }
         if (!proc.isBackendAvailable(backendId)) {
             val reason = if (!proc.isProbed()) "sdk_probing" else "sdk_unavailable"
             synchronized(lock) { slot.extSkipReason = reason }
@@ -524,27 +543,48 @@ class SrRenderer(
         }
 
         val captureFenceRef = AtomicLong(0L)
-        val sharedEgl = egl!!
-        val input = GlesFrameInput(
-            textureId = slot.source.tex,
-            display = sharedEgl.eglDisplay(),
-            shareContext = sharedEgl.eglRenderContext(),
-            config = sharedEgl.eglConfig(),
-            awaitReady = {
-                val fence = captureFenceRef.getAndSet(0L)
-                if (fence != 0L) {
-                    GLES30.glWaitSync(fence, 0, GLES30.GL_TIMEOUT_IGNORED)
-                    GLES30.glDeleteSync(fence)
-                }
-            },
-        )
-        val lease = proc.createInputLease(
-            width = slot.source.width,
-            height = slot.source.height,
-            timestampNs = offer.ptsUs * 1_000L,
-            input = input,
-            onLeaseStateChanged = { schedulePollOnRender() },
-        )
+        val lease = if (offer.vulkan) {
+            val hwBuf = ensureVulkanInput(slot) ?: run {
+                synchronized(lock) { slot.extSkipReason = "vulkan_input_unavailable" }
+                onEvent(offer.id, "sr_skipped", mapOf("reason" to "vulkan_input_unavailable"))
+                return
+            }
+            draw!!.copyToFbo(slot.source, slot.vkInputFbo, slot.source.width, slot.source.height)
+            GLES30.glFinish()
+            synchronized(lock) {
+                deleteSync(slot.captureFence)
+                slot.captureFence = 0L
+            }
+            proc.createVulkanInputLease(
+                width = slot.source.width,
+                height = slot.source.height,
+                timestampNs = offer.ptsUs * 1_000L,
+                input = VulkanFrameInput(hwBuf),
+                onLeaseStateChanged = { schedulePollOnRender() },
+            )
+        } else {
+            val sharedEgl = egl!!
+            val input = GlesFrameInput(
+                textureId = slot.source.tex,
+                display = sharedEgl.eglDisplay(),
+                shareContext = sharedEgl.eglRenderContext(),
+                config = sharedEgl.eglConfig(),
+                awaitReady = {
+                    val fence = captureFenceRef.getAndSet(0L)
+                    if (fence != 0L) {
+                        GLES30.glWaitSync(fence, 0, GLES30.GL_TIMEOUT_IGNORED)
+                        GLES30.glDeleteSync(fence)
+                    }
+                },
+            )
+            proc.createInputLease(
+                width = slot.source.width,
+                height = slot.source.height,
+                timestampNs = offer.ptsUs * 1_000L,
+                input = input,
+                onLeaseStateChanged = { schedulePollOnRender() },
+            )
+        }
         val support = proc.diagnose(lease, backendId)
         if (support is FrameSupport.Unsupported) {
             lease.release()
@@ -559,11 +599,13 @@ class SrRenderer(
 
         val mailbox = ExternalMailbox(slot, offer, offer.id.generation, backendId)
         synchronized(lock) {
-            captureFenceRef.set(slot.captureFence)
-            slot.captureFence = 0L
+            if (!offer.vulkan) {
+                captureFenceRef.set(slot.captureFence)
+                slot.captureFence = 0L
+            }
             slot.extMailbox = mailbox
             slot.extLease = lease
-            slot.extCaptureFence = captureFenceRef
+            slot.extCaptureFence = if (offer.vulkan) null else captureFenceRef
             slot.jobStarted = true
             slot.jobFinished = false
             slot.workerRetired = false
@@ -925,8 +967,11 @@ class SrRenderer(
         }
 
         var enhancedTexture = 0
+        var enhancedIsRgb = false
         var extOutput: FrameBuffer? = null
         var glesOutput: GlesFrameOutput? = null
+        var vkOutputEglImage = 0L
+        var vkOutputTex = 0
         var extBackendId: String? = null
         var extFellBack = false
         var extSkipReason: String? = null
@@ -943,12 +988,32 @@ class SrRenderer(
                 }
                 extSkipReason = slot.extSkipReason
             }
-            val handle = extOutput?.nativeHandle as? GlesFrameOutput
-            if (extOutput != null && expectedBackendId != null && extBackendId == expectedBackendId && handle != null && handle.textureId > 0) {
-                glesOutput = handle
-                enhancedTexture = handle.textureId
+            val glesHandle = extOutput?.nativeHandle as? GlesFrameOutput
+            val vkHandle = extOutput?.nativeHandle as? VulkanFrameOutput
+            if (extOutput != null && expectedBackendId != null && extBackendId == expectedBackendId && glesHandle != null && glesHandle.textureId > 0) {
+                glesOutput = glesHandle
+                enhancedTexture = glesHandle.textureId
+            } else if (extOutput != null && expectedBackendId != null && extBackendId == expectedBackendId && vkHandle != null && !vkHandle.hardwareBuffer.isClosed) {
+                val ids = IntArray(1)
+                GLES30.glGenTextures(1, ids, 0)
+                val img = if (ids[0] != 0) VulkanSrNative.importHardwareBufferToTexture(ids[0], vkHandle.hardwareBuffer) else 0L
+                if (img != 0L) {
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+                    vkOutputTex = ids[0]
+                    vkOutputEglImage = img
+                    enhancedTexture = ids[0]
+                    enhancedIsRgb = true
+                } else {
+                    if (ids[0] != 0) GLES30.glDeleteTextures(1, ids, 0)
+                    extOutput.release()
+                    extOutput = null
+                    extBackendId = null
+                }
             } else if (extOutput != null) {
-                extOutput?.release()
+                extOutput.release()
                 extOutput = null
                 extBackendId = null
             }
@@ -970,6 +1035,7 @@ class SrRenderer(
             externalProcessor != null -> when (extBackendId) {
                 RealtimeSRBackends.SPATIAL -> "SPATIAL"
                 RealtimeSRBackends.CUNNY -> "CUNNY"
+                RealtimeSRBackends.VULKAN -> "VULKAN"
                 else -> "ORIGINAL"
             }
             offer.spatial -> "SPATIAL"
@@ -984,6 +1050,8 @@ class SrRenderer(
         }
 
         if (!canPresent()) {
+            if (vkOutputTex != 0) GLES30.glDeleteTextures(1, intArrayOf(vkOutputTex), 0)
+            if (vkOutputEglImage != 0L) VulkanSrNative.destroyEglImage(vkOutputEglImage)
             extOutput?.release()
             skipPresentation(
                 slot,
@@ -993,7 +1061,7 @@ class SrRenderer(
             return
         }
         val drawBeginNs = System.nanoTime()
-        renderer.window(slot.source, enhancedTexture, egl!!.width(), egl!!.height())
+        renderer.window(slot.source, enhancedTexture, egl!!.width(), egl!!.height(), enhIsRgb = enhancedIsRgb)
         val attemptedSwap = canPresent()
         val swapBeginNs = System.nanoTime()
         val swapped = attemptedSwap && egl!!.swap(offer.targetNs)
@@ -1023,6 +1091,11 @@ class SrRenderer(
                     GLES30.glFinish()
                     extOutput.release()
                 }
+            } else if (extOutput != null && vkOutputEglImage != 0L) {
+                GLES30.glFinish()
+                GLES30.glDeleteTextures(1, intArrayOf(vkOutputTex), 0)
+                VulkanSrNative.destroyEglImage(vkOutputEglImage)
+                extOutput.release()
             }
         } else if (enhancedTexture != 0) {
             val consumerFence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
@@ -1251,12 +1324,88 @@ class SrRenderer(
         return mb.output.also { mb.output = null }
     }
 
+    private fun ensureVulkanInput(slot: Slot): HardwareBuffer? {
+        val existing = slot.vkInputBuffer
+        if (existing != null && !existing.isClosed &&
+            existing.width == slot.source.width && existing.height == slot.source.height &&
+            slot.vkInputFbo != 0 && slot.vkInputTex != 0 && slot.vkInputEglImage != 0L
+        ) {
+            return existing
+        }
+        releaseVulkanInput(slot)
+        val hwBuf = runCatching {
+            HardwareBuffer.create(
+                slot.source.width,
+                slot.source.height,
+                HardwareBuffer.RGBA_8888,
+                1,
+                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
+            )
+        }.getOrNull() ?: return null
+        val tex = IntArray(1)
+        GLES30.glGenTextures(1, tex, 0)
+        if (tex[0] == 0) {
+            hwBuf.close()
+            return null
+        }
+        val image = VulkanSrNative.importHardwareBufferToTexture(tex[0], hwBuf)
+        if (image == 0L) {
+            GLES30.glDeleteTextures(1, tex, 0)
+            hwBuf.close()
+            return null
+        }
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        val fbo = IntArray(1)
+        GLES30.glGenFramebuffers(1, fbo, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0])
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex[0], 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glDeleteFramebuffers(1, fbo, 0)
+            GLES30.glDeleteTextures(1, tex, 0)
+            VulkanSrNative.destroyEglImage(image)
+            hwBuf.close()
+            return null
+        }
+        slot.vkInputBuffer = hwBuf
+        slot.vkInputEglImage = image
+        slot.vkInputTex = tex[0]
+        slot.vkInputFbo = fbo[0]
+        return hwBuf
+    }
+
+    private fun releaseVulkanInput(slot: Slot) {
+        if (slot.vkInputFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(slot.vkInputFbo), 0)
+            slot.vkInputFbo = 0
+        }
+        if (slot.vkInputTex != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(slot.vkInputTex), 0)
+            slot.vkInputTex = 0
+        }
+        if (slot.vkInputEglImage != 0L) {
+            VulkanSrNative.destroyEglImage(slot.vkInputEglImage)
+            slot.vkInputEglImage = 0L
+        }
+        slot.vkInputBuffer?.let {
+            if (!it.isClosed) runCatching { it.close() }
+        }
+        slot.vkInputBuffer = null
+    }
+
     private fun releaseSlotResources(slot: Slot) {
         deleteSync(slot.extCaptureFence?.getAndSet(0L) ?: 0L)
         deleteSync(slot.captureFence)
         deleteSync(slot.workerFence)
         deleteSync(slot.renderFence)
         deleteSync(slot.consumerFence)
+        releaseVulkanInput(slot)
         draw?.release(slot.source)
     }
 

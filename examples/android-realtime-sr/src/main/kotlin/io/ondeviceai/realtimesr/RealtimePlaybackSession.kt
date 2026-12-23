@@ -56,6 +56,7 @@ class RealtimePlaybackSession(
                 PlaybackMode.ORIGINAL -> PlaybackMode.ORIGINAL
                 PlaybackMode.SPATIAL -> PlaybackMode.SPATIAL
                 PlaybackMode.CUNNY -> PlaybackMode.CUNNY
+                PlaybackMode.VULKAN -> PlaybackMode.VULKAN
                 PlaybackMode.AUTO -> return false
             }
         } else mode
@@ -97,6 +98,7 @@ class RealtimePlaybackSession(
                     PlaybackMode.AUTO -> BackendPreference.Explicit(RealtimeSRBackends.CUNNY)
                     PlaybackMode.CUNNY -> BackendPreference.Explicit(RealtimeSRBackends.CUNNY)
                     PlaybackMode.SPATIAL -> BackendPreference.Explicit(RealtimeSRBackends.SPATIAL)
+                    PlaybackMode.VULKAN -> BackendPreference.Explicit(RealtimeSRBackends.VULKAN)
                     PlaybackMode.ORIGINAL -> error("unreachable")
                 }
                 val previousMode = currentMode
@@ -143,6 +145,8 @@ class RealtimePlaybackSession(
     @Volatile private var activeGeneration = 0L
     @Volatile private var activeControllerGeneration = 0L
     @Volatile private var hasConfirmedPresentation = false
+    private var controllerOrdinalOffset = 0L
+    private var lastReportedControllerOrdinal = -1L
     private var pendingMode: PlaybackMode? = null
     private var applyResetInSelect = false
     private val controllerLock = Any()
@@ -175,6 +179,7 @@ class RealtimePlaybackSession(
         val backendId: String?,
         val enhancement: Boolean,
         val controllerGeneration: Long,
+        val controllerOrdinal: Long,
         val submittedNs: Long
     )
     private val swaps = LinkedHashMap<FrameId, Swap>()
@@ -224,6 +229,7 @@ class RealtimePlaybackSession(
             override fun applyBackend(backendId: String?, generation: Long): Boolean {
                 val mode = when (backendId) {
                     RealtimeSRBackends.SPATIAL -> PlaybackMode.SPATIAL
+                    RealtimeSRBackends.VULKAN -> PlaybackMode.VULKAN
                     RealtimeSRBackends.CUNNY -> if (externalProcessorFactory != null) {
                         PlaybackMode.CUNNY
                     } else if ((pendingMode ?: currentMode) == PlaybackMode.AUTO) {
@@ -267,6 +273,12 @@ class RealtimePlaybackSession(
         val keepPreview = keepPreviewOnModeChange
         if (!keepPreview) pausedPreviewPtsUs = null
         val nextSessionGeneration = synchronized(controllerLock) {
+            if (controllerGeneration != activeControllerGeneration) {
+                controllerOrdinalOffset = 0L
+                lastReportedControllerOrdinal = -1L
+            } else {
+                controllerOrdinalOffset = maxOf(controllerOrdinalOffset, lastReportedControllerOrdinal + 1L)
+            }
             activeControllerGeneration = controllerGeneration
             hasConfirmedPresentation = false
             activeGeneration += 1L
@@ -520,7 +532,8 @@ class RealtimePlaybackSession(
                         ptsUs,
                         targetNs,
                         enhancement,
-                        spatial = mode == PlaybackMode.SPATIAL && enhancement
+                        spatial = mode == PlaybackMode.SPATIAL && enhancement,
+                        vulkan = mode == PlaybackMode.VULKAN && enhancement,
                     )
                 }
                 if (!accepted) return false
@@ -590,6 +603,10 @@ class RealtimePlaybackSession(
             val backendId = parseBackendId(rawBackend)
             val backendKnown = parseBackendLabel(rawBackend) != null
             if (eglId != null && backendKnown && fields["reason"] != "swap_failed") {
+                val (controllerGeneration, controllerOrdinal) = synchronized(controllerLock) {
+                    if (id.generation != activeGeneration) return
+                    activeControllerGeneration to (controllerOrdinalOffset + id.sourceOrdinal.toLong())
+                }
                 synchronized(swapLock) {
                     val nowNs = System.nanoTime()
                     pruneSwaps(nowNs)
@@ -604,9 +621,12 @@ class RealtimePlaybackSession(
                         eglId,
                         backendId,
                         fields["enhancementRequested"] as? Boolean ?: (
-                            backendId == RealtimeSRBackends.CUNNY || backendId == RealtimeSRBackends.SPATIAL
+                            backendId == RealtimeSRBackends.CUNNY ||
+                                backendId == RealtimeSRBackends.SPATIAL ||
+                                backendId == RealtimeSRBackends.VULKAN
                         ),
-                        activeControllerGeneration,
+                        controllerGeneration,
+                        controllerOrdinal,
                         nowNs
                     )
                 }
@@ -627,16 +647,23 @@ class RealtimePlaybackSession(
                     id.generation == activeGeneration &&
                         controller.reportPresented(
                             matchedSwap.second.controllerGeneration,
-                            matchedSwap.first.sourceOrdinal.toLong(),
+                            matchedSwap.second.controllerOrdinal,
                             matchedSwap.second.backendId,
                             matchedSwap.second.enhancement,
                         ).also { updated ->
-                            if (updated) hasConfirmedPresentation = true
+                            if (updated) {
+                                lastReportedControllerOrdinal = maxOf(
+                                    lastReportedControllerOrdinal,
+                                    matchedSwap.second.controllerOrdinal,
+                                )
+                                hasConfirmedPresentation = true
+                            }
                         }
                 }
                 if (accepted && matchedSwap != null) {
                     srRendererUsed = matchedSwap.second.backendId == RealtimeSRBackends.CUNNY ||
-                        matchedSwap.second.backendId == RealtimeSRBackends.SPATIAL
+                        matchedSwap.second.backendId == RealtimeSRBackends.SPATIAL ||
+                        matchedSwap.second.backendId == RealtimeSRBackends.VULKAN
                     main.post {
                         if (matchedSwap.first == id && id.generation == activeGeneration) refreshStatus()
                     }
@@ -662,10 +689,11 @@ class RealtimePlaybackSession(
     }
 
     private fun parseBackendLabel(value: Any?): String? = when (val raw = value?.toString()?.uppercase(Locale.ROOT)) {
-        "ORIGINAL", "CUNNY", "SPATIAL", "SYSTEM", "LITERT" -> raw
+        "ORIGINAL", "CUNNY", "SPATIAL", "VULKAN", "SYSTEM", "LITERT" -> raw
         else -> when (value?.toString()) {
             RealtimeSRBackends.CUNNY -> "CUNNY"
             RealtimeSRBackends.SPATIAL -> "SPATIAL"
+            RealtimeSRBackends.VULKAN -> "VULKAN"
             RealtimeSRBackends.SYSTEM -> "SYSTEM"
             RealtimeSRBackends.LITERT -> "LITERT"
             else -> null
@@ -675,6 +703,7 @@ class RealtimePlaybackSession(
     private fun parseBackendId(value: Any?): String? = when (parseBackendLabel(value)) {
         "CUNNY" -> RealtimeSRBackends.CUNNY
         "SPATIAL" -> RealtimeSRBackends.SPATIAL
+        "VULKAN" -> RealtimeSRBackends.VULKAN
         "SYSTEM" -> RealtimeSRBackends.SYSTEM
         "LITERT" -> RealtimeSRBackends.LITERT
         else -> null
@@ -689,6 +718,7 @@ class RealtimePlaybackSession(
     private fun externalBackendIdForMode(mode: PlaybackMode): String? = when (mode) {
         PlaybackMode.SPATIAL -> RealtimeSRBackends.SPATIAL
         PlaybackMode.CUNNY -> RealtimeSRBackends.CUNNY
+        PlaybackMode.VULKAN -> RealtimeSRBackends.VULKAN
         PlaybackMode.ORIGINAL, PlaybackMode.AUTO -> null
     }
 
@@ -699,6 +729,7 @@ class RealtimePlaybackSession(
                 if (externalProbeComplete && !useDirectOutput() && enhancementAvailable) {
                     if (RealtimeSRBackends.SPATIAL in externalAvailableIds) add(PlaybackMode.SPATIAL)
                     if (RealtimeSRBackends.CUNNY in externalAvailableIds) add(PlaybackMode.CUNNY)
+                    if (RealtimeSRBackends.VULKAN in externalAvailableIds) add(PlaybackMode.VULKAN)
                 }
             } else if (!useDirectOutput() && enhancementAvailable) {
                 add(PlaybackMode.AUTO)
@@ -719,6 +750,7 @@ class RealtimePlaybackSession(
             PlaybackMode.ORIGINAL -> null
             PlaybackMode.SPATIAL -> RealtimeSRBackends.SPATIAL
             PlaybackMode.CUNNY -> RealtimeSRBackends.CUNNY
+            PlaybackMode.VULKAN -> RealtimeSRBackends.VULKAN
             PlaybackMode.AUTO ->
                 if (externalProcessorFactory != null) null else RealtimeSRBackends.CUNNY
         }

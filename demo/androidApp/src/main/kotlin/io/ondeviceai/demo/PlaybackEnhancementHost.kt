@@ -18,8 +18,10 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.realtimesr.AndroidGlesCunnyFrameSRBackend
 import io.ondeviceai.kmp.realtimesr.AndroidGlesSpatialFrameSRBackend
+import io.ondeviceai.kmp.realtimesr.AndroidVulkanSpatialFrameSRBackend
 import io.ondeviceai.kmp.realtimesr.GlesFrameInput
 import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
+import io.ondeviceai.kmp.realtimesr.VulkanFrameInput
 import io.ondeviceai.kmp.video.FrameSRClient
 import io.ondeviceai.realtimesr.ExternalBackendProbe
 import io.ondeviceai.realtimesr.ExternalFrameProcessor
@@ -99,6 +101,10 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
                 if (RealtimeSRBackends.CUNNY !in session.availableBackendIds) return false
                 session.selectMode(PlaybackMode.CUNNY)
             }
+            RealtimeSRBackends.VULKAN -> {
+                if (RealtimeSRBackends.VULKAN !in session.availableBackendIds) return false
+                session.selectMode(PlaybackMode.VULKAN)
+            }
             else -> false
         }
     }
@@ -124,6 +130,7 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
             backends = listOf(
                 AndroidGlesSpatialFrameSRBackend(sdkContext),
                 AndroidGlesCunnyFrameSRBackend(sdkContext),
+                AndroidVulkanSpatialFrameSRBackend(sdkContext),
             ),
             defaultBackendId = null,
         )
@@ -193,9 +200,25 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
             timestampNs: Long,
             input: GlesFrameInput,
             onLeaseStateChanged: () -> Unit,
+        ): ExternalInputLease = createLeaseInternal(width, height, timestampNs, input, onLeaseStateChanged)
+
+        override fun createVulkanInputLease(
+            width: Int,
+            height: Int,
+            timestampNs: Long,
+            input: VulkanFrameInput,
+            onLeaseStateChanged: () -> Unit,
+        ): ExternalInputLease = createLeaseInternal(width, height, timestampNs, input, onLeaseStateChanged)
+
+        private fun createLeaseInternal(
+            width: Int,
+            height: Int,
+            timestampNs: Long,
+            handle: Any,
+            onLeaseStateChanged: () -> Unit,
         ): ExternalInputLease {
             activeLeases.incrementAndGet()
-            return TrackedInputLease(width, height, timestampNs, input, onLeaseStateChanged) {
+            return TrackedInputLease(width, height, timestampNs, handle, onLeaseStateChanged) {
                 if (activeLeases.decrementAndGet() == 0) {
                     synchronized(leaseLock) { leaseLock.notifyAll() }
                 }
@@ -228,7 +251,7 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
             override val width: Int,
             override val height: Int,
             override val timestampNs: Long,
-            override val nativeHandle: GlesFrameInput,
+            override val nativeHandle: Any,
             private val onStateChanged: () -> Unit,
             private val onFullyReleased: () -> Unit,
         ) : ExternalInputLease {
