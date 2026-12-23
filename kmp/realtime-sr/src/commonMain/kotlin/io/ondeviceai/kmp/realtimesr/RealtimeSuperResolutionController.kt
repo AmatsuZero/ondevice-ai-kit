@@ -33,12 +33,15 @@ class RealtimeSuperResolutionController(
     private var presentedBackendId: String? = null
     private var fellBackToOriginal: Boolean = false
 
-    /** 返回宿主当前注册的全部实时超分后端描述快照。 */
-    fun availableBackends(): List<CapabilityBackendInfo> = host.registeredBackends().toList()
+    /** 返回宿主当前注册的全部实时超分后端描述快照（含不可用后端）。 */
+    fun listBackends(): List<CapabilityBackendInfo> = host.registeredBackends().toList()
+
+    /** 仅返回当前处于可用（[io.ondeviceai.kmp.core.CapabilityStatus.AVAILABLE]）状态的实时超分后端描述快照。 */
+    fun availableBackends(): List<CapabilityBackendInfo> = listBackends().filter { it.available }
 
     /** 判断指定 [preference] 下是否存在可用的实时超分后端。 */
     fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean =
-        BackendResolver.isAvailable(availableBackends(), preference, defaultBackendId)
+        BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
 
     /**
      * 按 [preference] 选择并切换实时超分后端。

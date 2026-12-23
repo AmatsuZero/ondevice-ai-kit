@@ -101,6 +101,8 @@ class AndroidGlesSpatialFrameSRBackend @JvmOverloads constructor(
 
     /** Identifier of the Spatial backend. */
     override val backendId: String = RealtimeSRBackends.SPATIAL
+    /** Engine family name of the Spatial backend. */
+    override val engineFamily: String = RealtimeSRBackends.FAMILY_SPATIAL
     /** This backend executes a GPU compute shader. */
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
@@ -158,6 +160,8 @@ class AndroidGlesCunnyFrameSRBackend @JvmOverloads constructor(
 
     /** Identifier of the CuNNy backend. */
     override val backendId: String = RealtimeSRBackends.CUNNY
+    /** Engine family name of the CuNNy backend. */
+    override val engineFamily: String = RealtimeSRBackends.FAMILY_CUNNY
     /** This backend executes a GPU compute shader. */
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
@@ -190,7 +194,7 @@ class AndroidGlesCunnyFrameSRBackend @JvmOverloads constructor(
 private class AndroidGlesShaderFrameSRBackend(
     private val context: OnDeviceAIContext,
     override val backendId: String,
-    private val engineFamily: String,
+    override val engineFamily: String,
     private val spatialOnly: Boolean,
     private val workerThreadName: String,
     private val onFrameFailure: ((String) -> Unit)? = null,

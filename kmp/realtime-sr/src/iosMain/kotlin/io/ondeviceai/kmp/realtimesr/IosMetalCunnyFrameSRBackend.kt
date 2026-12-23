@@ -60,6 +60,7 @@ import kotlin.coroutines.suspendCoroutine
  */
 class IosMetalCunnyFrameSRBackend : FrameSRBackend {
     override val backendId: String = RealtimeSRBackends.CUNNY
+    override val engineFamily: String = RealtimeSRBackends.FAMILY_CUNNY
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
     private val stateLock = NSLock()

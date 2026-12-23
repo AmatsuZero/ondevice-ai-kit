@@ -155,4 +155,31 @@ class RealtimeSuperResolutionControllerTest {
         // isAvailable must NOT trigger applyBackend (distinguishes it from select())
         assertTrue(host.applied.isEmpty())
     }
+
+    @Test
+    fun listBackendsReturnsAllWhileAvailableBackendsFiltersOnlyAvailable() {
+        val unavailable = systemAvailable.copy(
+            status = CapabilityStatus.UNAVAILABLE,
+            unavailableReason = UnavailableReason.REQUIRES_OS_VERSION,
+        )
+        val host = FakeHost(listOf(cunnyAvailable, unavailable))
+        val controller = RealtimeSuperResolutionController(host)
+
+        val listed = controller.listBackends()
+        assertEquals(2, listed.size)
+        val listedUnavailable = listed.single { it.backendId == RealtimeSRBackends.SYSTEM }
+        assertEquals(CapabilityStatus.UNAVAILABLE, listedUnavailable.status)
+        assertEquals(UnavailableReason.REQUIRES_OS_VERSION, listedUnavailable.unavailableReason)
+
+        val available = controller.availableBackends()
+        assertEquals(listOf(RealtimeSRBackends.CUNNY), available.map { it.backendId })
+
+        val rejected = assertIs<RealtimeSRSelectionOutcome.Rejected>(
+            controller.select(BackendPreference.Explicit(RealtimeSRBackends.SYSTEM)),
+        )
+        val error = assertIs<OnDeviceAIError.BackendUnavailable>(rejected.error)
+        assertEquals(RealtimeSRBackends.SYSTEM, error.backendId)
+        assertEquals(UnavailableReason.REQUIRES_OS_VERSION, error.reason)
+        assertFalse(controller.isAvailable(BackendPreference.Explicit(RealtimeSRBackends.SYSTEM)))
+    }
 }

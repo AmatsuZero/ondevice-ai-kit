@@ -46,6 +46,7 @@ class IosVideoToolboxFrameSRBackend(
     private val frameTimeoutMs: Int = DEFAULT_FRAME_TIMEOUT_MS,
 ) : FrameSRBackend {
     override val backendId: String = RealtimeSRBackends.SYSTEM
+    override val engineFamily: String = RealtimeSRBackends.FAMILY_SYSTEM
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SYSTEM
 
     private val stateLock = NSLock()

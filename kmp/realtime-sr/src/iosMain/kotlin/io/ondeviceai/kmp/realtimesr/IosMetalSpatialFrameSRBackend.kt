@@ -115,6 +115,8 @@ import platform.darwin.dispatch_queue_t
 class IosMetalSpatialFrameSRBackend : FrameSRBackend {
     /** Identifier of the Spatial backend. */
     override val backendId: String = RealtimeSRBackends.SPATIAL
+    /** Engine family name of the Spatial backend. */
+    override val engineFamily: String = RealtimeSRBackends.FAMILY_SPATIAL
     /** This backend executes a Metal compute shader. */
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 

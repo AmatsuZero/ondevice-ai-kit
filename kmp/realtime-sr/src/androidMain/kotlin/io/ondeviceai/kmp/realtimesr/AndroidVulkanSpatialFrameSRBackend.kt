@@ -112,6 +112,7 @@ class AndroidVulkanSpatialFrameSRBackend @JvmOverloads constructor(
 ) : FrameSRBackend {
 
     override val backendId: String = RealtimeSRBackends.VULKAN
+    override val engineFamily: String = RealtimeSRBackends.FAMILY_VULKAN
     override val kind: CapabilityProviderKind = CapabilityProviderKind.SHADER
 
     private val lock = Any()
