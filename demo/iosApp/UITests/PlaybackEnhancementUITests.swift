@@ -187,7 +187,7 @@ final class PlaybackEnhancementUITests: XCTestCase {
 
     let originalButton = waitForModeButton(app, id: originalId, enabled: true)
     let spatialButton = waitForModeButton(app, id: spatialId, enabled: true)
-    XCTAssertTrue(app.buttons[cunnyId].waitForExistence(timeout: 10), "缺少模式按钮 \(cunnyId)")
+    let cunnyButton = waitForModeButton(app, id: cunnyId, enabled: true)
     #if targetEnvironment(simulator)
       _ = waitForModeButton(app, id: systemId, enabled: false)
     #else
@@ -220,6 +220,38 @@ final class PlaybackEnhancementUITests: XCTestCase {
       wait(for: [spatialPresented], timeout: 20)
       assertMoving(app, name: "spatial-motion")
       print("SR_STATUS spatial: \(status.label)")
+    #endif
+
+    // 先暂停，再切换到 CuNNy 并恢复播放校验运动与无错误状态。
+    tapVisible(toggle, app)
+    let pausedBeforeCunny = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "播放"),
+      evaluatedWith: toggle)
+    wait(for: [pausedBeforeCunny], timeout: 10)
+    _ = waitForModeButton(app, id: cunnyId, enabled: true)
+    tapVisible(cunnyButton, app)
+    let cunnySelected = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "CuNNy"),
+      evaluatedWith: selectedMode)
+    wait(for: [cunnySelected], timeout: 10)
+    tapVisible(toggle, app)
+    let resumedCunny = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", "暂停"),
+      evaluatedWith: toggle)
+    wait(for: [resumedCunny], timeout: 10)
+    #if targetEnvironment(simulator)
+      assertMoving(app, name: "cunny-motion")
+      print("SR_STATUS cunny: \(status.label)")
+      XCTAssertTrue(status.label.contains("模拟器渲染："), "CuNNy 渲染状态异常: \(status.label)")
+      XCTAssertFalse(status.label.contains("失败"), "CuNNy 渲染失败: \(status.label)")
+      XCTAssertTrue(presentedMode.label.contains("等待播放器确认上屏"))
+    #else
+      let cunnyPresented = expectation(
+        for: NSPredicate(format: "label CONTAINS %@", "CuNNy"),
+        evaluatedWith: presentedMode)
+      wait(for: [cunnyPresented], timeout: 20)
+      assertMoving(app, name: "cunny-motion")
+      print("SR_STATUS cunny: \(status.label)")
     #endif
 
     // 先暂停，再切回原画并恢复播放。
