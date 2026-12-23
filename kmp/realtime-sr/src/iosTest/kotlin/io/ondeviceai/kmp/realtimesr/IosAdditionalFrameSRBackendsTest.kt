@@ -13,6 +13,7 @@ import io.ondeviceai.kmp.core.FrameBuffer
 import io.ondeviceai.kmp.core.FramePixelFormat
 import io.ondeviceai.kmp.core.FrameSupport
 import io.ondeviceai.kmp.core.UnavailableReason
+import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_vt_supports_size
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
@@ -122,6 +123,26 @@ class IosAdditionalFrameSRBackendsTest {
         val closedInfo = backend.availability()
         assertFalse(closedInfo.available)
         assertEquals(UnavailableReason.CLOSED, closedInfo.unavailableReason)
+    }
+
+    @Test
+    fun videoToolboxSizeProbeAndEngineFamiliesMatchContract() {
+        assertEquals(0, odai_realtime_sr_vt_supports_size(0, 0))
+        assertEquals(0, odai_realtime_sr_vt_supports_size(960, 540))
+
+        val vtBackend = IosVideoToolboxFrameSRBackend()
+        assertEquals(RealtimeSRBackends.FAMILY_SYSTEM, vtBackend.engineFamily)
+        assertEquals(RealtimeSRBackends.FAMILY_CUNNY, IosMetalCunnyFrameSRBackend().engineFamily)
+        assertEquals(RealtimeSRBackends.FAMILY_SPATIAL, IosMetalSpatialFrameSRBackend().engineFamily)
+
+        val validBt709Frame = TestBuffer(createTestPixelBuffer())
+        try {
+            val support = assertIs<FrameSupport.Unsupported>(vtBackend.support(validBt709Frame))
+            assertEquals(UnavailableReason.UNSUPPORTED_DEVICE, support.reason)
+            assertTrue(support.detail.contains("32x16"))
+        } finally {
+            validBt709Frame.release()
+        }
     }
 
     private fun createTestPixelBuffer(): CVPixelBufferRef = memScoped {

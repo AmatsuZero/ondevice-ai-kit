@@ -97,7 +97,7 @@ private final class OdaiVtRealtimeSRSession {
             return nil
         }
         let config = Config(frameWidth: width, frameHeight: height, scaleFactor: 2)
-        let preferredInput = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let preferredInput = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         func pickFormat(_ attrs: [String: Any], preferred: OSType) -> OSType? {
             let field = attrs[kCVPixelBufferPixelFormatTypeKey as String]
             if let list = field as? [NSNumber] {
@@ -203,6 +203,22 @@ private final class OdaiVtRealtimeSRSession {
     }
 }
 #endif
+
+@_cdecl("odai_realtime_sr_vt_supports_size")
+public func odai_realtime_sr_vt_supports_size(_ width: Int32, _ height: Int32) -> Int32 {
+    guard width > 0, height > 0 else { return 0 }
+    #if os(iOS) && !targetEnvironment(simulator)
+    if #available(iOS 26, *) {
+        typealias Config = VTLowLatencySuperResolutionScalerConfiguration
+        guard Config.isSupported,
+              Config.supportedScaleFactors(frameWidth: Int(width), frameHeight: Int(height)).contains(2) else {
+            return 0
+        }
+        return 1
+    }
+    #endif
+    return 0
+}
 
 @_cdecl("odai_realtime_sr_vt_create")
 public func odai_realtime_sr_vt_create(_ width: Int32, _ height: Int32) -> UnsafeMutableRawPointer? {

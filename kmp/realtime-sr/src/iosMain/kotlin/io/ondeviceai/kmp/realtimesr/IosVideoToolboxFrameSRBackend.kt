@@ -18,6 +18,7 @@ import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_probe
 import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_vt_create
 import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_vt_destroy
 import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_vt_process
+import io.ondeviceai.kmp.realtimesr.cbridge.odai_realtime_sr_vt_supports_size
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.alloc
@@ -98,7 +99,16 @@ class IosVideoToolboxFrameSRBackend(
         }
         if (unavailableState != null) return unavailableState
         return when (val validated = IosFrameSRSupport.inspectBt709Nv12Frame(frame)) {
-            is IosFrameValidation.Valid -> FrameSupport.Supported
+            is IosFrameValidation.Valid -> {
+                if (odai_realtime_sr_vt_supports_size(validated.width, validated.height) != 0) {
+                    FrameSupport.Supported
+                } else {
+                    FrameSupport.Unsupported(
+                        UnavailableReason.UNSUPPORTED_DEVICE,
+                        "VideoToolbox 2x does not support ${validated.width}x${validated.height}",
+                    )
+                }
+            }
             is IosFrameValidation.Invalid -> FrameSupport.Unsupported(validated.reason, validated.detail)
         }
     }
@@ -107,6 +117,9 @@ class IosVideoToolboxFrameSRBackend(
         val validated = when (val inspection = IosFrameSRSupport.inspectBt709Nv12Frame(frame)) {
             is IosFrameValidation.Valid -> inspection
             is IosFrameValidation.Invalid -> return false
+        }
+        if (odai_realtime_sr_vt_supports_size(validated.width, validated.height) == 0) {
+            return false
         }
         stateLock.lock()
         try {
