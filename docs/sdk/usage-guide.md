@@ -244,7 +244,7 @@ fun configureRealtimeSr(context: OnDeviceAIContext, rendererHost: RealtimeSRRend
 
 ### 5.3 逐帧超分数据面（`FrameSRClient`）
 
-`kmp-realtime-sr` 已内置 2× 逐帧超分后端：Android 提供 `AndroidGlesSpatialFrameSRBackend`（共享 EGL 上下文中的 RGBA 纹理）、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝计算）；iOS 提供 `IosMetalSpatialFrameSRBackend`（Metal 2× Spatial）、`IosMetalCunnyFrameSRBackend`（Metal 2× CuNNy）与 `IosVideoToolboxFrameSRBackend`（iOS 26+ 真机 `VTFrameProcessor` 低延迟 2× 超分，CBridge 已对齐 `420f` 并提供 `odai_realtime_sr_vt_supports_size` 尺寸预检；真机验证仍待执行），三者均输入 BT.709 NV12 `CVPixelBuffer`、输出 IOSurface BGRA `CVPixelBuffer`。默认 iOS Demo（`demo/iosApp`）已通过 `createIosPlaybackFrameSRClient` 切换至 SDK 的 `Spatial` / `CuNNy` / `VideoToolbox(frameTimeoutMs = 18)` 后端，并删除了重复的 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal` 与 `PlaybackEnhancementSpatial.metal`（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）。调用方将这些实例（或自定义 `FrameSRBackend`）注册进 `FrameSRClient`；每个播放器视图可复用一个 client。调用 `isAvailable(BackendPreference.Explicit(id))` 会刷新后端快照，之后可同步调用 `diagnose()`；后者返回不支持原因和非空 detail。可用性只表示当前偏好能选中 `AVAILABLE` 后端，不保证这一帧处理成功（如 KM9 真机 `540p 30fps` 下 CuNNy 因 ~40–73 ms/帧超出实时预算而回退原画，无 shader 编译错误）。
+`kmp-realtime-sr` 已内置 2× 逐帧超分后端：Android 提供 `AndroidGlesSpatialFrameSRBackend`（共享 EGL 上下文中的 RGBA 纹理）、`AndroidGlesCunnyFrameSRBackend` 与 `AndroidVulkanSpatialFrameSRBackend`（Vulkan 1.1+ `HardwareBuffer` 零拷贝计算）；iOS 提供 `IosMetalSpatialFrameSRBackend`（Metal 2× Spatial）、`IosMetalCunnyFrameSRBackend`（Metal 2× CuNNy）与 `IosVideoToolboxFrameSRBackend`（iOS 26+ 真机 `VTFrameProcessor` 低延迟 2× 超分，CBridge 已对齐 `420f` 并提供 `odai_realtime_sr_vt_supports_size` 尺寸预检；已在 iPhone 16 Pro Max（iOS 27.3.1）验证 960×540 实时 2× 上屏，见[真机验收记录](../validation/ios-videotoolbox-realtime-sr-20261223.md)），三者均输入 BT.709 NV12 `CVPixelBuffer`、输出 IOSurface BGRA `CVPixelBuffer`。默认 iOS Demo（`demo/iosApp`）已通过 `createIosPlaybackFrameSRClient` 切换至 SDK 的 `Spatial` / `CuNNy` / `VideoToolbox(frameTimeoutMs = 18)` 后端，并删除了重复的 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal` 与 `PlaybackEnhancementSpatial.metal`（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）。调用方将这些实例（或自定义 `FrameSRBackend`）注册进 `FrameSRClient`；每个播放器视图可复用一个 client。调用 `isAvailable(BackendPreference.Explicit(id))` 会刷新后端快照，之后可同步调用 `diagnose()`；后者返回不支持原因和非空 detail。可用性只表示当前偏好能选中 `AVAILABLE` 后端，不保证这一帧处理成功（如 KM9 真机 `540p 30fps` 下 CuNNy 因 ~40–73 ms/帧超出实时预算而回退原画，无 shader 编译错误）。
 
 以下 helper 约定传入的 caller lease 由当前帧请求独占管理：原画渲染完成后释放该 lease；超分成功后不再需要原帧时释放它。客户端丢弃过期 generation，或在 `close()` 前仍未交付结果时，不会再调用结果回调；负责帧队列的调用方仍需释放这类请求保留的 caller lease。后端拒绝帧时不得调用结果回调。
 
@@ -450,14 +450,18 @@ bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 
 ### 6.3 上传至 UGreen 私有 Nexus
 
+从旧版迁移时，`VideoSuperResolutionClient.listBackends()` 的返回类型由 `List<VideoBackendDescriptor>` 改为 `List<CapabilityBackendInfo>`。读取 `supportedScaleFactors` 或 `supportedAudioPolicies` 的调用改用 `listBackendDescriptors()`。仅查看可用性时可继续调用 `listBackends()`，直接读取 `CapabilityBackendInfo` 属性。客户端须随 SDK 更新重新编译。
+
+发布该 API 变更时使用新的正式版本号，并在发布说明中记录迁移步骤。上传后对该版本重跑 6.4 的独立消费验证。
+
 ```sh
 # 上传凭据必须由运行环境通过环境变量注入；不要写入仓库、文档或命令历史。
 
 # 快照版本自动路由至 maven-ugreenhome-snapshot
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --upload
 
-# 正式版本自动路由至 maven-ugreenhome-release（不可覆盖已发布版本，无删除权限）
-bash scripts/publish-kmp-nexus.sh --version 0.2.0 --upload
+# 将 release_version 设为已批准且尚未发布的正式版本号
+bash scripts/publish-kmp-nexus.sh --version "${release_version:?set the approved release version}" --upload
 ```
 
 ### 6.4 远端匿名消费验证

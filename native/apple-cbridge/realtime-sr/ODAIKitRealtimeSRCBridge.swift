@@ -206,7 +206,7 @@ private final class OdaiVtRealtimeSRSession {
 
 @_cdecl("odai_realtime_sr_vt_supports_size")
 public func odai_realtime_sr_vt_supports_size(_ width: Int32, _ height: Int32) -> Int32 {
-    guard width > 0, height > 0 else { return 0 }
+    guard width >= 2, height >= 2 else { return 0 }
     #if os(iOS) && !targetEnvironment(simulator)
     if #available(iOS 26, *) {
         typealias Config = VTLowLatencySuperResolutionScalerConfiguration

@@ -19,16 +19,22 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class VideoSuperResolutionClientTest {
@@ -287,5 +293,171 @@ class VideoSuperResolutionClientTest {
         assertIs<CancellationException>(processResult.exceptionOrNull())
         assertEquals(1, leaseReleased)
         assertTrue(backendClosed)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun canceledCoroutineReturningLeaseReleasesUndeliveredOutputExactlyOnce() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val finishProcess = CompletableDeferred<Unit>()
+        val expectedCancellation = CancellationException("caller canceled during mux finalize")
+        val allocatedOutputs = mutableSetOf<String>()
+        var releaseCalls = 0
+        var calls = 0
+        val backend = object : VideoBackendProvider {
+            override val backendId = "cunny.x2"
+            override val engineFamily = "cunny"
+            override val kind = CapabilityProviderKind.SHADER
+            override val supportedScaleFactors = listOf(2)
+            override val supportedAudioPolicies = listOf(VideoAudioPolicy.PRESERVE)
+
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = engineFamily,
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                unavailableReason = null,
+            )
+
+            override suspend fun process(
+                request: VideoSuperResolutionRequest,
+                onProgress: ((VideoProcessingProgress) -> Unit)?,
+            ): VideoOutputLease {
+                calls += 1
+                if (calls == 1) {
+                    started.complete(Unit)
+                    withContext(NonCancellable) {
+                        finishProcess.await()
+                    }
+                }
+                val path = "/tmp/undelivered-$calls.mp4"
+                allocatedOutputs += path
+                return object : VideoOutputLease {
+                    override val outputPath = path
+                    override val info = VideoOutputInfo(640, 360, 1, 1.0, 0)
+                    override suspend fun release() {
+                        releaseCalls += 1
+                        yield()
+                        check(allocatedOutputs.remove(outputPath)) { "double release: $outputPath" }
+                    }
+                }
+            }
+
+            override suspend fun close() = Unit
+        }
+        val client = VideoSuperResolutionClient(listOf(backend))
+
+        var capturedError: Throwable? = null
+        val processJob = launch {
+            capturedError = runCatching {
+                client.process(
+                    VideoSuperResolutionRequest("/tmp/in.mp4", scaleFactor = 2),
+                    BackendPreference.Explicit("cunny"),
+                )
+            }.exceptionOrNull()
+        }
+        started.await()
+        processJob.cancel(expectedCancellation)
+        runCurrent()
+        assertFalse(processJob.isCompleted)
+
+        finishProcess.complete(Unit)
+        processJob.join()
+
+        assertSame(expectedCancellation, capturedError)
+        assertEquals(1, releaseCalls)
+        assertTrue(allocatedOutputs.isEmpty())
+
+        val followUp = client.process(
+            VideoSuperResolutionRequest("/tmp/in.mp4", scaleFactor = 2),
+            BackendPreference.Explicit("cunny"),
+        )
+        assertEquals("/tmp/undelivered-2.mp4", followUp.output.outputPath)
+        assertTrue(followUp.output.outputPath in allocatedOutputs)
+        followUp.output.release()
+        assertTrue(allocatedOutputs.isEmpty())
+        client.close()
+    }
+
+    @Test
+    fun cleanupFailureKeepsCancellationIdentityAndProviderThrowFollowsExistingContract() = runTest {
+        val cleanupFailure = IllegalStateException("temp file delete failed")
+        val providerFailure = IllegalStateException("provider failed before lease")
+        var activeCancellation = CancellationException("canceled after provider output")
+        var mode = "distinct_cleanup_error"
+        var releaseCalls = 0
+        val backend = object : VideoBackendProvider {
+            override val backendId = "cunny.x2"
+            override val engineFamily = "cunny"
+            override val kind = CapabilityProviderKind.SHADER
+            override val supportedScaleFactors = listOf(2)
+            override val supportedAudioPolicies = listOf(VideoAudioPolicy.PRESERVE)
+
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = engineFamily,
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                unavailableReason = null,
+            )
+
+            override suspend fun process(
+                request: VideoSuperResolutionRequest,
+                onProgress: ((VideoProcessingProgress) -> Unit)?,
+            ): VideoOutputLease {
+                if (mode == "provider_throw") {
+                    throw providerFailure
+                }
+                currentCoroutineContext().cancel(activeCancellation)
+                return object : VideoOutputLease {
+                    override val outputPath = "/tmp/cleanup-failure.mp4"
+                    override val info = VideoOutputInfo(640, 360, 1, 1.0, 0)
+                    override suspend fun release() {
+                        releaseCalls += 1
+                        yield()
+                        if (mode == "same_cleanup_error") {
+                            throw activeCancellation
+                        }
+                        throw cleanupFailure
+                    }
+                }
+            }
+
+            override suspend fun close() = Unit
+        }
+        val client = VideoSuperResolutionClient(listOf(backend))
+        val request = VideoSuperResolutionRequest("/tmp/in.mp4", scaleFactor = 2)
+
+        var distinctCaptured: Throwable? = null
+        val distinctJob = launch {
+            distinctCaptured = runCatching {
+                client.process(request, BackendPreference.Explicit("cunny"))
+            }.exceptionOrNull()
+        }
+        distinctJob.join()
+        assertSame(activeCancellation, distinctCaptured)
+        assertEquals(1, releaseCalls)
+        assertEquals(listOf<Throwable>(cleanupFailure), distinctCaptured?.suppressedExceptions)
+
+        mode = "same_cleanup_error"
+        activeCancellation = CancellationException("same instance thrown by cleanup")
+        var sameCaptured: Throwable? = null
+        val sameJob = launch {
+            sameCaptured = runCatching {
+                client.process(request, BackendPreference.Explicit("cunny"))
+            }.exceptionOrNull()
+        }
+        sameJob.join()
+        assertSame(activeCancellation, sameCaptured)
+        assertEquals(2, releaseCalls)
+        assertTrue(sameCaptured?.suppressedExceptions.orEmpty().isEmpty())
+
+        mode = "provider_throw"
+        val thrown = assertFailsWith<IllegalStateException> {
+            client.process(request, BackendPreference.Explicit("cunny"))
+        }
+        assertSame(providerFailure, thrown)
+        assertEquals(2, releaseCalls)
+        client.close()
     }
 }

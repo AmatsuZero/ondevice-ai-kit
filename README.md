@@ -103,7 +103,7 @@ try {
 - 调用能力或显式选择后端前，先调用 `isAvailable(preference)` 或 `availableBackends()` 确认目标可用；`availableBackends()` 仅返回 `CapabilityStatus.AVAILABLE` 的后端。
 - `listBackends()` 返回全部已注册后端（含不可用项），用于诊断与展示 `unavailableReason`；离线视频描述符查询使用 `VideoSuperResolutionClient.listBackendDescriptors()`，实时超分控制器使用同步 `listBackends()` / `availableBackends()`。
 - 默认 `FallbackPolicy.STRICT` 下，调用不可用后端会抛出 `OnDeviceAIError.BackendUnavailable`，不会静默降级。
-- 依赖高系统版本的 API（如 iOS 26+ `VideoToolbox` 超分）在运行时于 iOS < 26 真机上报 `UNAVAILABLE` / `REQUIRES_OS_VERSION`、在模拟器上上报 `UNAVAILABLE` / `UNSUPPORTED_DEVICE`，并自动从 `availableBackends()` 中过滤；iOS 26+ 真机 `VideoToolbox` 实时路径仍待真机验收。
+- 依赖高系统版本的 API（如 iOS 26+ `VideoToolbox` 超分）在运行时于 iOS < 26 真机上报 `UNAVAILABLE` / `REQUIRES_OS_VERSION`、在模拟器上上报 `UNAVAILABLE` / `UNSUPPORTED_DEVICE`，并自动从 `availableBackends()` 中过滤。已在 iPhone 16 Pro Max（iOS 27.3.1）确认 960×540 实时 2× 与默认 Demo 上屏，见[真机验收记录](docs/validation/ios-videotoolbox-realtime-sr-20261223.md)。
 
 ## 原生接入与可选扩展
 

@@ -34,8 +34,8 @@ const char *odai_realtime_sr_shader_source(int32_t shader_kind);
 
 /**
  * Returns 1 when iOS 26+ VideoToolbox low-latency 2x SR supports the given frame dimensions
- * on the current device (real iOS 26+ hardware only). Returns 0 for non-positive dimensions,
- * simulator, OS < 26, or unsupported sizes.
+ * on the current device (real iOS 26+ hardware only). Returns 0 if either dimension is below 2,
+ * on simulator or OS < 26, or for unsupported sizes.
  */
 int32_t odai_realtime_sr_vt_supports_size(int32_t width, int32_t height);
 

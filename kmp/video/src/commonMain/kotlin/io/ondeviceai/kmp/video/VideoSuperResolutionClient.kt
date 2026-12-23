@@ -13,6 +13,8 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withContext
@@ -82,17 +84,25 @@ class VideoSuperResolutionClient(
         }
 
         val lease = provider.process(request, onProgress)
-        if (executor.isClosed()) {
-            withContext(NonCancellable) { lease.release() }
-            throw CancellationException("video client closed")
+        releaseLeaseOnFailure(lease) {
+            currentCoroutineContext().ensureActive()
+            if (executor.isClosed()) {
+                throw CancellationException("video client closed")
+            }
+            currentCoroutineContext().ensureActive()
+            VideoSuperResolutionResult(
+                actualBackendId = selected.backend.backendId,
+                actualEngineFamily = selected.backend.engineFamily,
+                actualKind = selected.backend.kind,
+                fellBack = selected.fellBack,
+                output = lease,
+            )
         }
-        VideoSuperResolutionResult(
-            actualBackendId = selected.backend.backendId,
-            actualEngineFamily = selected.backend.engineFamily,
-            actualKind = selected.backend.kind,
-            fellBack = selected.fellBack,
-            output = lease,
-        )
+    }.let { result ->
+        releaseLeaseOnFailure(result.output) {
+            currentCoroutineContext().ensureActive()
+            result
+        }
     }
 
     /**
@@ -111,6 +121,26 @@ class VideoSuperResolutionClient(
 
     /** 关闭客户端并等待在途任务排空后依次释放所有后端；已交付的输出租约不受影响。 */
     override suspend fun close() = executor.close()
+
+    private suspend inline fun <R> releaseLeaseOnFailure(
+        lease: VideoOutputLease,
+        block: () -> R,
+    ): R = try {
+        block()
+    } catch (error: Throwable) {
+        val cleanupError = withContext(NonCancellable) {
+            try {
+                lease.release()
+                null
+            } catch (releaseError: Throwable) {
+                releaseError
+            }
+        }
+        if (cleanupError != null && cleanupError !== error) {
+            error.addSuppressed(cleanupError)
+        }
+        throw error
+    }
 
     companion object {
         /**

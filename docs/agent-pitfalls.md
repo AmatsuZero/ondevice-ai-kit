@@ -27,6 +27,22 @@ Kotlin 导出的帧租约协议把 ObjC 的 `release_` 导入为 Swift 的 `rele
 
 沙箱构建还出现 `missing Metal Toolchain`、找不到签名身份。先检查宿主构建，不据此更改项目配置或签名。最终宿主 Gradle 和 Xcode 标准构建成功，模拟器四项播放 UI 测试通过，独立验收包签名校验和 `devicectl` 安装成功。证据：`/private/tmp/odai-kn-gradle-graph-bte4570k/` 下的 `gradle-offline.log`、`official-ui.log`、`official-device.log` 及 `ios-presentation.txt`。
 
+## CMP iOS：更换验收 bundle ID 后核对 xctestrun 的 Runner（2026-12-23）
+
+同一 DerivedData 中切换 `ODAI_APP_BUNDLE_ID` 后，App 已用新 ID，生成的 `.xctestrun` 仍指向前一个 `TestHostBundleIdentifier`。设备实际跑了旧 Runner，文件选择断言指向另一个 worktree。更换 ID 时使用全新 DerivedData，在运行前核对 `.xctestrun` 的 Runner ID 和验收 App ID，再从 `.xcresult` 独立确认执行结果。隔离目录初次构建在 OpenVoice 下载步骤等待，旧日志保留。在隔离目录预置与 `demo/openvoice/prepare.py` 固定 SHA-256 匹配的三个本机缓存文件后完成标准构建。证据见[真机验收](validation/ios-videotoolbox-realtime-sr-20261223.md)。
+
+## Nexus：快照坐标可解析，但 API 落后于消费源码（2026-12-23）
+
+使用 `-PuseNexusRepo=true --refresh-dependencies` 匿名解析 `0.4.0-SNAPSHOT` 时，`kmp-video-android` 实际取到 `0.4.0-20261223.105145-5`。当前消费者在 `compileAndroidMain` 报 `Unresolved reference 'listBackendDescriptors'`。以远端 AAR 的 `classes.jar` 复核：该构建仍让 `listBackends()` 返回 `List<VideoBackendDescriptor>`。先以本次工作树的 staging 验证源码和依赖闭包，上传获准的新候选后再用受控版本重跑远端消费。保留远端 metadata、`javap` 和首错日志于 `/private/tmp/odai-closeout-verify-8ho_zmzz/`。
+
+## Kotlin 视频租约：释放失败时保留原取消异常（2026-12-23）
+
+Provider 可能在调用协程已取消时交回输出。直接进入 `isClosed()` 的 mutex 快路径时，Android 回归复现了结果被交付且租约仍待释放。另一个回归发现，释放异常抛出 `withContext(NonCancellable)` 后，Android 上接到的异常类型和消息相同，对象身份断言失败。先在 `NonCancellable` 块内捕获并返回释放异常，随后按身份判断能否附加为 suppressed error，最后重新抛出原异常。Android 和 iOS 测试验证了延迟释放一次、保留取消以及避免把异常附加到自身。首轮失败与最终通过日志分别为 `video-red.xml`、`video-green-first.xml` 和 `final-green.log`，见 `/private/tmp/odai-closeout-verify-8ho_zmzz/`。
+
+## VideoToolbox：匹配 FourCC 的缓冲区仍需满足会话属性（2026-12-23）
+
+iPhone 16 Pro Max / iOS 27.3.1 的 960×540 2× 会话选择 `420v`。直接用仅指定 IOSurface 和 FourCC 的 `420v` 测试帧，全部快速返回失败。应用实际使用系统的 source attributes 后，同样的 `420v` 输入成功 60/60。两组的两个平面行距同为 960 字节，系统属性还声明底部 4 个扩展像素。未单独归因给某个属性。CBridge 的 `420f` 转换路径已成功，验证其他原生 `420v` 调用者仍需覆盖实际缓冲区。证据见[真机验收](validation/ios-videotoolbox-realtime-sr-20261223.md)。
+
 ## 统一实时超分：异步打开完成与 CMP 按钮节点（2026-11-21）
 
 `CodecPlayer.open()` 只向内部 Handler 排队，配置异常也经 listener 异步返回；在调用返回后清除旧错误或用外围 try/catch 处理 codec 配置失败均不成立。当前 request/token 的 `format` 回调证明配置完成，再更新打开状态；打开阶段失败时单次重开 Direct Surface。Direct 原画回退可记为路由决定，但 `presentedBackend` 必须等待真实显示证据。同源失败→成功重开、保留增强请求→direct 回退、EOS 重播和 leave 均已用生产 session 的模拟器 instrumentation 验证；不据此证明真机性能。

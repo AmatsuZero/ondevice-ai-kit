@@ -1,6 +1,6 @@
 # OnDevice AI Kit — KMP SDK API 参考手册
 
-> 对应版本：`0.4.0-SNAPSHOT` / `0.4.0+`（Maven Group：`io.ondeviceai`）。所有签名均与 `kmp/*/src/commonMain` 源码严格一致。
+> 对应当前仓库源码（本地候选版本 `0.4.0-SNAPSHOT`，Maven Group `io.ondeviceai`）。签名以 `kmp/*/src/commonMain` 为准。
 
 ---
 
@@ -282,9 +282,9 @@ data class FrameSRStatus(
   - `fun registeredBackends(): List<CapabilityBackendInfo>`
   - `fun applyBackend(backendId: String?, generation: Long): Boolean`
 - **iOS `VideoToolbox` CBridge 与 Demo 切流**：
-  - `odai_realtime_sr_vt_supports_size(int32_t width, int32_t height): int32_t`（非正尺寸、模拟器、OS < 26 或不支持尺寸返回 `0`）
+  - `odai_realtime_sr_vt_supports_size(int32_t width, int32_t height): int32_t`（宽或高小于 2、模拟器、iOS < 26 或设备不支持的尺寸返回 `0`）
   - `OdaiVtRealtimeSRSession` 输入偏好像素格式已对齐为 `420f`（`kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`）
-  - 默认 iOS Demo（`demo/iosApp`）已切换为 SDK `IosMetalSpatialFrameSRBackend` / `IosMetalCunnyFrameSRBackend` / `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复实现 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal`、`PlaybackEnhancementSpatial.metal` 已删除（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）；iOS 26+ 真机 `VideoToolbox` 实时验证仍待执行。
+  - 默认 iOS Demo（`demo/iosApp`）已切换为 SDK `IosMetalSpatialFrameSRBackend` / `IosMetalCunnyFrameSRBackend` / `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复实现 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal`、`PlaybackEnhancementSpatial.metal` 已删除（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）。iPhone 16 Pro Max（iOS 27.3.1）上已验证 960×540 实时 2× 会话与上屏。设备选择 `420v` 时，CBridge 可将 Demo 的 `420f` 帧转换至会话输入缓冲池。见[真机验收记录](../validation/ios-videotoolbox-realtime-sr-20261223.md)。
 
 ---
 

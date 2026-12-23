@@ -114,6 +114,12 @@ class IosVideoToolboxFrameSRBackend(
     }
 
     override fun submit(frame: FrameBuffer, callback: (FrameBuffer?) -> Unit): Boolean {
+        stateLock.lock()
+        try {
+            if (closed || !prepared || inflight) return false
+        } finally {
+            stateLock.unlock()
+        }
         val validated = when (val inspection = IosFrameSRSupport.inspectBt709Nv12Frame(frame)) {
             is IosFrameValidation.Valid -> inspection
             is IosFrameValidation.Invalid -> return false
