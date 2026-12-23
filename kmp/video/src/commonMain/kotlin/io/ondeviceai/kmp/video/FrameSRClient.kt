@@ -119,7 +119,7 @@ class FrameSRClient(
 
     /**
      * 基于最近一次缓存的可用性快照诊断指定输入帧是否受支持；
-     * 调用前需至少调用过一次 [listBackends] 或 [isAvailable] 以刷新快照。
+     * 调用前需至少调用过一次 [listBackends]、[availableBackends] 或 [isAvailable] 以刷新快照。
      */
     fun diagnose(
         frame: FrameBuffer,

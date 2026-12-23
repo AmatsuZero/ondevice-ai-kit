@@ -14,6 +14,7 @@ import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -252,5 +253,85 @@ class SpeechClientTest {
         closeJob.join()
         assertEquals(1, tts.closeCount)
         assertEquals(1, asr.closeCount)
+    }
+
+    @Test
+    fun closePrioritizesCancellationExceptionOverOrdinaryFailureAndRetriesCancelledProvider() = runTest {
+        val tts = FakeTts(
+            backendId = "tts.fail",
+            status = CapabilityStatus.AVAILABLE,
+            onClose = { throw IllegalStateException("tts close failed") },
+        )
+        var asrAttempts = 0
+        val asr = FakeAsr(
+            backendId = "asr.cancel",
+            engineFamily = "system",
+            kind = CapabilityProviderKind.SYSTEM,
+            transcript = "hi",
+            onClose = {
+                asrAttempts += 1
+                if (asrAttempts == 1) {
+                    throw CancellationException("asr close cancelled")
+                }
+            },
+        )
+        val client = SpeechClient(ttsBackends = listOf(tts), asrBackends = listOf(asr))
+
+        val cancelled = assertFailsWith<CancellationException> { client.close() }
+        assertEquals("asr close cancelled", cancelled.message)
+        assertEquals(1, tts.closeCount)
+        assertEquals(1, asr.closeCount)
+
+        client.close()
+        assertEquals(1, tts.closeCount)
+        assertEquals(2, asr.closeCount)
+
+        client.close()
+        assertEquals(1, tts.closeCount)
+        assertEquals(2, asr.closeCount)
+
+        var ttsAttempts = 0
+        val cancellingTts = FakeTts(
+            backendId = "tts.cancel",
+            status = CapabilityStatus.AVAILABLE,
+            onClose = {
+                ttsAttempts += 1
+                if (ttsAttempts == 1) {
+                    throw CancellationException("tts close cancelled")
+                }
+            },
+        )
+        val failingAsr = FakeAsr(
+            backendId = "asr.fail",
+            engineFamily = "system",
+            kind = CapabilityProviderKind.SYSTEM,
+            transcript = "hi",
+            onClose = { throw IllegalStateException("asr close failed") },
+        )
+        val reverseClient = SpeechClient(ttsBackends = listOf(cancellingTts), asrBackends = listOf(failingAsr))
+
+        val reverseCancelled = assertFailsWith<CancellationException> { reverseClient.close() }
+        assertEquals("tts close cancelled", reverseCancelled.message)
+        assertEquals(1, cancellingTts.closeCount)
+        assertEquals(1, failingAsr.closeCount)
+
+        reverseClient.close()
+        assertEquals(2, cancellingTts.closeCount)
+        assertEquals(1, failingAsr.closeCount)
+    }
+
+    @Test
+    fun closeIsIdempotentAcrossRepeatedCallsForBothProviders() = runTest {
+        val tts = FakeTts("tts.ready", CapabilityStatus.AVAILABLE)
+        val asr = FakeAsr("asr.ready", "system", CapabilityProviderKind.SYSTEM, "hi")
+        val client = SpeechClient(ttsBackends = listOf(tts), asrBackends = listOf(asr))
+
+        client.close()
+        client.close()
+
+        assertEquals(1, tts.closeCount)
+        assertEquals(1, asr.closeCount)
+        assertFailsWith<OnDeviceAIError.Closed> { client.speak(SpeechTtsRequest("hello", "en-US")) }
+        assertFailsWith<OnDeviceAIError.Closed> { client.recognize(SpeechAsrRequest("en-US")) }
     }
 }

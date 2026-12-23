@@ -1,6 +1,6 @@
 # OnDevice AI Kit — SDK 架构设计
 
-> 适用范围：零 Swift 胶水 KMP SDK（`io.ondeviceai:kmp-*`，版本 `0.4.0-SNAPSHOT` / `0.4.0+`）及底层 Android / Apple 原生实现。
+> 适用范围为当前仓库的零 Swift 胶水 KMP SDK（`io.ondeviceai:kmp-*`，本地候选版本 `0.4.0-SNAPSHOT`）及底层 Android / Apple 原生实现。
 
 ## 1. 设计目标与核心原则
 
@@ -111,7 +111,7 @@ flowchart LR
 - **单一符号归属原则**：`ODAIKitCore.o` 仅归属于 `libODAIKitCoreCBridge.a`（由 `:kmp:kmp-core` 携带），其余 7 个能力静态库均以 `-I modules` 动态引用其 `.swiftmodule`，绝不重复打包 `ODAIKitCore` 目标文件，确保多模块组合链接零重复符号。
 - **Swift 兼容性库剥离**：所有 CBridge 编译均传入 `-runtime-compatibility-version none`，消除 `__swift_FORCE_LOAD_$_swiftCompatibility56` 未定义符号问题，支持 Kotlin/Native `iosSimulatorArm64Test` 与 Xcode 16+/27 直接链接。
 - **重要集成边界**：若业务 iOS 工程已通过 KMP SDK 消费 `io.ondeviceai:kmp-*`，**请勿同时通过 SwiftPM 链接同名 `ODAIKitCore` / `ODAIKitVideo` 等包**，否则静态库中的同名 Swift 模块会产生重复符号冲突（仓库内统一 Demo `demo/iosApp` 已验证全量移除 SwiftPM `ODAIKit*`，仅链接 `ODAIKitDemo.framework` 即可双架构编译通过）。
-- **iOS Demo 播放超分切流**：默认 `demo/iosApp`（通过 `demo/shared` 的 `createIosPlaybackFrameSRClient`）已切至 SDK 逐帧后端 `IosMetalSpatialFrameSRBackend`、`IosMetalCunnyFrameSRBackend` 与 `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复的 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal` 与 `PlaybackEnhancementSpatial.metal` 已删除，仅保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`。`VideoToolbox` CBridge 已对齐 `420f`（`kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`）并新增 `odai_realtime_sr_vt_supports_size(width, height)`；iOS 26+ 真机 `VideoToolbox` 实时 2× 仍待真机验收。
+- **iOS Demo 播放超分切流**：默认 `demo/iosApp`（通过 `demo/shared` 的 `createIosPlaybackFrameSRClient`）已切至 SDK 逐帧后端 `IosMetalSpatialFrameSRBackend`、`IosMetalCunnyFrameSRBackend` 与 `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复的 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal` 与 `PlaybackEnhancementSpatial.metal` 已删除，仅保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`。`VideoToolbox` CBridge 已对齐 `420f`（`kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`）并新增 `odai_realtime_sr_vt_supports_size(width, height)`。iPhone 16 Pro Max（iOS 27.3.1）上的 960×540 2× 会话实际使用 `420v`，并通过 CBridge 转换 Demo 的 `420f` 输入。默认 Demo 的三种增强后端均有 Metal 上屏回执，详见[真机验收记录](../validation/ios-videotoolbox-realtime-sr-20261223.md)。
 
 ---
 

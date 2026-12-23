@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -340,5 +341,64 @@ class CapabilityExecutorTest {
         assertEquals(1, first.closeCount)
         assertEquals(1, second.closeCount)
         assertTrue(secondCompleted)
+    }
+
+    @Test
+    fun backendReturnsRegisteredProviderAndRejectsUnknownId() {
+        val shader = FakeProvider(backendId = "shader", kind = CapabilityProviderKind.SHADER)
+        val model = FakeProvider(backendId = "model", kind = CapabilityProviderKind.MODEL)
+        val executor = CapabilityExecutor(
+            capabilityName = "test-cap",
+            backends = listOf(shader, model),
+        )
+
+        assertSame(shader, executor.backend("shader"))
+        assertSame(model, executor.backend("model"))
+        val missing = assertFailsWith<OnDeviceAIError.BackendNotRegistered> {
+            executor.backend("missing")
+        }
+        assertEquals("missing", missing.backendId)
+    }
+
+    @Test
+    fun requiresModelAssetsMatchesProviderKindAndAvailabilityInfo() = runTest {
+        val shader = FakeProvider(backendId = "shader", kind = CapabilityProviderKind.SHADER)
+        val system = FakeProvider(backendId = "system", kind = CapabilityProviderKind.SYSTEM)
+        val model = FakeProvider(backendId = "model", kind = CapabilityProviderKind.MODEL)
+        val executor = CapabilityExecutor(
+            capabilityName = "test-cap",
+            backends = listOf(shader, system, model),
+        )
+
+        assertFalse(shader.requiresModelAssets)
+        assertFalse(system.requiresModelAssets)
+        assertTrue(model.requiresModelAssets)
+
+        val infosById = executor.listBackends().associateBy { it.backendId }
+        assertFalse(infosById.getValue("shader").requiresModelAssets)
+        assertFalse(infosById.getValue("system").requiresModelAssets)
+        assertTrue(infosById.getValue("model").requiresModelAssets)
+    }
+
+    @Test
+    fun isClosedAndEnsureOpenReflectLifecycleState() = runTest {
+        val provider = FakeProvider(backendId = "avail")
+        val executor = CapabilityExecutor(
+            capabilityName = "test-cap",
+            backends = listOf(provider),
+        )
+
+        assertFalse(executor.isClosed())
+        executor.ensureOpen()
+
+        executor.markClosed()
+        assertTrue(executor.isClosed())
+        assertFailsWith<OnDeviceAIError.Closed> { executor.ensureOpen() }
+        assertEquals(0, provider.closeCount)
+
+        executor.close()
+        assertTrue(executor.isClosed())
+        assertFailsWith<OnDeviceAIError.Closed> { executor.ensureOpen() }
+        assertEquals(1, provider.closeCount)
     }
 }

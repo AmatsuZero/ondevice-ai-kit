@@ -13,7 +13,10 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withContext
 
@@ -82,35 +85,103 @@ class VideoSuperResolutionClient(
         }
 
         val lease = provider.process(request, onProgress)
-        if (executor.isClosed()) {
-            withContext(NonCancellable) { lease.release() }
-            throw CancellationException("video client closed")
+        releaseLeaseOnFailure(lease) {
+            currentCoroutineContext().ensureActive()
+            if (executor.isClosed()) {
+                throw CancellationException("video client closed")
+            }
+            currentCoroutineContext().ensureActive()
+            VideoSuperResolutionResult(
+                actualBackendId = selected.backend.backendId,
+                actualEngineFamily = selected.backend.engineFamily,
+                actualKind = selected.backend.kind,
+                fellBack = selected.fellBack,
+                output = lease,
+            )
         }
-        VideoSuperResolutionResult(
-            actualBackendId = selected.backend.backendId,
-            actualEngineFamily = selected.backend.engineFamily,
-            actualKind = selected.backend.kind,
-            fellBack = selected.fellBack,
-            output = lease,
-        )
+    }.let { result ->
+        releaseLeaseOnFailure(result.output) {
+            currentCoroutineContext().ensureActive()
+            result
+        }
     }
 
     /**
      * 以 Kotlin [Flow] 形式流式返回处理进度 [VideoSuperResolutionEvent.Progress] 与最终结果
      * [VideoSuperResolutionEvent.Completed]。
+     *
+     * 冷流：每次收集启动一次处理。仅进度经内部通道转发；携带文件租约的
+     * [VideoSuperResolutionEvent.Completed] 不经缓冲，直接调用收集方的 `emit` 移交。
+     * - 移交前若收集被取消、失败，或因 `first` / `take` 在进度阶段提前结束，已产出的
+     *   `result.output` 自动释放一次，原异常对象原样抛出。
+     * - 自调用收集方 `emit` 起所有权移交收集方，须由其调用 `result.output.release()`；
+     *   此后即使收集方抛出异常，本流也不会再释放。
+     * - 若调用方在下游叠加 `buffer`、`conflate`、`flowOn`、`shareIn`、`produceIn` 等缓冲或切换操作符，
+     *   或经 `flow { emitAll(...) }` 再次包装，结果进入该层即视为已移交；该层在交付前取消或截断时，
+     *   须由调用方排空并释放已缓冲租约，本流无法回收。
      */
     fun processAsFlow(
         request: VideoSuperResolutionRequest,
         preference: BackendPreference = BackendPreference.Auto,
-    ): Flow<VideoSuperResolutionEvent> = channelFlow {
-        val result = process(request, preference) { progress ->
-            trySend(VideoSuperResolutionEvent.Progress(progress))
+    ): Flow<VideoSuperResolutionEvent> = object : Flow<VideoSuperResolutionEvent> {
+        // 直接实现 Flow，避免 flow {} 的 SafeCollector 在移交点再次 ensureActive() 而遗弃租约。
+        // 代价：Flow 文档声明该接口对第三方继承不保证稳定，升级 kotlinx.coroutines 时需复核；
+        // 本实现仅在收集协程（及 channelFlow 的结构化子作用域）内顺序发射，并原样重抛下游异常，
+        // 满足上下文保持与异常透明约定。
+        override suspend fun collect(collector: FlowCollector<VideoSuperResolutionEvent>) {
+            var pendingResult: VideoSuperResolutionResult? = null
+            try {
+                channelFlow<VideoSuperResolutionEvent.Progress> {
+                    pendingResult = process(request, preference) { progress ->
+                        trySend(VideoSuperResolutionEvent.Progress(progress))
+                    }
+                }.collect(collector)
+                val result = checkNotNull(pendingResult) {
+                    "Video super-resolution completed without a result"
+                }
+                currentCoroutineContext().ensureActive()
+                pendingResult = null
+                collector.emit(VideoSuperResolutionEvent.Completed(result))
+            } catch (error: Throwable) {
+                val undelivered = pendingResult
+                pendingResult = null
+                if (undelivered != null) {
+                    releaseLeaseSuppressing(undelivered.output, error)
+                }
+                throw error
+            }
         }
-        send(VideoSuperResolutionEvent.Completed(result))
     }
 
     /** 关闭客户端并等待在途任务排空后依次释放所有后端；已交付的输出租约不受影响。 */
     override suspend fun close() = executor.close()
+
+    private suspend inline fun <R> releaseLeaseOnFailure(
+        lease: VideoOutputLease,
+        block: () -> R,
+    ): R = try {
+        block()
+    } catch (error: Throwable) {
+        releaseLeaseSuppressing(lease, error)
+        throw error
+    }
+
+    private suspend fun releaseLeaseSuppressing(
+        lease: VideoOutputLease,
+        primaryError: Throwable,
+    ) {
+        val cleanupError = withContext(NonCancellable) {
+            try {
+                lease.release()
+                null
+            } catch (releaseError: Throwable) {
+                releaseError
+            }
+        }
+        if (cleanupError != null && cleanupError !== primaryError) {
+            primaryError.addSuppressed(cleanupError)
+        }
+    }
 
     companion object {
         /**

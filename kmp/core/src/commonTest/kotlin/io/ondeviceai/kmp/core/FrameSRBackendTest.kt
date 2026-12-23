@@ -8,6 +8,7 @@ package io.ondeviceai.kmp.core
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FrameSRBackendTest {
@@ -96,9 +97,15 @@ class FrameSRBackendTest {
     }
 
     @Test
-    fun fakeBackendImplementsCapabilityBackendProvider() {
+    fun fakeBackendImplementsCapabilityBackendProvider() = runTest {
         val backend: FrameSRBackend = FakeBackend()
-        assertTrue(backend is CapabilityBackendProvider)
-        assertEquals("test", backend.engineFamily)
+        val provider: CapabilityBackendProvider = backend
+        assertEquals("fake.sr", provider.backendId)
+        assertEquals("test", provider.engineFamily)
+        assertEquals(CapabilityProviderKind.SHADER, provider.kind)
+        assertFalse(provider.requiresModelAssets)
+        val availability = provider.availability()
+        assertEquals(CapabilityStatus.AVAILABLE, availability.status)
+        assertFalse(availability.requiresModelAssets)
     }
 }

@@ -94,7 +94,6 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
   }
 
   let view: MTKView
-  private let device: MTLDevice
   private let queue: MTLCommandQueue
   private let pipeline: MTLRenderPipelineState
   private let bgraPipeline: MTLRenderPipelineState
@@ -136,7 +135,6 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
     var cache: CVMetalTextureCache?
     guard CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess, let cache
     else { return nil }
-    self.device = device
     self.queue = queue
     self.pipeline = pipeline
     self.bgraPipeline = bgraPipeline
@@ -204,7 +202,7 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
         }
         guard error == nil, let backends else {
           session.isProbing = false
-          session.performCloseIfNeeded()
+          session.requestClose()
           return
         }
         let availableIds = Set(backends.map(\.backendId))
@@ -215,7 +213,7 @@ final class PlaybackEnhancementMetalRenderer: NSObject, MTKViewDelegate {
         }
         guard !candidates.isEmpty else {
           session.isProbing = false
-          session.performCloseIfNeeded()
+          session.requestClose()
           return
         }
         session.pendingProbes = candidates.count
