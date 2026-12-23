@@ -448,11 +448,13 @@ bash scripts/verify-kmp-sdk.sh
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 ```
 
-### 6.3 上传至 UGreen 私有 Nexus
+### 6.3 视频后端查询迁移与发布
 
-从旧版迁移时，`VideoSuperResolutionClient.listBackends()` 的返回类型由 `List<VideoBackendDescriptor>` 改为 `List<CapabilityBackendInfo>`。读取 `supportedScaleFactors` 或 `supportedAudioPolicies` 的调用改用 `listBackendDescriptors()`。仅查看可用性时可继续调用 `listBackends()`，直接读取 `CapabilityBackendInfo` 属性。客户端须随 SDK 更新重新编译。
+从仍返回 `List<VideoBackendDescriptor>` 的版本升级时（例如 Android 快照 `0.4.0-20261223.105145-5`），`VideoSuperResolutionClient.listBackends()` 改为返回 `List<CapabilityBackendInfo>`。读取 `supportedScaleFactors` 或 `supportedAudioPolicies` 的调用改用 `listBackendDescriptors()`。仅查看可用性时可继续调用 `listBackends()`，直接读取 `CapabilityBackendInfo` 属性。客户端须随 SDK 更新重新编译。
 
-发布该 API 变更时使用新的正式版本号，并在发布说明中记录迁移步骤。上传后对该版本重跑 6.4 的独立消费验证。
+`0.4.0-SNAPSHOT` 用于滚动联调。使用者刷新依赖前应同步迁移源码。正式发布使用新的版本号，并在发布说明中记录迁移步骤。已发布正式版本不可覆盖。上传后对该版本重跑 6.4 的独立消费验证。
+
+GitLab `main` 流水线提供手动 `publish-kmp-nexus` 作业，启动时传入 `ODAI_SDK_VERSION`，由 CI 注入受保护的上传凭据。
 
 ```sh
 # 上传凭据必须由运行环境通过环境变量注入；不要写入仓库、文档或命令历史。

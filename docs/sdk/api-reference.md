@@ -284,6 +284,7 @@ data class FrameSRStatus(
 - **iOS `VideoToolbox` CBridge 与 Demo 切流**：
   - `odai_realtime_sr_vt_supports_size(int32_t width, int32_t height): int32_t`（宽或高小于 2、模拟器、iOS < 26 或设备不支持的尺寸返回 `0`）
   - `OdaiVtRealtimeSRSession` 输入偏好像素格式已对齐为 `420f`（`kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`）
+  - 输入与会话格式相同时，直接提交的 NV12 缓冲区还须符合系统的 source pixel-buffer attributes，包括设备要求的扩展像素。输入与会话格式不同时，CBridge 使用会话输入池转换。
   - 默认 iOS Demo（`demo/iosApp`）已切换为 SDK `IosMetalSpatialFrameSRBackend` / `IosMetalCunnyFrameSRBackend` / `IosVideoToolboxFrameSRBackend(frameTimeoutMs = 18)`；重复实现 `PlaybackEnhancementSR.swift`、`PlaybackEnhancementSystemSR.swift`、`PlaybackEnhancementCuNNy.metal`、`PlaybackEnhancementSpatial.metal` 已删除（保留 `PlaybackEnhancementShaders.metal` 与 `RealtimeSRNotices/`）。iPhone 16 Pro Max（iOS 27.3.1）上已验证 960×540 实时 2× 会话与上屏。设备选择 `420v` 时，CBridge 可将 Demo 的 `420f` 帧转换至会话输入缓冲池。见[真机验收记录](../validation/ios-videotoolbox-realtime-sr-20261223.md)。
 
 ---

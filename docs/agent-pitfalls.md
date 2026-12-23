@@ -43,6 +43,10 @@ Provider 可能在调用协程已取消时交回输出。直接进入 `isClosed(
 
 iPhone 16 Pro Max / iOS 27.3.1 的 960×540 2× 会话选择 `420v`。直接用仅指定 IOSurface 和 FourCC 的 `420v` 测试帧，全部快速返回失败。应用实际使用系统的 source attributes 后，同样的 `420v` 输入成功 60/60。两组的两个平面行距同为 960 字节，系统属性还声明底部 4 个扩展像素。未单独归因给某个属性。CBridge 的 `420f` 转换路径已成功，验证其他原生 `420v` 调用者仍需覆盖实际缓冲区。证据见[真机验收](validation/ios-videotoolbox-realtime-sr-20261223.md)。
 
+## Kotlin 视频 Flow：取消会丢弃缓冲中的文件租约（2026-12-24）
+
+进度收集暂停时，`channelFlow` 可以先把 `Completed` 放入缓冲。此时取消收集或在进度阶段 `take(1)`，原实现会丢弃未交付文件租约。仅包裹 `send` 无法回收已入队的结果。通道只传进度，等待生产协程退出后将 `Completed` 直接交给收集方。收集若在移交前结束，由 SDK 释放租约。移交后由收集方释放。候选测试的进度字段为 `completedFrames`。恢复编译后两项回归在旧实现断言释放次数失败，在修复版 Android 和 iOS 均通过。证据见 `/private/tmp/odai-agy-video-flow-lease-v4l39cs7/`。
+
 ## 统一实时超分：异步打开完成与 CMP 按钮节点（2026-11-21）
 
 `CodecPlayer.open()` 只向内部 Handler 排队，配置异常也经 listener 异步返回；在调用返回后清除旧错误或用外围 try/catch 处理 codec 配置失败均不成立。当前 request/token 的 `format` 回调证明配置完成，再更新打开状态；打开阶段失败时单次重开 Direct Surface。Direct 原画回退可记为路由决定，但 `presentedBackend` 必须等待真实显示证据。同源失败→成功重开、保留增强请求→direct 回退、EOS 重播和 leave 均已用生产 session 的模拟器 instrumentation 验证；不据此证明真机性能。

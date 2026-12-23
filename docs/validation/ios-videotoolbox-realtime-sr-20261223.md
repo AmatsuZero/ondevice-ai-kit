@@ -65,6 +65,12 @@ VideoToolbox 在这轮的回退较多。记录未收集每帧回退原因或源�
 
 宿主运行 Gradle `projects` 并同时启用三个插件开关，确认三个可选模块均出现在项目图中。默认发布演练的 staging 清单未包含三个插件。
 
+## 独立审阅
+
+agy 的 Claude Opus 5.5 对 P2 源码进行了独立审阅。审阅确认尺寸检查、空闲会话关闭及 `process()` 租约释放路径，提出了 `processAsFlow()` 未消费结果的租约、VideoToolbox 同格式缓冲区条件和滚动快照迁移说明三项。审阅仅基于提供的源码。上文的真机回执、Demo 构建、报告链接和参考源码引用由本机验收复核。
+
+已补齐同格式缓冲区和滚动快照说明。`processAsFlow()` 现在通过内部通道传递进度，结果租约直接移交收集方。进度阶段取消或提前结束时，已生成的租约由 SDK 释放。两项回归在旧实现复现租约未释放，修复后通过。最终视频模块通过 Android 27/27、iOS 模拟器 28/28。回归日志见 `/private/tmp/odai-agy-video-flow-lease-v4l39cs7/`。
+
 ## Nexus 远端消费
 
 2026 年 12 月 23 日，正式仓的 `kmp-video` metadata 列出的正式版是 `0.2.0`。匿名远端消费命令使用 `-PuseNexusRepo=true -PodaiSdkVersion=0.4.0-SNAPSHOT --refresh-dependencies`，解析到 Android 变体 `0.4.0-20261223.105145-5`。该 AAR 仍暴露旧版 `listBackends(): List<VideoBackendDescriptor>`，导致当前消费者在 `compileAndroidMain` 报 `Unresolved reference 'listBackendDescriptors'`。远端验证需使用含本轮变更的发布候选，并重跑 Android 宿主测试、iOS 模拟器测试和两种 arm64 framework 链接。

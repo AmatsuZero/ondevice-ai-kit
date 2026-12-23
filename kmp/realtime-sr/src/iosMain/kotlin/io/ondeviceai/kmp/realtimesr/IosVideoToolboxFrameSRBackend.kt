@@ -40,8 +40,10 @@ import kotlin.coroutines.suspendCoroutine
  * Runs 2× low-latency super-resolution via Apple VideoToolbox (`VTFrameProcessor`) on iOS 26+ devices.
  *
  * Input must be an IOSurface-backed NV12 `CVPixelBuffer` (420v or 420f) with an explicit BT.709
- * matrix attachment and even dimensions in `[2..4096]`. Output is an owned IOSurface-backed BGRA
- * `CVPixelBuffer` with the input frame's timestamp.
+ * matrix attachment and even dimensions in `[2..4096]`. A buffer passed directly to VideoToolbox
+ * must also meet the session's source pixel-buffer attributes, including any required padding.
+ * The bridge converts input when its pixel format differs from the session format. Output is an
+ * owned IOSurface-backed BGRA `CVPixelBuffer` with the input frame's timestamp.
  */
 class IosVideoToolboxFrameSRBackend(
     private val frameTimeoutMs: Int = DEFAULT_FRAME_TIMEOUT_MS,
