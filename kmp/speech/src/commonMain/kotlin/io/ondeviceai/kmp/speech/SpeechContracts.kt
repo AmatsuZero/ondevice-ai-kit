@@ -5,7 +5,8 @@
 
 package io.ondeviceai.kmp.speech
 
-import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 
 /**
@@ -56,12 +57,12 @@ data class SpeechTtsPayload(
  * @property voiceId 实际使用的音色 ID（可选）。
  */
 data class SpeechTtsResult(
-    val actualBackendId: String,
-    val actualEngineFamily: String,
-    val actualKind: CapabilityProviderKind,
-    val fellBack: Boolean,
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
     val voiceId: String? = null,
-)
+) : CapabilityExecutionMetadata
 
 /**
  * 语音识别（ASR）请求参数。
@@ -101,67 +102,29 @@ data class SpeechAsrPayload(
  * @property confidence 置信度（可选）。
  */
 data class SpeechAsrResult(
-    val actualBackendId: String,
-    val actualEngineFamily: String,
-    val actualKind: CapabilityProviderKind,
-    val fellBack: Boolean,
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
     val transcript: String,
     val confidence: Float? = null,
-)
+) : CapabilityExecutionMetadata
 
 /**
  * 可插拔的语音合成（TTS）后端 SPI。
  */
-interface SpeechTtsBackendProvider {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 跨平台引擎家族名。 */
-    val engineFamily: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
-    /** 是否依赖外部模型资产；默认对 [CapabilityProviderKind.MODEL] 为 `true`。 */
-    val requiresModelAssets: Boolean
-        get() = kind == CapabilityProviderKind.MODEL
-
-    /** 查询后端当前可用性。 */
-    suspend fun availability(): CapabilityBackendInfo
-
+interface SpeechTtsBackendProvider : CapabilityBackendProvider {
     /** 执行一次语音合成播报。 */
     suspend fun speak(request: SpeechTtsRequest): SpeechTtsPayload
-
-    /** 关闭后端并等待底层任务排空。 */
-    suspend fun close()
 }
 
 /**
  * 可插拔的语音识别（ASR）后端 SPI。
  */
-interface SpeechAsrBackendProvider {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 跨平台引擎家族名。 */
-    val engineFamily: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
-    /** 是否依赖外部模型资产；默认对 [CapabilityProviderKind.MODEL] 为 `true`。 */
-    val requiresModelAssets: Boolean
-        get() = kind == CapabilityProviderKind.MODEL
-
-    /** 查询后端当前可用性。 */
-    suspend fun availability(): CapabilityBackendInfo
-
+interface SpeechAsrBackendProvider : CapabilityBackendProvider {
     /** 执行一次文件或实时麦克风语音识别。 */
     suspend fun recognize(request: SpeechAsrRequest): SpeechAsrPayload
 
     /** 主动结束当前实时麦克风采集并等待最终识别结果输出（默认空实现）。 */
     suspend fun finishMicrophone() {}
-
-    /** 关闭后端并等待底层任务排空。 */
-    suspend fun close()
 }

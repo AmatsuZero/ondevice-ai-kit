@@ -9,9 +9,13 @@ import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.BackendResolution
 import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIError
+import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,12 +29,15 @@ class FaceDetectionClientTest {
         override val backendId: String,
         override val engineFamily: String,
         override val kind: CapabilityProviderKind,
+        private val status: CapabilityStatus = CapabilityStatus.AVAILABLE,
+        private val unavailableReason: UnavailableReason? = null,
     ) : FaceBackendProvider {
         override suspend fun availability() = CapabilityBackendInfo(
             backendId = backendId,
             engineFamily = engineFamily,
             kind = kind,
-            status = CapabilityStatus.AVAILABLE,
+            status = status,
+            unavailableReason = unavailableReason,
         )
 
         override suspend fun detect(request: FaceDetectionRequest) = FaceDetectionPayload(
@@ -75,6 +82,53 @@ class FaceDetectionClientTest {
         val selected = BackendResolver.resolve(client.listBackends(), systemPreference)
         assertIs<BackendResolution.Selected>(selected)
         assertEquals("apple.vision.face", selected.backend.backendId)
+
+        client.close()
+    }
+
+    @Test
+    fun conformsToUnifiedCapabilityProtocols() = runTest {
+        val provider = FakeFaceBackend("apple.vision.face", "vision", CapabilityProviderKind.SYSTEM)
+        val client = FaceDetectionClient(listOf(provider))
+        val result = client.detect(FaceDetectionRequest("/tmp/a.jpg"))
+
+        val providerAsAny: Any = provider
+        val clientAsAny: Any = client
+        val resultAsAny: Any = result
+        assertTrue(providerAsAny is CapabilityBackendProvider)
+        assertTrue(clientAsAny is CapabilityClient)
+        assertTrue(resultAsAny is CapabilityExecutionMetadata)
+
+        client.close()
+    }
+
+    @Test
+    fun listBackendsRetainsUnavailableWhileAvailableBackendsFiltersOnlyAvailable() = runTest {
+        val available = FakeFaceBackend("apple.vision.face", "vision", CapabilityProviderKind.SYSTEM)
+        val unavailable = FakeFaceBackend(
+            backendId = "android.face.unavailable",
+            engineFamily = "unavailable",
+            kind = CapabilityProviderKind.SYSTEM,
+            status = CapabilityStatus.UNAVAILABLE,
+            unavailableReason = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val requiresAssets = FakeFaceBackend(
+            backendId = "android.mlkit.face.unbundled",
+            engineFamily = "mlkit",
+            kind = CapabilityProviderKind.MODEL,
+            status = CapabilityStatus.REQUIRES_ASSETS,
+            unavailableReason = UnavailableReason.MISSING_ASSETS,
+        )
+        val client = FaceDetectionClient(listOf(available, unavailable, requiresAssets))
+
+        assertEquals(
+            listOf("apple.vision.face", "android.face.unavailable", "android.mlkit.face.unbundled"),
+            client.listBackends().map { it.backendId },
+        )
+        assertEquals(
+            listOf("apple.vision.face"),
+            client.availableBackends().map { it.backendId },
+        )
 
         client.close()
     }

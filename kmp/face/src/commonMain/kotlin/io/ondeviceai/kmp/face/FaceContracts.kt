@@ -5,7 +5,8 @@
 
 package io.ondeviceai.kmp.face
 
-import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 
 /**
@@ -92,36 +93,17 @@ data class FaceDetectionResult(
     val frameId: String,
     val orientedWidth: Int,
     val orientedHeight: Int,
-    val actualBackendId: String,
-    val actualEngineFamily: String,
-    val actualKind: CapabilityProviderKind,
-    val fellBack: Boolean,
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
     val faces: List<FaceObservation>,
-)
+) : CapabilityExecutionMetadata
 
 /**
  * 可插拔的人脸检测后端 SPI。
  */
-interface FaceBackendProvider {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 跨平台引擎家族名（如 `"vision"`、`"mlkit"`）。 */
-    val engineFamily: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
-    /** 是否依赖外部导入的模型资产；默认对 [CapabilityProviderKind.MODEL] 为 `true`。 */
-    val requiresModelAssets: Boolean
-        get() = kind == CapabilityProviderKind.MODEL
-
-    /** 查询后端当前可用性。 */
-    suspend fun availability(): CapabilityBackendInfo
-
+interface FaceBackendProvider : CapabilityBackendProvider {
     /** 执行单图人脸检测。 */
     suspend fun detect(request: FaceDetectionRequest): FaceDetectionPayload
-
-    /** 关闭后端并等待底层资源释放。 */
-    suspend fun close()
 }

@@ -9,9 +9,13 @@ import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.BackendResolution
 import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIError
+import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -26,9 +30,18 @@ class MultimodalClientTest {
         override val backendId: String,
         override val engineFamily: String,
         override val supportsVideo: Boolean,
+        private val status: CapabilityStatus = CapabilityStatus.AVAILABLE,
+        private val unavailableReason: UnavailableReason? = null,
     ) : MultimodalBackendProvider {
         override val kind = CapabilityProviderKind.MODEL
-        override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, CapabilityStatus.AVAILABLE, requiresModelAssets = true)
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = engineFamily,
+            kind = kind,
+            status = status,
+            unavailableReason = unavailableReason,
+            requiresModelAssets = true,
+        )
         override suspend fun generateImage(request: MultimodalImageRequest, onUpdate: ((MultimodalTextUpdate) -> Unit)?): MultimodalTextPayload {
             onUpdate?.invoke(MultimodalTextUpdate(0, "partial"))
             return MultimodalTextPayload("final:$backendId", MultimodalModelIdentity("m", "r1", "rt1"))
@@ -78,6 +91,53 @@ class MultimodalClientTest {
         val selected = BackendResolver.resolve(client.listBackends(), videoPreference)
         assertIs<BackendResolution.Selected>(selected)
         assertEquals("wemm.video-2b", selected.backend.backendId)
+
+        client.close()
+    }
+
+    @Test
+    fun conformsToUnifiedCapabilityProtocols() = runTest {
+        val provider = FakeVlm("mlx.smolvlm2-500m", "smolvlm2", supportsVideo = false)
+        val client = MultimodalClient(listOf(provider))
+        val result = client.generateImage(MultimodalImageRequest("/tmp/a.jpg", "describe"))
+
+        val providerAsAny: Any = provider
+        val clientAsAny: Any = client
+        val resultAsAny: Any = result
+        assertTrue(providerAsAny is CapabilityBackendProvider)
+        assertTrue(clientAsAny is CapabilityClient)
+        assertTrue(resultAsAny is CapabilityExecutionMetadata)
+
+        client.close()
+    }
+
+    @Test
+    fun listBackendsRetainsUnavailableWhileAvailableBackendsFiltersOnlyAvailable() = runTest {
+        val available = FakeVlm("mlx.smolvlm2-500m", "smolvlm2", supportsVideo = false)
+        val unavailable = FakeVlm(
+            backendId = "vlm.unavailable",
+            engineFamily = "unavailable",
+            supportsVideo = false,
+            status = CapabilityStatus.UNAVAILABLE,
+            unavailableReason = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val requiresAssets = FakeVlm(
+            backendId = "wemm.video-2b",
+            engineFamily = "wemm",
+            supportsVideo = true,
+            status = CapabilityStatus.REQUIRES_ASSETS,
+            unavailableReason = UnavailableReason.MISSING_ASSETS,
+        )
+        val client = MultimodalClient(listOf(available, unavailable, requiresAssets))
+
+        assertEquals(
+            listOf("mlx.smolvlm2-500m", "vlm.unavailable", "wemm.video-2b"),
+            client.listBackends().map { it.backendId },
+        )
+        assertEquals(
+            listOf("mlx.smolvlm2-500m"),
+            client.availableBackends().map { it.backendId },
+        )
 
         client.close()
     }

@@ -6,15 +6,15 @@
 package io.ondeviceai.kmp.identity
 
 import io.ondeviceai.kmp.core.BackendPreference
-import io.ondeviceai.kmp.core.BackendResolution
-import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
+import io.ondeviceai.kmp.core.CapabilityExecutor
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * 身份核验后端的校准状态。
@@ -91,44 +91,25 @@ data class IdentityVerificationPayload(
  * @property metric 分数度量名称（可选）。
  */
 data class IdentityVerificationResult(
-    val actualBackendId: String,
-    val actualEngineFamily: String,
-    val actualKind: CapabilityProviderKind,
-    val fellBack: Boolean,
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
     val outcome: IdentityVerificationOutcome,
     val score: Double? = null,
     val threshold: Double? = null,
     val metric: String? = null,
-)
+) : CapabilityExecutionMetadata
 
 /**
  * 可插拔的人脸身份与活体核验后端 SPI。
  */
-interface IdentityBackendProvider {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 跨平台引擎家族名。 */
-    val engineFamily: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
+interface IdentityBackendProvider : CapabilityBackendProvider {
     /** 后端当前校准状态；未校准后端将被门面层拒绝执行核验。 */
     val calibrationState: IdentityCalibrationState
 
-    /** 是否依赖外部模型资产；默认对 [CapabilityProviderKind.MODEL] 为 `true`。 */
-    val requiresModelAssets: Boolean
-        get() = kind == CapabilityProviderKind.MODEL
-
-    /** 查询后端当前可用性。 */
-    suspend fun availability(): CapabilityBackendInfo
-
     /** 执行一次身份核验请求。 */
     suspend fun verify(request: IdentityVerificationRequest): IdentityVerificationPayload
-
-    /** 关闭后端并释放底层资源。 */
-    suspend fun close()
 }
 
 internal expect fun platformIdentityDefaultCalibration(context: OnDeviceAIContext): IdentityCalibrationState
@@ -144,37 +125,29 @@ internal expect fun platformIdentityDefaultCalibration(context: OnDeviceAIContex
  */
 class IdentityClient(
     backends: List<IdentityBackendProvider> = emptyList(),
-    private val defaultBackendId: String? = null,
+    defaultBackendId: String? = null,
     private val platformCalibration: IdentityCalibrationState = IdentityCalibrationState.UNVERIFIED,
-) {
-    private val ordered = backends.toList()
-    private val map = backends.associateBy { it.backendId }
-    private val stateMutex = Mutex()
-    private var closed = false
-
-    init {
-        require(map.size == ordered.size) { "duplicate identity backendId" }
-        if (defaultBackendId != null) require(defaultBackendId in map) { "unknown defaultBackendId" }
-    }
+) : CapabilityClient {
+    private val executor = CapabilityExecutor("identity", backends, defaultBackendId)
 
     /** 当前客户端的有效校准状态；仅当存在已校准后端时报告 [IdentityCalibrationState.CALIBRATED]。 */
     val calibrationState: IdentityCalibrationState
-        get() = if (ordered.any { it.calibrationState == IdentityCalibrationState.CALIBRATED }) {
+        get() = if (executor.orderedBackends.any { it.calibrationState == IdentityCalibrationState.CALIBRATED }) {
             IdentityCalibrationState.CALIBRATED
         } else {
             platformCalibration
         }
 
     /** 实时查询所有已注册身份核验后端的可用性快照。 */
-    suspend fun listBackends(): List<CapabilityBackendInfo> {
-        ensureOpen()
-        return ordered.map { it.availability().also { ensureOpen() } }
-    }
+    override suspend fun listBackends(): List<CapabilityBackendInfo> = executor.listBackends()
+
+    /** 仅返回当前处于可用状态的身份核验后端快照。 */
+    override suspend fun availableBackends(): List<CapabilityBackendInfo> = executor.availableBackends()
 
     /** 判断指定 [preference] 下是否存在可用的身份核验后端。 */
-    suspend fun isAvailable(
-        preference: BackendPreference = BackendPreference.Auto,
-    ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
+    override suspend fun isAvailable(
+        preference: BackendPreference,
+    ): Boolean = executor.isAvailable(preference)
 
     /**
      * 执行一次 1:1 人脸身份核验。
@@ -188,21 +161,12 @@ class IdentityClient(
     suspend fun verify(
         request: IdentityVerificationRequest,
         preference: BackendPreference = BackendPreference.Auto,
-    ): IdentityVerificationResult {
-        ensureOpen()
-        val infos = ordered.map { it.availability() }
-        ensureOpen()
-        val selected = when (val res = BackendResolver.resolve(infos, preference, defaultBackendId)) {
-            is BackendResolution.Selected -> res
-            is BackendResolution.Rejected -> throw res.error
-            BackendResolution.FallbackOriginal -> throw OnDeviceAIError.BackendUnavailable("identity", UnavailableReason.UNSUPPORTED_DEVICE)
-        }
-        val provider = map.getValue(selected.backend.backendId)
+    ): IdentityVerificationResult = executor.execute(preference) { provider, selected ->
         if (provider.calibrationState != IdentityCalibrationState.CALIBRATED) {
             throw OnDeviceAIError.BackendUnavailable(provider.backendId, UnavailableReason.MISSING_ASSETS)
         }
         val payload = provider.verify(request)
-        return IdentityVerificationResult(
+        IdentityVerificationResult(
             actualBackendId = selected.backend.backendId,
             actualEngineFamily = selected.backend.engineFamily,
             actualKind = selected.backend.kind,
@@ -215,23 +179,7 @@ class IdentityClient(
     }
 
     /** 关闭客户端并依次释放所有已注册后端；可重复安全调用。 */
-    suspend fun close() {
-        val shouldClose = stateMutex.withLock {
-            if (closed) return@withLock false
-            closed = true
-            true
-        }
-        if (!shouldClose) return
-        var firstError: Throwable? = null
-        for (backend in ordered) {
-            try { backend.close() } catch (e: Throwable) { if (firstError == null) firstError = e }
-        }
-        firstError?.let { throw it }
-    }
-
-    private suspend fun ensureOpen() {
-        stateMutex.withLock { if (closed) throw OnDeviceAIError.Closed() }
-    }
+    override suspend fun close() = executor.close()
 
     companion object {
         /**

@@ -6,14 +6,10 @@
 package io.ondeviceai.kmp.speech
 
 import io.ondeviceai.kmp.core.BackendPreference
-import io.ondeviceai.kmp.core.BackendResolution
-import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityExecutor
 import io.ondeviceai.kmp.core.OnDeviceAIContext
-import io.ondeviceai.kmp.core.OnDeviceAIError
-import io.ondeviceai.kmp.core.UnavailableReason
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
 
 internal expect fun platformDefaultSpeechTtsBackends(context: OnDeviceAIContext): List<SpeechTtsBackendProvider>
 internal expect fun platformDefaultSpeechAsrBackends(
@@ -33,42 +29,33 @@ internal expect fun platformDefaultSpeechAsrBackends(
 class SpeechClient(
     ttsBackends: List<SpeechTtsBackendProvider> = emptyList(),
     asrBackends: List<SpeechAsrBackendProvider> = emptyList(),
-    private val defaultTtsBackendId: String? = null,
-    private val defaultAsrBackendId: String? = null,
+    defaultTtsBackendId: String? = null,
+    defaultAsrBackendId: String? = null,
 ) {
-    private val orderedTts = ttsBackends.toList()
-    private val orderedAsr = asrBackends.toList()
-    private val ttsMap = ttsBackends.associateBy { it.backendId }
-    private val asrMap = asrBackends.associateBy { it.backendId }
-    private val stateMutex = Mutex()
-    private var closed = false
-
-    init {
-        require(ttsMap.size == orderedTts.size) { "duplicate TTS backendId" }
-        require(asrMap.size == orderedAsr.size) { "duplicate ASR backendId" }
-        if (defaultTtsBackendId != null) require(defaultTtsBackendId in ttsMap) { "unknown defaultTtsBackendId" }
-        if (defaultAsrBackendId != null) require(defaultAsrBackendId in asrMap) { "unknown defaultAsrBackendId" }
-    }
+    private val ttsExecutor = CapabilityExecutor("speech.tts", ttsBackends, defaultTtsBackendId)
+    private val asrExecutor = CapabilityExecutor("speech.asr", asrBackends, defaultAsrBackendId)
 
     /** 实时查询指定语音子能力（TTS 或 ASR）下所有已注册后端的可用性快照。 */
-    suspend fun listBackends(capability: SpeechCapability): List<CapabilityBackendInfo> {
-        ensureOpen()
-        return when (capability) {
-            SpeechCapability.TTS -> orderedTts.map { it.availability().also { ensureOpen() } }
-            SpeechCapability.ASR -> orderedAsr.map { it.availability().also { ensureOpen() } }
+    suspend fun listBackends(capability: SpeechCapability): List<CapabilityBackendInfo> =
+        when (capability) {
+            SpeechCapability.TTS -> ttsExecutor.listBackends()
+            SpeechCapability.ASR -> asrExecutor.listBackends()
         }
-    }
+
+    /** 仅返回指定语音子能力（TTS 或 ASR）下当前处于可用状态的后端快照。 */
+    suspend fun availableBackends(capability: SpeechCapability): List<CapabilityBackendInfo> =
+        when (capability) {
+            SpeechCapability.TTS -> ttsExecutor.availableBackends()
+            SpeechCapability.ASR -> asrExecutor.availableBackends()
+        }
 
     /** 判断指定子能力与 [preference] 下是否存在可用后端。 */
     suspend fun isAvailable(
         capability: SpeechCapability,
         preference: BackendPreference = BackendPreference.Auto,
-    ): Boolean {
-        val defaultId = when (capability) {
-            SpeechCapability.TTS -> defaultTtsBackendId
-            SpeechCapability.ASR -> defaultAsrBackendId
-        }
-        return BackendResolver.isAvailable(listBackends(capability), preference, defaultId)
+    ): Boolean = when (capability) {
+        SpeechCapability.TTS -> ttsExecutor.isAvailable(preference)
+        SpeechCapability.ASR -> asrExecutor.isAvailable(preference)
     }
 
     /**
@@ -81,17 +68,9 @@ class SpeechClient(
     suspend fun speak(
         request: SpeechTtsRequest,
         preference: BackendPreference = BackendPreference.Auto,
-    ): SpeechTtsResult {
-        ensureOpen()
-        val infos = orderedTts.map { it.availability() }
-        ensureOpen()
-        val selected = when (val res = BackendResolver.resolve(infos, preference, defaultTtsBackendId)) {
-            is BackendResolution.Selected -> res
-            is BackendResolution.Rejected -> throw res.error
-            BackendResolution.FallbackOriginal -> throw OnDeviceAIError.BackendUnavailable("speech.tts", UnavailableReason.UNSUPPORTED_DEVICE)
-        }
-        val payload = ttsMap.getValue(selected.backend.backendId).speak(request)
-        return SpeechTtsResult(
+    ): SpeechTtsResult = ttsExecutor.execute(preference) { provider, selected ->
+        val payload = provider.speak(request)
+        SpeechTtsResult(
             actualBackendId = selected.backend.backendId,
             actualEngineFamily = selected.backend.engineFamily,
             actualKind = selected.backend.kind,
@@ -110,17 +89,9 @@ class SpeechClient(
     suspend fun recognize(
         request: SpeechAsrRequest,
         preference: BackendPreference = BackendPreference.Auto,
-    ): SpeechAsrResult {
-        ensureOpen()
-        val infos = orderedAsr.map { it.availability() }
-        ensureOpen()
-        val selected = when (val res = BackendResolver.resolve(infos, preference, defaultAsrBackendId)) {
-            is BackendResolution.Selected -> res
-            is BackendResolution.Rejected -> throw res.error
-            BackendResolution.FallbackOriginal -> throw OnDeviceAIError.BackendUnavailable("speech.asr", UnavailableReason.UNSUPPORTED_DEVICE)
-        }
-        val payload = asrMap.getValue(selected.backend.backendId).recognize(request)
-        return SpeechAsrResult(
+    ): SpeechAsrResult = asrExecutor.execute(preference) { provider, selected ->
+        val payload = provider.recognize(request)
+        SpeechAsrResult(
             actualBackendId = selected.backend.backendId,
             actualEngineFamily = selected.backend.engineFamily,
             actualKind = selected.backend.kind,
@@ -132,31 +103,31 @@ class SpeechClient(
 
     /** 通知所有已注册 ASR 后端主动结束麦克风录音并产出最终结果。 */
     suspend fun finishMicrophone() {
-        for (backend in orderedAsr) {
+        for (backend in asrExecutor.orderedBackends) {
             backend.finishMicrophone()
         }
     }
 
     /** 关闭客户端并依次释放所有 TTS/ASR 后端；可重复安全调用。 */
     suspend fun close() {
-        val shouldClose = stateMutex.withLock {
-            if (closed) return@withLock false
-            closed = true
-            true
-        }
-        if (!shouldClose) return
+        var cancellation: CancellationException? = null
         var firstError: Throwable? = null
-        for (backend in orderedTts) {
-            try { backend.close() } catch (e: Throwable) { if (firstError == null) firstError = e }
+        try {
+            ttsExecutor.close()
+        } catch (e: CancellationException) {
+            cancellation = e
+        } catch (e: Throwable) {
+            firstError = e
         }
-        for (backend in orderedAsr) {
-            try { backend.close() } catch (e: Throwable) { if (firstError == null) firstError = e }
+        try {
+            asrExecutor.close()
+        } catch (e: CancellationException) {
+            if (cancellation == null) cancellation = e
+        } catch (e: Throwable) {
+            if (firstError == null) firstError = e
         }
+        cancellation?.let { throw it }
         firstError?.let { throw it }
-    }
-
-    private suspend fun ensureOpen() {
-        stateMutex.withLock { if (closed) throw OnDeviceAIError.Closed() }
     }
 
     companion object {

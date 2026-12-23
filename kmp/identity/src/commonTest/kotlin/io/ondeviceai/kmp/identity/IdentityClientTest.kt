@@ -9,6 +9,9 @@ import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.BackendResolution
 import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIError
@@ -26,9 +29,18 @@ class IdentityClientTest {
         override val backendId: String,
         override val engineFamily: String,
         override val calibrationState: IdentityCalibrationState,
+        private val status: CapabilityStatus = CapabilityStatus.AVAILABLE,
+        private val unavailableReason: UnavailableReason? = null,
     ) : IdentityBackendProvider {
         override val kind = CapabilityProviderKind.MODEL
-        override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, CapabilityStatus.AVAILABLE, requiresModelAssets = true)
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = engineFamily,
+            kind = kind,
+            status = status,
+            unavailableReason = unavailableReason,
+            requiresModelAssets = true,
+        )
         override suspend fun verify(request: IdentityVerificationRequest) = IdentityVerificationPayload(
             outcome = IdentityVerificationOutcome.MATCH,
             score = 0.88,
@@ -72,6 +84,53 @@ class IdentityClientTest {
         val selected = BackendResolver.resolve(client.listBackends(), calibratedPreference)
         assertIs<BackendResolution.Selected>(selected)
         assertEquals("prod.faceid.v1", selected.backend.backendId)
+
+        client.close()
+    }
+
+    @Test
+    fun conformsToUnifiedCapabilityProtocols() = runTest {
+        val provider = FakeIdentityBackend("prod.faceid.v1", "prod-faceid", IdentityCalibrationState.CALIBRATED)
+        val client = IdentityClient(listOf(provider))
+        val result = client.verify(IdentityVerificationRequest("/tmp/p.jpg", "tpl-1", "grant-1", "pol-1"))
+
+        val providerAsAny: Any = provider
+        val clientAsAny: Any = client
+        val resultAsAny: Any = result
+        assertTrue(providerAsAny is CapabilityBackendProvider)
+        assertTrue(clientAsAny is CapabilityClient)
+        assertTrue(resultAsAny is CapabilityExecutionMetadata)
+
+        client.close()
+    }
+
+    @Test
+    fun listBackendsRetainsUnavailableWhileAvailableBackendsFiltersOnlyAvailable() = runTest {
+        val available = FakeIdentityBackend("prod.faceid.v1", "prod-faceid", IdentityCalibrationState.CALIBRATED)
+        val unavailable = FakeIdentityBackend(
+            backendId = "prod.faceid.unavailable",
+            engineFamily = "prod-faceid-old",
+            calibrationState = IdentityCalibrationState.CALIBRATED,
+            status = CapabilityStatus.UNAVAILABLE,
+            unavailableReason = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val requiresAssets = FakeIdentityBackend(
+            backendId = "opencv.sface",
+            engineFamily = "opencv",
+            calibrationState = IdentityCalibrationState.UNVERIFIED,
+            status = CapabilityStatus.REQUIRES_ASSETS,
+            unavailableReason = UnavailableReason.MISSING_ASSETS,
+        )
+        val client = IdentityClient(listOf(available, unavailable, requiresAssets))
+
+        assertEquals(
+            listOf("prod.faceid.v1", "prod.faceid.unavailable", "opencv.sface"),
+            client.listBackends().map { it.backendId },
+        )
+        assertEquals(
+            listOf("prod.faceid.v1"),
+            client.availableBackends().map { it.backendId },
+        )
 
         client.close()
     }

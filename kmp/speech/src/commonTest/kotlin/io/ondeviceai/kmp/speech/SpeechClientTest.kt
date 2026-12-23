@@ -7,11 +7,16 @@ package io.ondeviceai.kmp.speech
 
 import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -21,21 +26,46 @@ class SpeechClientTest {
         override val engineFamily: String,
         override val kind: CapabilityProviderKind,
         private val transcript: String,
+        private val status: CapabilityStatus = CapabilityStatus.AVAILABLE,
+        private val unavailableReason: UnavailableReason? = null,
+        private val onClose: suspend () -> Unit = {},
     ) : SpeechAsrBackendProvider {
-        override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, CapabilityStatus.AVAILABLE)
+        var closeCount = 0
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = engineFamily,
+            kind = kind,
+            status = status,
+            unavailableReason = unavailableReason,
+        )
         override suspend fun recognize(request: SpeechAsrRequest) = SpeechAsrPayload(transcript, 0.95f)
-        override suspend fun close() = Unit
+        override suspend fun close() {
+            closeCount += 1
+            onClose()
+        }
     }
 
     private class FakeTts(
         override val backendId: String,
         private val status: CapabilityStatus,
+        private val unavailableReason: UnavailableReason? = null,
+        private val onClose: suspend () -> Unit = {},
     ) : SpeechTtsBackendProvider {
+        var closeCount = 0
         override val engineFamily: String = "test"
         override val kind: CapabilityProviderKind = CapabilityProviderKind.MODEL
-        override suspend fun availability() = CapabilityBackendInfo(backendId, engineFamily, kind, status)
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = engineFamily,
+            kind = kind,
+            status = status,
+            unavailableReason = unavailableReason,
+        )
         override suspend fun speak(request: SpeechTtsRequest) = SpeechTtsPayload()
-        override suspend fun close() = Unit
+        override suspend fun close() {
+            closeCount += 1
+            onClose()
+        }
     }
 
     @Test
@@ -88,5 +118,100 @@ class SpeechClientTest {
         assertFalse(client.isAvailable(SpeechCapability.TTS))
         assertTrue(client.isAvailable(SpeechCapability.ASR))
         client.close()
+    }
+
+    @Test
+    fun speechProvidersAndResultsConformToUnifiedProtocolsWhileClientIsAggregate() = runTest {
+        val tts = FakeTts("tts.available", CapabilityStatus.AVAILABLE)
+        val asr = FakeAsr("asr.available", "system", CapabilityProviderKind.SYSTEM, "hello")
+        val client = SpeechClient(ttsBackends = listOf(tts), asrBackends = listOf(asr))
+        val ttsResult = client.speak(SpeechTtsRequest("hello", "en-US"))
+        val asrResult = client.recognize(SpeechAsrRequest("en-US"))
+
+        val ttsAsAny: Any = tts
+        val asrAsAny: Any = asr
+        val ttsResultAsAny: Any = ttsResult
+        val asrResultAsAny: Any = asrResult
+        val clientAsAny: Any = client
+        assertTrue(ttsAsAny is CapabilityBackendProvider)
+        assertTrue(asrAsAny is CapabilityBackendProvider)
+        assertTrue(ttsResultAsAny is CapabilityExecutionMetadata)
+        assertTrue(asrResultAsAny is CapabilityExecutionMetadata)
+        assertFalse(clientAsAny is CapabilityClient)
+
+        client.close()
+    }
+
+    @Test
+    fun availableBackendsFiltersTtsAndAsrIndependently() = runTest {
+        val ttsAvailable = FakeTts("tts.available", CapabilityStatus.AVAILABLE)
+        val ttsUnavailable = FakeTts(
+            backendId = "tts.unavailable",
+            status = CapabilityStatus.UNAVAILABLE,
+            unavailableReason = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val ttsRequiresAssets = FakeTts(
+            backendId = "tts.assets",
+            status = CapabilityStatus.REQUIRES_ASSETS,
+            unavailableReason = UnavailableReason.MISSING_ASSETS,
+        )
+        val asrUnavailable = FakeAsr(
+            backendId = "asr.unavailable",
+            engineFamily = "system",
+            kind = CapabilityProviderKind.SYSTEM,
+            transcript = "unused",
+            status = CapabilityStatus.UNAVAILABLE,
+            unavailableReason = UnavailableReason.UNSUPPORTED_DEVICE,
+        )
+        val asrAvailable = FakeAsr(
+            backendId = "asr.available",
+            engineFamily = "sherpa",
+            kind = CapabilityProviderKind.MODEL,
+            transcript = "hi",
+            status = CapabilityStatus.AVAILABLE,
+        )
+        val client = SpeechClient(
+            ttsBackends = listOf(ttsAvailable, ttsUnavailable, ttsRequiresAssets),
+            asrBackends = listOf(asrUnavailable, asrAvailable),
+        )
+
+        assertEquals(
+            listOf("tts.available", "tts.unavailable", "tts.assets"),
+            client.listBackends(SpeechCapability.TTS).map { it.backendId },
+        )
+        assertEquals(
+            listOf("tts.available"),
+            client.availableBackends(SpeechCapability.TTS).map { it.backendId },
+        )
+        assertEquals(
+            listOf("asr.unavailable", "asr.available"),
+            client.listBackends(SpeechCapability.ASR).map { it.backendId },
+        )
+        assertEquals(
+            listOf("asr.available"),
+            client.availableBackends(SpeechCapability.ASR).map { it.backendId },
+        )
+
+        client.close()
+    }
+
+    @Test
+    fun closeDrainsBothExecutorsAndPreservesFirstError() = runTest {
+        val firstFailure = IllegalStateException("tts close failed")
+        val secondFailure = IllegalStateException("asr close failed")
+        val tts = FakeTts("tts.fail", CapabilityStatus.AVAILABLE, onClose = { throw firstFailure })
+        val asr = FakeAsr(
+            backendId = "asr.fail",
+            engineFamily = "system",
+            kind = CapabilityProviderKind.SYSTEM,
+            transcript = "hi",
+            onClose = { throw secondFailure },
+        )
+        val client = SpeechClient(ttsBackends = listOf(tts), asrBackends = listOf(asr))
+
+        val thrown = assertFailsWith<IllegalStateException> { client.close() }
+        assertEquals("tts close failed", thrown.message)
+        assertEquals(1, tts.closeCount)
+        assertEquals(1, asr.closeCount)
     }
 }

@@ -6,17 +6,16 @@
 package io.ondeviceai.kmp.multimodal
 
 import io.ondeviceai.kmp.core.BackendPreference
-import io.ondeviceai.kmp.core.BackendResolution
-import io.ondeviceai.kmp.core.BackendResolver
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityBackendProvider
+import io.ondeviceai.kmp.core.CapabilityClient
+import io.ondeviceai.kmp.core.CapabilityExecutionMetadata
+import io.ondeviceai.kmp.core.CapabilityExecutor
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.core.OnDeviceAIError
-import io.ondeviceai.kmp.core.UnavailableReason
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * 单图多模态问答请求参数。
@@ -112,13 +111,13 @@ data class MultimodalTextPayload(
  * @property model 实际执行本次推理的模型与运行时身份。
  */
 data class MultimodalGenerationResult(
-    val actualBackendId: String,
-    val actualEngineFamily: String,
-    val actualKind: CapabilityProviderKind,
-    val fellBack: Boolean,
+    override val actualBackendId: String,
+    override val actualEngineFamily: String,
+    override val actualKind: CapabilityProviderKind,
+    override val fellBack: Boolean,
     val text: String,
     val model: MultimodalModelIdentity,
-)
+) : CapabilityExecutionMetadata
 
 /**
  * [MultimodalClient.generateImageAsFlow] 输出的流式事件。
@@ -142,26 +141,10 @@ sealed interface MultimodalGenerationEvent {
 /**
  * 可插拔的多模态图文/视频问答后端 SPI。
  */
-interface MultimodalBackendProvider {
-    /** 后端全局唯一标识符。 */
-    val backendId: String
-
-    /** 跨平台引擎家族名。 */
-    val engineFamily: String
-
-    /** 后端执行类型。 */
-    val kind: CapabilityProviderKind
-
+interface MultimodalBackendProvider : CapabilityBackendProvider {
     /** 是否支持视频输入；默认 `false`。 */
     val supportsVideo: Boolean
         get() = false
-
-    /** 是否依赖外部导入的模型资产；默认对 [CapabilityProviderKind.MODEL] 为 `true`。 */
-    val requiresModelAssets: Boolean
-        get() = kind == CapabilityProviderKind.MODEL
-
-    /** 查询后端当前可用性。 */
-    suspend fun availability(): CapabilityBackendInfo
 
     /** 执行单图多模态文本生成，可通过 [onUpdate] 接收累计文本回调。 */
     suspend fun generateImage(
@@ -176,9 +159,6 @@ interface MultimodalBackendProvider {
     ): MultimodalTextPayload {
         throw OnDeviceAIError.UnsupportedOption("media", "$backendId does not support video input")
     }
-
-    /** 关闭后端并等待底层任务排空。 */
-    suspend fun close()
 }
 
 /**
@@ -190,30 +170,20 @@ interface MultimodalBackendProvider {
  */
 class MultimodalClient(
     backends: List<MultimodalBackendProvider>,
-    private val defaultBackendId: String? = null,
-) {
-    private val ordered = backends.toList()
-    private val map = backends.associateBy { it.backendId }
-    private val stateMutex = Mutex()
-    private val opMutex = Mutex()
-    private var closed = false
-    private var busy = false
-
-    init {
-        require(map.size == ordered.size) { "duplicate multimodal backendId" }
-        if (defaultBackendId != null) require(defaultBackendId in map) { "unknown defaultBackendId" }
-    }
+    defaultBackendId: String? = null,
+) : CapabilityClient {
+    private val executor = CapabilityExecutor("multimodal", backends, defaultBackendId, exclusive = true)
 
     /** 实时查询所有已注册多模态后端的可用性快照。 */
-    suspend fun listBackends(): List<CapabilityBackendInfo> {
-        ensureOpen()
-        return ordered.map { it.availability().also { ensureOpen() } }
-    }
+    override suspend fun listBackends(): List<CapabilityBackendInfo> = executor.listBackends()
+
+    /** 仅返回当前处于可用状态的多模态后端快照。 */
+    override suspend fun availableBackends(): List<CapabilityBackendInfo> = executor.availableBackends()
 
     /** 判断指定 [preference] 下是否存在可用的多模态后端。 */
-    suspend fun isAvailable(
-        preference: BackendPreference = BackendPreference.Auto,
-    ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
+    override suspend fun isAvailable(
+        preference: BackendPreference,
+    ): Boolean = executor.isAvailable(preference)
 
     /**
      * 执行单图多模态文本生成。同一时刻仅允许一个在途生成任务，否则抛出 [OnDeviceAIError.Busy]。
@@ -266,63 +236,23 @@ class MultimodalClient(
         preference: BackendPreference,
         requireVideo: Boolean,
         invoke: suspend (MultimodalBackendProvider) -> MultimodalTextPayload,
-    ): MultimodalGenerationResult {
-        stateMutex.withLock {
-            if (closed) throw OnDeviceAIError.Closed()
-            if (busy) throw OnDeviceAIError.Busy()
-            busy = true
+    ): MultimodalGenerationResult = executor.execute(preference) { provider, selected ->
+        if (requireVideo && !provider.supportsVideo) {
+            throw OnDeviceAIError.UnsupportedOption("media", "${provider.backendId} does not support video input")
         }
-        return opMutex.withLock {
-            try {
-                val infos = ordered.map { it.availability() }
-                ensureOpen()
-                val selected = when (val res = BackendResolver.resolve(infos, preference, defaultBackendId)) {
-                    is BackendResolution.Selected -> res
-                    is BackendResolution.Rejected -> throw res.error
-                    BackendResolution.FallbackOriginal -> throw OnDeviceAIError.BackendUnavailable(
-                        "multimodal",
-                        UnavailableReason.UNSUPPORTED_DEVICE,
-                    )
-                }
-                val provider = map.getValue(selected.backend.backendId)
-                if (requireVideo && !provider.supportsVideo) {
-                    throw OnDeviceAIError.UnsupportedOption("media", "${provider.backendId} does not support video input")
-                }
-                val payload = invoke(provider)
-                MultimodalGenerationResult(
-                    actualBackendId = selected.backend.backendId,
-                    actualEngineFamily = selected.backend.engineFamily,
-                    actualKind = selected.backend.kind,
-                    fellBack = selected.fellBack,
-                    text = payload.text,
-                    model = payload.model,
-                )
-            } finally {
-                stateMutex.withLock { busy = false }
-            }
-        }
+        val payload = invoke(provider)
+        MultimodalGenerationResult(
+            actualBackendId = selected.backend.backendId,
+            actualEngineFamily = selected.backend.engineFamily,
+            actualKind = selected.backend.kind,
+            fellBack = selected.fellBack,
+            text = payload.text,
+            model = payload.model,
+        )
     }
 
     /** 关闭客户端并等待在途生成任务结束后依次释放所有已注册后端；可重复安全调用。 */
-    suspend fun close() {
-        val shouldClose = stateMutex.withLock {
-            if (closed) return@withLock false
-            closed = true
-            true
-        }
-        if (!shouldClose) return
-        var firstError: Throwable? = null
-        opMutex.withLock {
-            for (backend in ordered) {
-                try { backend.close() } catch (e: Throwable) { if (firstError == null) firstError = e }
-            }
-        }
-        firstError?.let { throw it }
-    }
-
-    private suspend fun ensureOpen() {
-        stateMutex.withLock { if (closed) throw OnDeviceAIError.Closed() }
-    }
+    override suspend fun close() = executor.close()
 
     companion object {
         /**
