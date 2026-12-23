@@ -2,11 +2,13 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** 在 KMP SDK 增加平台无关的逐帧超分数据面，在 `ugreenhome-shared` 增加 adapter 抹平两端播放器帧类型差异，并提供独立 sample，使两端播放器最终通过 shared 获得由 SDK 执行的逐帧超分能力。
+**Goal:** 在 KMP SDK 提供跨平台逐帧超分，先统一 SDK 自带的 CMP Demo，再由 `ugreenhome-shared/sample` 演示如何注入 adapter。Android、iOS 主工程不在范围内。
 
-**Architecture:** 三层单向依赖：SDK（`io.ondeviceai:kmp-*`：SPI + Client）→ adapter（`ugreenhome-shared:ondevice-sr-adapter`：平台帧包装 + API 风格转换 + 控制面透传）→ 播放器（只提交帧、渲染回调、回报上屏）。帧用 `FrameBuffer.nativeHandle: Any?` 零拷贝表示，配 `ByteArrayFrameBuffer`；所有帧通过 `acquire()` 形成独立 lease、`release()` 幂等，GPU 完成屏障后才释放。后端由业务用 `BackendPreference` 经 adapter 透传给 SDK，adapter 不写死后端。
+**Architecture:** adapter 依赖 SDK，Sample 依赖 adapter 并向播放器注入帧处理能力。adapter 与播放器组件互不依赖。`FrameBuffer.nativeHandle: Any?` 和 `ByteArrayFrameBuffer` 表示原生句柄和字节帧；通过 `acquire()` 取得独立 lease，`release()` 幂等，GPU 完成后才释放。后端由业务用 `BackendPreference` 经 adapter 透传给 SDK。
 
-**Tech Stack:** Kotlin Multiplatform 2.4.0 / Gradle 9.4.1 / Coroutines 1.11.0；iOS Metal + CoreVideo（Kotlin/Native 自带 def）；Android GLES 3.1 / MediaCodec Image；KMP framework（XCFramework）+ Android AAR + composite build substitute。
+**Tech Stack:** Kotlin Multiplatform 2.4.0 / Gradle 9.4.1 / Coroutines 1.11.0；iOS Metal + CoreVideo、Android GLES 3.1；KMP framework + Android AAR。
+
+**2026-12-23 交接：** Task 0–7 是既有实现历史。当前 SDK 工作在 `feature/frame-sr-spatial-snapshot`，先执行下文「SDK 与 CMP Demo」，再用 Nexus 的 `0.4.0-SNAPSHOT` 完成 Task 8、10。若需要新 SDK 制品，先 dry-run，获授权后发布；不能用 `mavenLocal` 代替 Shared 的 Nexus 消费。
 
 ---
 
@@ -17,7 +19,7 @@
 - 基线已通过（`export JAVA_HOME=/opt/homebrew/opt/openjdk@17 && export PATH="$JAVA_HOME/bin:$PATH"`）：
   `./gradlew :kmp:kmp-core:testAndroidHostTest :kmp:kmp-video:testAndroidHostTest :kmp:kmp-realtime-sr:testAndroidHostTest --console=plain` → `BUILD SUCCESSFUL in 33s`。
 - 每个 Gradle 命令前必须设置 JAVA_HOME（本机无全局 Java）；KMP 测试任务名是 `testAndroidHostTest`，不是 `androidHostTest`。
-- 跨仓库边界：Task 5 起在 `ugreenhome-shared`（独立 git 仓库 / iOS 主工程的 submodule）工作，当前状态为 detached HEAD `20f3b4c85` 且有未跟踪的本地文件（`.codebuddy/`、`docs/kmp-ci-speed-handoff.md`、`ugiot-appsdk/UgiotAppSdkKit.podspec`）——**不要碰这些文件**；SDK 主仓库与 ugreenhome-shared 主工作区的 `.worktrees/` 都已存在且被忽略（当前 worktree 内部不再嵌套建目录），Task 5 第一步在 ugreenhome-shared 主工作区那里建 worktree。Android 主工程 `ugreenhome-android` 与 iOS 播放器 `comp-uhplayersdk` 只在最终接入阶段修改，且需用户确认后再动外部仓库。
+- 跨仓库边界：Shared 只在 `.worktrees/frame-sr-adapter` 内工作。保留日常 checkout 的本地文件（`.codebuddy/`、`docs/kmp-ci-speed-handoff.md`、`ugiot-appsdk/UgiotAppSdkKit.podspec`）。主工程原有接线已撤回，无需修改主工程、更新其 submodule 指针或向 `app-shared` 导出 adapter。
 - 门禁：Task 0 放行 SDK common SPI/client 契约。iOS 的 CoreVideo 原生句柄路径已通过 Kotlin/Native compile probe；Android SDK sample 证明 OES capture + shared EGL + fence 是候选 GPU 路径，但没有证明真实播放器提供可共享纹理 lease。进入 Android adapter 平台实现前先核实真实 producer；不能提供时，用 `ByteArrayFrameBuffer` 并验证其复制/上传成本，或先更新设计与计划。不能把 sample 路径写成主工程已验证能力，也不能把 GPU capture 误记成严格零拷贝。
 - **集成顺序（用户 2026-12-18 明确）**：先把 SDK 改完并**发布一个新 snapshot 到 Nexus**，再在 shared 集成该新版本；不能只靠本地 mavenLocal 完成集成。本地 mavenLocal 仅用于 SDK 内部自测，Task 4 发布 snapshot 是 Task 5 的前置门禁。
 
@@ -375,74 +377,35 @@ git commit -m "feat(shared): add ondevice-sr-adapter module"
 
 ---
 
-### Task 6: adapter 的 iOS 平台入口与 framework 导出
+### Task 6: adapter 的 iOS 平台入口
 
-**Files:**
-- Create: `ondevice-sr-adapter/src/iosMain/kotlin/com/ugreen/frame/sr/adapter/IosFrameSRAdapter.kt`
-- Modify: `app-shared/ios-exported-modules.txt`
-- Modify: `app-shared/build.gradle.kts`（在 `app-shared` 的 `commonMain` 加 `api(project(":ondevice-sr-adapter"))`，使 adapter 的公开类型进入 framework 头文件）
-
-**Step 1:** 写 Swift 友好入口：`submit(pixelBuffer: CVPixelBuffer, pts: CMTime, preference: BackendPreference, generation: Int64, deadlineMs: Int64, callback: (FrameSRResult) -> Unit)`，内部用 `CVPixelBuffer.toFrameBuffer()` 包装（见 spike 结论），回调还原为 Metal 纹理；工厂接收 `MTLDevice`/`MTLLibrary`。
-**Step 2:** 把 `:ondevice-sr-adapter` 加入 `ios-exported-modules.txt`（`app-shared/build.gradle.kts` 会据此 `export(project(":ondevice-sr-adapter"))`）；在 `app-shared` 的 `commonMain` 加 `api(project(":ondevice-sr-adapter"))`。因 adapter 公开签名含 SDK 类型（`BackendPreference`、`CapabilityBackendInfo`、`UnavailableReason`、`FrameBuffer`、`FrameSRResult`、`FrameSRStatus`），仅靠 adapter 的 `api` 传递可能不够：在 `app-shared/build.gradle.kts` 的 `binaries.framework` 配置里显式补 `export("io.ondeviceai:kmp-core:0.3.0-SNAPSHOT")` 与 `export("io.ondeviceai:kmp-video:0.3.0-SNAPSHOT")`（与现有 `export(libs....)` 同位置；坐标即 Task 4 发布到 Nexus 的版本），再用 Swift 头文件核对可见性（设计 §3 硬性要求）。
-**Step 3:** 构建 framework 并做 Swift 编译验收：
-
-```bash
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17 && export PATH="$JAVA_HOME/bin:$PATH"
-./gradlew :app-shared:linkDebugFrameworkIosSimulatorArm64 --console=plain
-```
-Expected: BUILD SUCCESSFUL；用刚构建的 framework 头文件核对 `OnDeviceFrameSRAdapter` 与 SDK 类型可见，**在本任务内写一段最小 Swift 编译检查**（临时 Swift 文件调用 `submit`/`diagnose` 并用新 framework 编译，不复用旧 framework 软链或单测替代），通过后再删除临时文件。本任务的 Swift 验收不依赖 Task 8 的 sample（sample 在其后才建）。混用坑见 SDK 主仓库 `/Users/daubert/Github/ondevice-ai-kit/docs/agent-pitfalls.md`（不在 shared 仓库内）。
-**Step 4: Commit（ugreenhome-shared 仓库）**
-
-```bash
-git add ondevice-sr-adapter/src/iosMain app-shared/ios-exported-modules.txt app-shared/build.gradle.kts
-git commit -m "feat(shared): add iOS frame SR adapter entry and export"
-```
+沿用 `IosFrameSRAdapter` 的 CoreVideo 输入和输出 lease；Swift 需要的导出及编译验收跟随 Task 8 的 Sample framework。
 
 ---
 
-### Task 7: adapter 的 Android 平台入口与 composite substitute
+### Task 7: adapter 的 Android 平台入口
 
-**Files:**
-- Create: `ondevice-sr-adapter/src/androidMain/kotlin/com/ugreen/frame/sr/adapter/AndroidFrameSRAdapter.kt`
-- Modify（Android 主工程）: `/Users/daubert/UGreen/ugreenhome-android/settings.gradle`（`substitute module('com.ugreen.home.shared:ondevice-sr-adapter') using project(':ondevice-sr-adapter')`）
-
-**Step 1:** 写 Kotlin/Java 友好入口：`submit(image: Image, ptsUs: Long, preference: BackendPreference, ...)`，按 spike 结论处理 OES/EGL/fence；工厂接收 `OnDeviceAIContext`。
-**Step 2:** 编译 androidMain 并跑 common 测试（commonTest 用 `testAndroidHostTest`；若新增 androidMain 专属测试再用 `testDebugUnitTest`，不要混用）：
-
-```bash
-export JAVA_HOME=/opt/homebrew/opt/openjdk@17 && export PATH="$JAVA_HOME/bin:$PATH"
-./gradlew :ondevice-sr-adapter:compileDebugKotlinAndroid :ondevice-sr-adapter:testAndroidHostTest --console=plain
-```
-Expected: BUILD SUCCESSFUL。
-**Step 3:** 在 Android 主工程 settings.gradle 补 substitute（需用户确认后再改外部仓库；本步先写进计划，不自动执行）。
-**Step 4: Commit（ugreenhome-shared 仓库）**
-
-```bash
-git add ondevice-sr-adapter/src/androidMain
-git commit -m "feat(shared): add Android frame SR adapter entry"
-```
+沿用 `AndroidFrameSRAdapter` 的平台帧入口。对 GLES 后端，Sample 的解码/渲染链路要提供稳定的共享纹理 lease 及 GPU 同步；Android 主工程无需 substitute。
 
 ---
 
 ### Task 8: 独立 sample（相机/解码文件帧源）
 
-**Files（ugreenhome-shared 仓库）:**
-- Create: `ondevice-sr-adapter-sample/build.gradle.kts` + `src/commonMain/.../FrameSRSampleScreen.kt` + `src/{iosMain,androidMain}/.../FrameSource.kt`
-- Modify: `settings.gradle.kts`（include）
+**Files（ugreenhome-shared 仓库）:** 现有 `sample/`、`sample/sample-android`、`sample/sample-ios`；后端依赖只加到 Sample。
 
-**Step 1:** 写最小帧源：iOS `AVAssetReader` 解码本地视频或 AVCapture；Android `MediaCodec`/CameraX 取 `Image`；各平台实现 `FrameSource.next(): FrameBuffer?` 与 `close()`。
-**Step 2:** commonMain 页面串起 `availableBackends/isAvailable → 选 preference → submit → status/回退 → close`，显示实际后端与 fellBack。
+**Step 1:** 在 Sample 组合层接本地解码帧或相机帧，按已注册后端要求提供 CoreVideo 或带同步的共享 EGL 帧；使用播放器组件时，由 Sample 注入帧处理能力。
+**Step 2:** 页面串起 `availableBackends/isAvailable → 选 preference → diagnose/submit → 上屏回报 → close`，按 SDK CMP Demo 的语义显示选择和实际呈现。
 **Step 3:** 跑测试与构建：
 
 ```bash
-./gradlew :ondevice-sr-adapter-sample:testAndroidHostTest --console=plain
-./gradlew :ondevice-sr-adapter-sample:linkDebugFrameworkIosSimulatorArm64 --console=plain
+./gradlew :ondevice-sr-adapter:testAndroidHostTest :sample:testAndroidHostTest --console=plain
+./gradlew -Pugreen.enableIos=true :ondevice-sr-adapter:iosSimulatorArm64Test :sample:linkDebugFrameworkIosSimulatorArm64 --console=plain
 ```
 Expected: PASS / BUILD SUCCESSFUL。
 **Step 4: Commit（ugreenhome-shared 仓库）**
 
 ```bash
-git add settings.gradle.kts ondevice-sr-adapter-sample/
+git add sample/
 git commit -m "feat(sample): add standalone frame SR sample"
 ```
 
@@ -463,20 +426,18 @@ git commit -m "feat(sample): add standalone frame SR sample"
 
 ---
 
-### Task 10: 两端播放器接入与真机验收（外部仓库，需确认）
+### SDK 与 CMP Demo（当前，先于 Task 8）
 
-**Step 1:** iOS 主工程把 adapter framework 接到 `PlayerArchitecture` 的播放链路（仅提交帧/渲染回调/回报上屏），删除或禁用原先播放器内 SR 实验代码（若有）。
-**Step 2:** Android 主工程经 ugreen-media 的逐帧入口接 adapter，按 Task 7 的 substitute 坐标装配。
-**Step 3:** 双端真机验证（按用户习惯，USB 常连）：Android `installDebug` + 启动回放页；iOS `linkDebugFrameworkIosArm64` + xcodebuild + `devicectl device install app`（`install` action 只产 DSTROOT）。确认逐帧增强、回退、切后端、关闭正常。
-**Step 4:** 提交前先与用户确认外部仓库改动范围。
+1. 现有「视频 → 播放时增强」页从实际注册到本条链路的 `FrameSRBackend` 发现选项。用注册的 ID 查 `isAvailable(BackendPreference.Explicit(id))`，同一偏好走 `diagnose` 和 `submit`。没有逐帧实现的 Vulkan 等图形 API 不出现在可用列表；现有 CuNNy 和 VideoToolbox 原型保留，移接并验证后才作为 SDK 逐帧选项。
+2. 保留 native 解码与渲染。单帧不支持、忙、超时或失败，用同一帧原画。显示请求、未确认呈现、已确认原画及实际增强后端；只在收到显示回执后更新实际呈现。
+3. 跑 SDK 测试及 Dokka，编译两端现有 Demo，并验证 Task 10 的真机用例；需要新制品时按 Nexus 门禁发布。
+
+### Task 10: Shared Sample 真机验收
+
+用同一段满足后端要求的本地视频在 Android、iOS 真机验证逐帧增强、切换、同帧原画回退和关闭。另用不支持的片源验证诊断与原画路径。Android 核对显示时间，iOS 使用 drawable 实际呈现回执；GPU 完成或 swap 不能代替呈现。iOS 安装用 `xcrun devicectl device install app`。等 SDK Demo 和 Shared Sample 的双端证据齐备，再发 Shared 的单个 MR，目标 `release/1.12.0`。
 
 ---
 
 ## 执行交接
 
-计划已保存到 `docs/plans/2026-12-18-frame-sr-player-integration-implementation.md`。两种执行方式：
-
-1. **Subagent-Driven（本会话）**：每个任务派发 implementer + 评审，逐步快迭代。
-2. **Parallel Session（另开会话）**：在 worktree 中用 executing-plans 分批执行、设置检查点。
-
-选择后再开始写代码；Task 5 起会切到 `ugreenhome-shared` 的另一个 worktree，Task 10 涉及外部仓库改动需先确认。
+按「SDK 与 CMP Demo」→ Nexus（仅在需要新 SDK 制品时）→ Task 8 → Task 10 继续。独立审核只看 P0/P1。

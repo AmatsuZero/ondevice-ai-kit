@@ -1,8 +1,10 @@
-# 双端主工程播放器接入超分能力：设计
+# 双端播放器逐帧超分：SDK 与示例设计
 
 日期：2026-12-18
 状态：可定稿。五段设计已逐段确认，独立 agent 两轮 + codex 四轮评审的 P0/P1 全部修正
 关联：KMP SDK `isAvailable` 设计（`2026-12-14-kmp-isavailable-design.md`）、`RealtimeVideoSR` 桥接（`kmp-binding/REALTIME-SR.md`）
+
+范围更新（2026-12-23）：先统一 SDK 与它自带的 CMP Demo，再在 `ugreenhome-shared/sample` 演示注入和帧处理。Android、iOS 主工程均不接入。播放器组件只接受注入的帧处理能力；示例可依赖播放器组件，adapter 与播放器组件互不依赖。
 
 ## 背景与现状
 
@@ -24,7 +26,7 @@ SDK 侧现有：`VideoSuperResolutionClient`（离线文件超分，文件路径
 ## 已确认的决策
 
 1. UHPlayerSDK 的实验 SR 分支不作为能力来源；**超分能力全部收归 SDK**。
-2. 在 `ugreenhome-shared` 新增 KMP 子模块作为 adapter，抹平两端播放器 API 差异；两端播放器依赖 shared，经该模块获得能力。
+2. 在 `ugreenhome-shared` 新增 KMP 子模块作为 adapter，抹平两端播放器的帧类型差异。示例的组合层将 adapter 接到播放器提供的帧处理入口。
 3. adapter 承担"控制面 + 逐帧提交"：查后端 / `isAvailable` / 选后端 / 提交帧 / 回报上屏；**真正的像素增强由 SDK 后端执行**，播放器不再自行算 SR。
 4. adapter **不写死后端白名单**，透明透传 `BackendPreference`；用哪种后端由业务/播放器决定，可用性由 SDK 的 `isAvailable` 判断。
 5. 帧表示采用"原生句柄 + 字节视图"：iOS 可把 `CVPixelBuffer` 作为平台原生句柄，避免在 SDK 边界序列化/复制到 CPU `ByteArray`；Android 仅在真实播放器提供可共享、可 fence 保护的纹理 lease 时走原生路径，否则使用字节视图或在 spike 后更新设计。Android 若需把 `SurfaceTexture` 的 OES 帧稳定到可复用纹理槽，允许一次 GPU 内部 capture。这里不承诺从解码器到最终纹理的整条平台链路绝无 GPU 内部复制。
@@ -38,7 +40,7 @@ SDK 侧现有：`VideoSuperResolutionClient`（离线文件超分，文件路径
 
 1. **SDK 层（ondevice-ai-kit）**：新增"逐帧超分"数据面，复用 `BackendPreference` / `CapabilityBackendInfo` / `BackendResolver`。后端实现作为插件注册进 SDK，可用性由 SDK 判断。SPI 放 `kmp-core`，门面 `FrameSRClient` 放 `kmp-video`（首版如此，后续可按依赖裁剪需要再拆），对外仍是 `io.ondeviceai:kmp-*` + 私有 Nexus。
 2. **适配层（ugreenhome-shared 新增 `:ondevice-sr-adapter`）**：`commonMain` 定义与播放器无关的接口；`iosMain` / `androidMain` 做帧表示包装与平台友好入口。只依赖 SDK 的 `kmp-core` + `kmp-video`，**不反向依赖** `feature-playback` 或任何播放器模块。
-3. **播放器层**：iOS 经 shared framework、Android 经 AAR 调用适配层；只提交帧、渲染回调结果、回报上屏。
+3. **示例层**：`ugreenhome-shared/sample` 是唯一的装配点，依赖 adapter 与所用的播放器组件。播放器只提交帧、渲染结果、回报上屏。iOS 使用 Sample 的 framework，Android 使用 Sample 的 Gradle 依赖。
 
 **仓库配置（必须）**：`ugreenhome-shared/settings.gradle.kts` 当前仓库被 `exclusiveContent` / `content` 限定为 `ugaiot.foundation`、`com.ugreen.*`、`com.airtc.*`，解析不到 `io.ondeviceai`。实现时必须加入 UGreen Nexus（`maven-ugreenhome-snapshot` 与/或 release）并 `content { includeGroup("io.ondeviceai") }`；本地联调可按需加 `mavenLocal()` 同 group 限定。SDK 发布坐标与版本需在实现计划中固定。
 
@@ -122,7 +124,7 @@ data class FrameSRStatus(
 )
 ```
 
-- `isAvailable` 语义完全复用 `BackendResolver`，不另写一套；`defaultBackendId` 沿用现有钉住语义。
+- `isAvailable` 语义复用 `BackendResolver`；`Explicit` 先匹配后端 ID，再尝试 engine family。示例用实际注册的 ID 区分同类实现，`defaultBackendId` 沿用现有钉住语义。
 - Client 内部按 preference 选后端、用 generation 丢弃过期回调、超时/忙/无可用后端时按 `FallbackPolicy` 回退原画。
 - 与离线文件超分、控制面 controller 三者**并存**：本设计替换的是"播放器自己算像素"这部分，控制面 `RealtimeSuperResolutionController` 继续服务不需要数据面的调用方；adapter 同时提供两者给播放器，不强行合并。SPI 是未来 MODEL/VENDOR 的统一扩展点。
 
@@ -151,8 +153,8 @@ interface OnDeviceFrameSRAdapter {
 - `iosMain`：Swift 友好入口（如 `submit(pixelBuffer: CVPixelBuffer, pts: CMTime, preference: BackendPreference, ...)`），内部用 `toFrameBuffer` 包装，回调还原成可渲染纹理；工厂接收 `MTLDevice`/`MTLLibrary`。KMP framework 暴露 Swift 时处理命名与可见性。
 - `androidMain`：Kotlin/Java 友好入口（如 `submit(image: Image, ptsUs: Long, preference: BackendPreference, ...)`），实际帧入口可按播放器提供的 `Image` planes 或共享 EGL texture 选择；`Image`/`ByteBuffer` 不自动代表 GPU 零拷贝，plane stride 和 lease 必须显式处理。工厂接收 `OnDeviceAIContext`。
 - 适配层只做帧表示转换 + API 风格适配，不含任何后端选择逻辑。
-- **导出（必须）**：iOS 主工程消费的是 Pod `UgreenHomeShared.xcframework`，新模块默认不会进入其公开 API。按 `app-shared/build.gradle.kts:141-147` 的模式，adapter 的公开签名暴露了 SDK 类型（`BackendPreference`、`CapabilityBackendInfo`、`UnavailableReason`、`FrameBuffer`、`FrameSRResult`、`FrameSRStatus`），因此 `kmp-core`/`kmp-video` 既要作为 adapter 的 `api` 依赖，也要一并 `export` 到同一个 framework（或单独发布 framework 并在宿主 Podfile 引用），并以 Swift 编译 + 真机调用验收，不能只 export adapter 本身。
-- **Android 接入（必须）**：`ugreenhome-android/settings.gradle` 的 composite substitute 是逐个显式白名单，新增模块不会自动生效；需补 `substitute module('com.ugreen.home.shared:ondevice-sr-adapter') using project(':ondevice-sr-adapter')` 及对应坐标。
+- **iOS 导出**：Swift 需要的接口只从 Sample framework 暴露；在 Sample 内完成 SDK 后端装配，按 Swift 签名导出所需类型。用生成的新 framework 做 Swift 编译与真机调用验收。
+- **Android 依赖**：Sample 直接依赖 `:ondevice-sr-adapter` 并装配后端。主工程无需 composite substitute。
 
 ## 4. 数据流、线程与生命周期
 
@@ -165,7 +167,7 @@ interface OnDeviceFrameSRAdapter {
   - 输出增强帧：回调时作为 lease 交付给调用方（语义对齐 `VideoOutputLease`：可存活到 `close()` 之后），调用方渲染完或决定不用时 `release()`；SDK 交付后不再持有。
   - 超时、过期 generation、后端处理失败：SDK 释放自己的输入引用与中间/输出帧（经 GPU 屏障后），调用方的原画帧不受影响、立即用于回退。
   - `close()` 只排空 **SDK 在途任务**：等待或取消所有已接收帧、经 GPU 屏障后释放 SDK 持有的帧资源，再关闭后端；**已交付给调用方的输出资源不在 SDK 管辖内**，close 不等待也不强制其释放，但 close 后不得再有回调交付新帧。
-  - `isAvailable` 随时可查、不触发初始化——保证边界沿用现有结论：`true` 只保证按 preference 能选中 AVAILABLE 后端，**不保证真实处理成功**（选中后仍有能力特有校验）。
+  - `isAvailable` 刷新已注册后端的可用性（后端可在此时准备 GPU 资源）。`true` 只保证按 preference 能选中 AVAILABLE 后端，**不保证真实处理成功**；用 `diagnose` 检查具体输入帧。
 
 ## 5. 失败语义与测试
 
@@ -174,17 +176,16 @@ interface OnDeviceFrameSRAdapter {
 - 能力特有校验失败（尺寸/格式不支持）→ 返回 false 记入 status；**逐帧诊断走 `FrameSRClient.diagnose(frame, preference): FrameSupport`，adapter 有同名 `diagnose` 原样透传**。因 `UnavailableReason` 没有逐帧尺寸/格式枚举，统一映射到 `Unsupported(UnavailableReason.UNSUPPORTED_DEVICE, detail)`，`detail` 必填非空，写清具体帧尺寸/格式与不满足的条件（如 "1920x1080 NV12/BT.709 超出 cunny.x2 支持范围"）；不塞进布尔值，也不依赖仅列后端元数据的 `listBackends()`。
 - 后端真实处理失败 → `FrameSRResult.fellBack=true`，播放器用原画，status 反映实际呈现。
 - **测试**：SDK 单测覆盖 FrameBuffer 双实现、后端 SPI、`FrameSRClient` 的 isAvailable 复用/preference 路由/generation 过期丢弃/超时回退/close；**特别覆盖双 lease 分别释放、超时后 GPU 迟完成才释放、输出 lease 跨 close 存活**；适配层 commonMain 用假后端与假帧验证契约，iosMain/androidMain 验证 native 帧包装还原；集成验收两端真机都跑回放页，确认逐帧增强、回退、切后端、关闭正常。
-- **落地顺序**：SDK 数据面契约与单测 → shared adapter 与平台桥接 → 两端播放器接入 → 双端真机验收。
+- **落地顺序**：SDK 数据面与自带 CMP Demo → 需要时发布经授权的 Nexus snapshot → Shared Sample 装配 → 双端真机验收。
 
 ## 6. Sample 策略
 
-在 `ugreenhome-shared` 中 adapter 旁做一个**独立 sample**，不放进两端播放器仓库：
+在 `ugreenhome-shared/sample` 中增加一个独立的逐帧超分示例页面：
 
 - `commonMain` 写完整流程：查后端 / `isAvailable` → 选后端 → 逐帧提交 → 回退 → 关闭；两端各用相机或解码文件做帧源，把 CVPixelBuffer / Image 交给 adapter，覆盖两端平台入口。
-- 帧源不是零成本：iOS 用 AVFoundation 相机或 `AVAssetReader` 解码本地文件，Android 用 CameraX/MediaCodec 拿 Image/ByteBuffer；涉及权限、生命周期与 expect/actual，需在实现计划里定最小可行帧源。这部分不等于真实播放器链路，真实链路靠两端播放器接入单独验收。
-- 不放两端播放器仓库的理由：示例会绑死播放器私有帧类型与渲染代码，等于在播放器侧重写一套适配逻辑，与 adapter 和"能力收归 SDK"的方向冲突；iOS 播放器 SR 仅在未发布的实验分支，Android ugreen-media 本地无检出，改动两个外部仓库成本高。
-- 不另在 SDK 仓库加 SR sample：`demo/shared/VideoScreen` 与 `examples/android-realtime-sr` 已覆盖通用 SDK API 演示，新增只会重复且碰不到 adapter 平台入口。
-- 构建可行性：iOS 主工程内嵌 `ugreenhome-shared`，Android 主工程经 composite build 依赖 `../ugreenhome-shared`；但两端都要按第 1、3 节补仓库与 substitute/export 配置后，新模块才真正可见。
+- 使用有明确资源所有权的相机或本地解码视频帧，示例负责注入、回报真实上屏和销毁。若使用播放器组件测试版本，依赖只配置在 Sample 中。
+- SDK 仓库复用现有 CMP Demo 的「视频 → 播放时增强」页，演示与 Shared Sample 一致的控制语义。两端都从实际注册的逐帧后端列表取 ID，先查 `isAvailable(BackendPreference.Explicit(id))`，再以同一偏好诊断和处理帧。没有注册逐帧实现的 GPU API 或原型不算可选后端。
+- 两个示例分别区分用户请求、尚未确认上屏、已确认原画、实际增强后端。单帧不支持、繁忙、超时或失败时，回退到同一帧原画。只在获得实际呈现回执后记录上屏。
 
 ## 前置 Spike 与待实现计划阶段细化
 
