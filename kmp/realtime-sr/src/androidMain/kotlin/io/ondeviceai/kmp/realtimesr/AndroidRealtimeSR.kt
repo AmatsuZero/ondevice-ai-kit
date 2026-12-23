@@ -90,9 +90,12 @@ class GlesCuNNyShaderEngine(
      * @param width 输入帧宽度（像素），必须大于 0。
      * @param height 输入帧高度（像素），必须大于 0。
      */
-    fun prepare(width: Int, height: Int) {
+    fun prepare(width: Int, height: Int) = prepare(width, height, allocateOutputTexture = true)
+
+    internal fun prepare(width: Int, height: Int, allocateOutputTexture: Boolean) {
         close()
         require(width > 0 && height > 0) { "Image dimensions must be positive" }
+        require(allocateOutputTexture || spatialOnly) { "Omitting output texture requires Spatial" }
         checkGl("prepare start")
         val major = IntArray(1)
         val minor = IntArray(1)
@@ -126,7 +129,9 @@ class GlesCuNNyShaderEngine(
         try {
             if (spatialOnly) {
                 newPrograms[0] = loadProgram("$assetPrefix/spatial.comp")
-                newTextures[0] = createTexture(width * 2, height * 2)
+                if (allocateOutputTexture) {
+                    newTextures[0] = createTexture(width * 2, height * 2)
+                }
             } else {
                 for (i in 0..2) newPrograms[i] = loadProgram("$assetPrefix/cunny$i.comp")
                 newTextures[0] = createTexture(width * 2, height)
@@ -177,23 +182,28 @@ class GlesCuNNyShaderEngine(
      * @param rgbTex 有效输入 OpenGL 纹理句柄。
      * @return 输出的 2× 放大 `RGBA16F` 纹理句柄。
      */
-    fun dispatch(rgbTex: Int): Int {
+    fun dispatch(rgbTex: Int): Int = dispatch(rgbTex, outputTex = 0)
+
+    internal fun dispatch(rgbTex: Int, outputTex: Int): Int {
         require(rgbTex != 0) { "Input texture must be valid" }
+        require(outputTex == 0 || spatialOnly) { "External output requires Spatial" }
         if (spatialOnly) {
             check(programs.size == 1 && textures.size == 1) { "Call prepare before dispatch" }
+            val target = if (outputTex != 0) outputTex else textures[0]
+            check(target != 0) { "Output texture is required when prepared without an internal output texture" }
             GLES20.glUseProgram(programs[0])
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, rgbTex)
             GLES30.glBindSampler(0, sampler)
             GLES20.glUniform1i(inputLocations[0], 0)
-            GLES31.glBindImageTexture(0, textures[0], 0, false, 0, GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA16F)
+            GLES31.glBindImageTexture(0, target, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA16F)
             checkGl("bind spatial shader")
             GLES31.glDispatchCompute((width + 7) / 8, (height + 7) / 8, 1)
             GLES31.glMemoryBarrier(
                 GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or GLES31.GL_TEXTURE_FETCH_BARRIER_BIT,
             )
             checkGl("dispatch spatial shader")
-            return textures[0]
+            return target
         }
 
         check(programs.size == 3 && textures.size == 3) { "Call prepare before dispatch" }
