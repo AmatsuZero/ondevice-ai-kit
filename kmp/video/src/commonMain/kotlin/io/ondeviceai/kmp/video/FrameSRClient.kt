@@ -106,7 +106,12 @@ class FrameSRClient(
         infos
     }
 
-    /** 刷新可用性后，判断指定 [preference] 下是否存在可用的逐帧超分后端。 */
+    /**
+     * 刷新已注册后端的可用性，判断 [preference] 能否选中可用后端。
+     * 要单独查询某个实现，请将其后端 ID 传给 [BackendPreference.Explicit]；
+     * 仅设备支持该实现所用的图形 API，不会使未注册的后端变为可用。
+     * 查询成功不保证给定输入帧受支持，应用可用 [diagnose] 检查帧兼容性。
+     */
     suspend fun isAvailable(
         preference: BackendPreference = BackendPreference.Auto,
     ): Boolean = BackendResolver.isAvailable(listBackends(), preference, defaultBackendId)
