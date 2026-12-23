@@ -5,6 +5,7 @@
 
 package io.ondeviceai.kmp.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -12,6 +13,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -226,5 +228,117 @@ class CapabilityExecutorTest {
         assertFailsWith<OnDeviceAIError.Closed> {
             executor.execute(BackendPreference.Auto) { _, _ -> Unit }
         }
+    }
+
+    @Test
+    fun closeCancelledDuringDrainDoesNotStrandBackends() = runTest {
+        val first = FakeProvider(backendId = "first")
+        val second = FakeProvider(backendId = "second")
+        val executor = CapabilityExecutor(
+            capabilityName = "test-cap",
+            backends = listOf(first, second),
+            exclusive = true,
+        )
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        val executeJob = launch {
+            executor.execute(BackendPreference.Auto) { _, _ ->
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        entered.await()
+
+        val closeJob = launch { executor.close() }
+        runCurrent()
+
+        closeJob.cancelAndJoin()
+        assertTrue(closeJob.isCancelled)
+        assertEquals(0, first.closeCount)
+        assertEquals(0, second.closeCount)
+        assertFailsWith<OnDeviceAIError.Closed> {
+            executor.execute(BackendPreference.Auto) { _, _ -> Unit }
+        }
+
+        release.complete(Unit)
+        executeJob.join()
+
+        executor.close()
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+
+        executor.close()
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+    }
+
+    @Test
+    fun closeDoesNotSwallowCancellationExceptionAndRetriesUnclosedBackend() = runTest {
+        var firstAttempt = 0
+        val first = FakeProvider(
+            backendId = "first",
+            onClose = {
+                firstAttempt += 1
+                if (firstAttempt == 1) {
+                    throw CancellationException("backend close cancelled")
+                }
+            },
+        )
+        val second = FakeProvider(
+            backendId = "second",
+            onClose = { throw IllegalStateException("non-cancel close error") },
+        )
+        val executor = CapabilityExecutor(
+            capabilityName = "test-cap",
+            backends = listOf(first, second),
+        )
+
+        val cancelled = assertFailsWith<CancellationException> { executor.close() }
+        assertEquals("backend close cancelled", cancelled.message)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+
+        // Retry closes only the backend that failed with CancellationException.
+        executor.close()
+        assertEquals(2, first.closeCount)
+        assertEquals(1, second.closeCount)
+    }
+
+    @Test
+    fun closeCompletesRemainingBackendsWhenCallerIsCancelledDuringBackendClose() = runTest {
+        val firstCloseStarted = CompletableDeferred<Unit>()
+        val allowFirstClose = CompletableDeferred<Unit>()
+        var secondCompleted = false
+        val first = FakeProvider(
+            backendId = "first",
+            onClose = {
+                firstCloseStarted.complete(Unit)
+                allowFirstClose.await()
+            },
+        )
+        val second = FakeProvider(
+            backendId = "second",
+            onClose = {
+                yield()
+                secondCompleted = true
+            },
+        )
+        val executor = CapabilityExecutor(
+            capabilityName = "test-cap",
+            backends = listOf(first, second),
+        )
+
+        val closeJob = launch { executor.close() }
+        firstCloseStarted.await()
+
+        closeJob.cancel()
+        allowFirstClose.complete(Unit)
+        closeJob.join()
+
+        assertTrue(closeJob.isCancelled)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+        assertTrue(secondCompleted)
     }
 }

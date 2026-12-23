@@ -5,7 +5,10 @@
 
 package io.ondeviceai.kmp.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -31,6 +34,8 @@ class CapabilityExecutor<P : CapabilityBackendProvider>(
     private val backendMap: Map<String, P>
     private val stateMutex = Mutex()
     private val operationMutex = Mutex()
+    private val closeMutex = Mutex()
+    private val closeCompletedIds = mutableSetOf<String>()
     private var closed = false
     private var busy = false
 
@@ -107,32 +112,46 @@ class CapabilityExecutor<P : CapabilityBackendProvider>(
     }
 
     /**
-     * 关闭执行器并依次关闭所有已注册后端；可重复安全调用。
+     * 关闭执行器并依次关闭所有尚未完成关闭的已注册后端；可重复安全调用。
      * 当 [exclusive] 为 `true` 时会等待在途 [execute] 完成排空后再关闭后端。
-     * 即使部分后端关闭抛出异常，仍会继续尝试关闭剩余后端，并最终重新抛出首个异常。
+     * 关闭过程在 [NonCancellable] 上下文中执行，避免取消导致后续后端清理中断；若在等待排空或某个后端关闭期间取消，
+     * 未完成关闭的后端不会丢失，后续再次调用 [close] 会继续关闭它们，且 [CancellationException] 不会被吞入首个错误。
+     * 即使部分后端关闭抛出非取消异常，仍会继续尝试关闭剩余后端，并最终重新抛出首个异常。
      */
     suspend fun close() {
-        val shouldClose = stateMutex.withLock {
-            if (closed) return@withLock false
+        stateMutex.withLock {
             closed = true
-            true
         }
-        if (!shouldClose) return
         var firstError: Throwable? = null
-        val closeAll: suspend () -> Unit = {
-            for (backend in orderedBackends) {
-                try {
-                    backend.close()
-                } catch (error: Throwable) {
-                    if (firstError == null) firstError = error
+        var cancellation: CancellationException? = null
+        closeMutex.withLock {
+            val pending = stateMutex.withLock {
+                orderedBackends.filterNot { it.backendId in closeCompletedIds }
+            }
+            if (pending.isEmpty()) return
+            val closePending: suspend () -> Unit = {
+                withContext(NonCancellable) {
+                    for (backend in pending) {
+                        try {
+                            backend.close()
+                            stateMutex.withLock { closeCompletedIds.add(backend.backendId) }
+                        } catch (error: CancellationException) {
+                            if (cancellation == null) cancellation = error
+                        } catch (error: Throwable) {
+                            stateMutex.withLock { closeCompletedIds.add(backend.backendId) }
+                            if (firstError == null) firstError = error
+                        }
+                    }
                 }
             }
+            if (exclusive) {
+                operationMutex.withLock { closePending() }
+            } else {
+                closePending()
+            }
         }
-        if (exclusive) {
-            operationMutex.withLock { closeAll() }
-        } else {
-            closeAll()
-        }
+        cancellation?.let { throw it }
+        currentCoroutineContext().ensureActive()
         firstError?.let { throw it }
     }
 
