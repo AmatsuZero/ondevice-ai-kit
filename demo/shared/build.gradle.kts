@@ -46,6 +46,8 @@ kotlin {
             export(project(":kmp:kmp-face"))
             export(project(":kmp:kmp-speech"))
             export(project(":kmp:kmp-voice-effects"))
+            export(project(":kmp:kmp-multimodal"))
+            export(project(":kmp:kmp-identity"))
         }
     }
     sourceSets {
@@ -60,6 +62,8 @@ kotlin {
             api(project(":kmp:kmp-speech"))
             api(project(":kmp:kmp-speech-system"))
             api(project(":kmp:kmp-voice-effects"))
+            api(project(":kmp:kmp-multimodal"))
+            api(project(":kmp:kmp-identity"))
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)

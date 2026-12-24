@@ -5,13 +5,14 @@
 
 package io.ondeviceai.demo
 
+import io.ondeviceai.kmp.multimodal.MultimodalClient
 import java.io.File
 import kotlinx.coroutines.*
 
-/** Minimal host wrapper while Phase C integrates MLX/LiteRT-LM KMP multimodal plugins. */
+/** Host wrapper owning input and picker lifecycle; capability behavior stays in the SDK MultimodalClient. */
 class MultimodalHost(
     private val store: MultimodalInputStore,
-    availabilityMessage: String = "当前构建未接入多模态后端",
+    client: MultimodalClient,
     private val selectFile: ((File?) -> Unit, () -> Unit) -> Unit,
     private val videoStore: MultimodalInputStore? = null,
     private val selectVideo: (((File?) -> Unit, () -> Unit) -> Unit)? = null,
@@ -19,6 +20,9 @@ class MultimodalHost(
     private val importDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val modelSetup: MultimodalModelSetupDemoActions? = null,
     private val canSelectInput: () -> Boolean = { true },
+    private val capabilityId: DemoCapabilityId = DemoCapabilityId.IMAGE_UNDERSTANDING,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : MultimodalVideoDemoActions, MultimodalModelSetupDemoActions {
     override val supportsModelSetup get() = modelSetup != null
     override val modelSetupBusy get() = modelSetup?.modelSetupBusy == true
@@ -27,9 +31,20 @@ class MultimodalHost(
     override fun closeModelSetup() { modelSetup?.closeModelSetup() }
     override fun cancelModelSetup() { modelSetup?.cancelModelSetup() }
     override val supportsVideoInput: Boolean get() = videoStore != null && selectVideo != null
-    val model = MultimodalViewModel(availabilityMessage)
     private var selected: String? = null
     private var selectedStore: MultimodalInputStore = store
+    val model: MultimodalViewModel
+
+    init {
+        model = MultimodalViewModel(
+            client = client,
+            resolveInputPath = { reference -> selectedStore.filePath(reference) },
+            capabilityId = capabilityId,
+            supportsVideo = supportsVideoInput,
+            mainDispatcher = mainDispatcher,
+            workDispatcher = workDispatcher,
+        )
+    }
     private var pickerGeneration = 0L
     private var pendingPicker: Long? = null
     private var foreground = true
@@ -45,47 +60,64 @@ class MultimodalHost(
 
     private fun selectInput(video: Boolean) {
         if (closed || !foreground || !model.state.controlsEnabled || !canSelectInput()) return
+        if (video && !supportsVideoInput) {
+            model.inputFailed()
+            return
+        }
         val target = if (video) videoStore else store
         val picker = if (video) selectVideo else selectFile
-        if (target == null || picker == null) return
+        if (target == null || picker == null) { model.inputFailed(); return }
         val ticket = ++pickerGeneration
         pendingPicker = ticket
-        picker({ source ->
-            if (closed || model.state.closed || pendingPicker != ticket) return@picker
-            pendingPicker = null
-            if (source != null) {
-                val scope = importScope
-                if (scope == null) {
-                    runCatching { target.importImage(source) }.onSuccess { token ->
-                        val prev = selected
-                        val prevStore = selectedStore
-                        selected = token
-                        selectedStore = target
-                        model.selectInput(token, source.name, if (video) MultimodalInputKind.VIDEO else MultimodalInputKind.IMAGE)
-                        prev?.let(prevStore::remove)
-                    }
-                } else {
-                    val job = scope.launch {
-                        runCatching { withContext(importDispatcher) { target.importImage(source) { ensureActive() } } }
+        try {
+            picker({ source ->
+                if (closed || model.state.closed || pendingPicker != ticket) return@picker
+                pendingPicker = null
+                if (source != null) {
+                    val scope = importScope
+                    if (scope == null) {
+                        runCatching { target.importImage(source) }
                             .onSuccess { token ->
+                                val prev = selected
+                                val prevStore = selectedStore
+                                selected = token
+                                selectedStore = target
+                                if (video) model.selectVideo(token, source.name) else model.selectImage(token, source.name)
+                                prev?.let(prevStore::remove)
+                            }
+                            .onFailure { if (!closed && !model.state.closed) model.inputFailed() }
+                    } else {
+                        val job = scope.launch {
+                            try {
+                                val token = withContext(importDispatcher) {
+                                    target.importImage(source) { ensureActive() }
+                                }
                                 if (closed || model.state.closed || pickerGeneration != ticket) target.remove(token)
                                 else {
                                     val prev = selected
                                     val prevStore = selectedStore
                                     selected = token
                                     selectedStore = target
-                                    model.selectInput(token, source.name, if (video) MultimodalInputKind.VIDEO else MultimodalInputKind.IMAGE)
+                                    if (video) model.selectVideo(token, source.name) else model.selectImage(token, source.name)
                                     prev?.let(prevStore::remove)
                                 }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                if (!closed && !model.state.closed && pickerGeneration == ticket) model.inputFailed()
                             }
+                        }
+                        imports += job
+                        job.invokeOnCompletion { imports.remove(job) }
                     }
-                    imports += job
-                    job.invokeOnCompletion { imports.remove(job) }
                 }
-            }
-        }, {
+            }, {
+                if (pendingPicker == ticket) pendingPicker = null
+            })
+        } catch (_: Exception) {
             if (pendingPicker == ticket) pendingPicker = null
-        })
+            model.inputFailed()
+        }
     }
 
     override fun clearImageFile() {
@@ -93,10 +125,18 @@ class MultimodalHost(
         pendingPicker = null
         selected?.let(selectedStore::remove)
         selected = null
-        model.selectInput(null, null)
+        if (model.state.inputKind == MultimodalInputKind.VIDEO) {
+            model.selectVideo(null, null)
+        } else {
+            model.selectImage(null, null)
+        }
     }
 
-    fun onForeground() { if (!closed) foreground = true }
+    fun onForeground() {
+        if (closed) return
+        foreground = true
+        model.refreshBackends()
+    }
     fun background(preservePicker: Boolean = false) {
         foreground = false
         if (!preservePicker) { pickerGeneration++; pendingPicker = null }
@@ -104,9 +144,11 @@ class MultimodalHost(
     }
     override fun leaveMultimodalPage() { pickerGeneration++; pendingPicker = null; model.leavePage() }
     fun close() {
+        if (closed) return
         closed = true
         pickerGeneration++
         pendingPicker = null
+        imports.toList().forEach(Job::cancel)
         model.close()
         selected?.let(selectedStore::remove)
         selected = null

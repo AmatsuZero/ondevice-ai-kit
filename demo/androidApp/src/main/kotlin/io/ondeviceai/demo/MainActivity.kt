@@ -61,6 +61,8 @@ import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.face.FaceDetectionClient
 import io.ondeviceai.kmp.face.FaceDetectionResult
+import io.ondeviceai.kmp.identity.IdentityClient
+import io.ondeviceai.kmp.multimodal.MultimodalClient
 import io.ondeviceai.kmp.face.mlkit.createMlKitFaceBackend
 import io.ondeviceai.kmp.speech.SpeechClient
 import io.ondeviceai.kmp.speech.system.createSystemAsrBackend
@@ -87,7 +89,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 
-class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
+class MainActivity : ComponentActivity(), DemoActions {
     private val detector = MLKitFaceDetector()
     private val faceInputs = mutableMapOf<String, Pair<File, () -> Unit>>()
     private lateinit var faceModel: FaceViewModel
@@ -140,12 +142,15 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
     }
 
     private var multimodalHost: MultimodalHost? = null
+    private var videoUnderstandingHost: MultimodalHost? = null
     private var multimodalPickerReply: ((File?) -> Unit)? = null
     private var multimodalPickerFailure: (() -> Unit)? = null
+    private var multimodalPickerVideo = false
     private var multimodalImport: Job? = null
     private val multimodalPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val reply = multimodalPickerReply; multimodalPickerReply = null
         val failure = multimodalPickerFailure; multimodalPickerFailure = null
+        val video = multimodalPickerVideo; multimodalPickerVideo = false
         if (reply != null) {
             if (uri == null) reply(null)
             else multimodalImport = lifecycleScope.launch {
@@ -163,7 +168,8 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                         try {
                             withContext(Dispatchers.Main.immediate) {
                                 reply(copy.file)
-                                multimodalHost?.awaitImports()
+                                if (video) videoUnderstandingHost?.awaitImports()
+                                else multimodalHost?.awaitImports()
                             }
                         } finally {
                             copy.close()
@@ -281,6 +287,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val aiContext = OnDeviceAIContext(applicationContext)
+        identityModel = IdentityViewModel(IdentityClient.create(aiContext))
         val faceClient = FaceDetectionClient.create(
             context = aiContext,
             extraBackends = listOfNotNull(createMlKitFaceBackend()),
@@ -297,9 +304,13 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
             defaultBackendId = "android.mlkit.face.bundled",
         ).also { it.onResult = { detected -> result = detected } }
 
-        identityRuntime = DemoIdentityBackendFactory.create(this, lifecycleScope, {}, {
-            identityModel = IdentityViewModel()
-        })
+        identityRuntime = DemoIdentityBackendFactory.create(this, lifecycleScope) { provider ->
+            val previous = identityModel
+            identityModel = IdentityViewModel(
+                IdentityClient.create(aiContext, extraBackends = listOf(provider)),
+            ).also { it.refreshBackends() }
+            previous.close()
+        }
 
         val store = VideoInputStore(File(cacheDir, "video-input-${UUID.randomUUID()}"))
         videoInputs = store
@@ -326,40 +337,53 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
             importModel = if (DemoVideoBackendFactory.enabled) ({ videoModelPicker.launch(arrayOf("*/*")) }) else null,
         )
 
-        if (DemoMultimodalBackendFactory.enabled || intent.getBooleanExtra("odai.multimodal.enabled", false)) {
-            val selectMultimodal: (String, (File?) -> Unit, () -> Unit) -> Unit = { mime, reply, failure ->
-                if (multimodalPickerReply != null || multimodalImport?.isActive == true) reply(null)
-                else {
-                    multimodalPickerReply = reply
-                    multimodalPickerFailure = failure
-                    try { multimodalPicker.launch(arrayOf(mime)) }
-                    catch (error: Exception) { multimodalPickerReply = null; multimodalPickerFailure = null; throw error }
+        val selectMultimodal: (String, Boolean, (File?) -> Unit, () -> Unit) -> Unit = { mime, video, reply, failure ->
+            if (multimodalPickerReply != null || multimodalImport?.isActive == true) reply(null)
+            else {
+                multimodalPickerReply = reply
+                multimodalPickerFailure = failure
+                multimodalPickerVideo = video
+                try { multimodalPicker.launch(arrayOf(mime)) }
+                catch (error: Exception) {
+                    multimodalPickerReply = null
+                    multimodalPickerFailure = null
+                    multimodalPickerVideo = false
+                    throw error
                 }
             }
-            val multimodalInputs = MultimodalInputStore(File(cacheDir, "multimodal-input-${UUID.randomUUID()}"))
-            val multimodalRuntime = DemoMultimodalBackendFactory.create(
-                this,
-                multimodalInputs,
-                lifecycleScope,
-                canImport = { multimodalHost?.model?.state?.controlsEnabled == true },
-                onImported = { multimodalHost?.model?.refreshBackends() },
-            )
-            multimodalHost = MultimodalHost(
-                store = multimodalInputs,
-                availabilityMessage = multimodalRuntime.availabilityMessage,
-                selectFile = { reply, failure -> selectMultimodal("image/*", reply, failure) },
-                videoStore = if (DemoMultimodalBackendFactory.imageOnly) null else
-                    MultimodalInputStore(File(cacheDir, "multimodal-video-${UUID.randomUUID()}")),
-                selectVideo = if (DemoMultimodalBackendFactory.imageOnly) null else
-                    { reply, failure -> selectMultimodal("video/*", reply, failure) },
-                importScope = lifecycleScope,
-                modelSetup = multimodalRuntime.modelSetup,
-                canSelectInput = {
-                    multimodalPickerReply == null && multimodalImport?.isActive != true &&
-                        multimodalRuntime.modelSetup?.modelSetupBusy != true
-                },
-            )
         }
+        val multimodalInputs = MultimodalInputStore(File(cacheDir, "multimodal-input-${UUID.randomUUID()}"))
+        val multimodalRuntime = DemoMultimodalBackendFactory.create(
+            this,
+            multimodalInputs,
+            lifecycleScope,
+            canImport = { multimodalHost?.model?.state?.controlsEnabled == true },
+            onImported = { multimodalHost?.model?.refreshBackends() },
+        )
+        multimodalHost = MultimodalHost(
+            store = multimodalInputs,
+            client = multimodalRuntime.client,
+            selectFile = { reply, failure -> selectMultimodal("image/*", false, reply, failure) },
+            importScope = lifecycleScope,
+            modelSetup = multimodalRuntime.modelSetup,
+            canSelectInput = {
+                multimodalPickerReply == null && multimodalImport?.isActive != true &&
+                    multimodalRuntime.modelSetup?.modelSetupBusy != true
+            },
+        )
+        val videoUnderstandingInputs = MultimodalInputStore(
+            File(cacheDir, "multimodal-video-input-${UUID.randomUUID()}"),
+        )
+        videoUnderstandingHost = MultimodalHost(
+            store = videoUnderstandingInputs,
+            client = MultimodalClient(emptyList()),
+            selectFile = { _, failure -> failure() },
+            videoStore = videoUnderstandingInputs,
+            selectVideo = { reply, failure -> selectMultimodal("video/*", true, reply, failure) },
+            importScope = lifecycleScope,
+            capabilityId = DemoCapabilityId.VIDEO_UNDERSTANDING,
+            canSelectInput = { multimodalPickerReply == null && multimodalImport?.isActive != true },
+        )
 
         val speechResources = AndroidAsrResources(this)
         val speechResourceHost = AsrResourceHost(
@@ -446,7 +470,6 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                     override val faceModel get() = this@MainActivity.faceModel
                     override val faceActions get() = this@MainActivity
                     override val identityModel get() = this@MainActivity.identityModel
-                    override val identityActions get() = this@MainActivity
                     override val identitySetup get() = identityRuntime
                     override val speechModel get() = speechHost.model
                     override val speechActions get() = speechHost
@@ -454,6 +477,8 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                     override val videoActions get() = videoHost
                     override val multimodalModel get() = multimodalHost?.model
                     override val multimodalActions get() = multimodalHost
+                    override val videoUnderstandingModel get() = videoUnderstandingHost?.model
+                    override val videoUnderstandingActions get() = videoUnderstandingHost
                     override val voiceEffectsModel get() = voiceHost.model
                     override val voiceEffectsActions get() = voiceHost
                     override val realtimeSr: RealtimeSRDemoActions get() = playbackHost
@@ -465,6 +490,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
                         speechHost.model.onTerminal = sink
                         videoHost.model.onTerminal = sink
                         multimodalHost?.model?.onTerminal = sink
+                        videoUnderstandingHost?.model?.onTerminal = sink
                         voiceHost.model.onTerminal = sink
                     }
                     override fun enterCapability(id: DemoCapabilityId) {
@@ -533,6 +559,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
             (speechHostState?.model?.state?.controlsEnabled != false) &&
             (!::videoHost.isInitialized || (videoHost.model.state.controlsEnabled && videoHost.model.state.pendingReleases == 0)) &&
             (multimodalHost?.model?.state?.controlsEnabled != false) &&
+            (videoUnderstandingHost?.model?.state?.controlsEnabled != false) &&
             multimodalHost?.modelSetupBusy != true &&
             identityRuntime?.busy != true && identityModel.navigationIdle &&
             !cameraRunning
@@ -545,7 +572,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
             DemoCapabilityId.IMAGE_UNDERSTANDING -> { multimodalHost?.cancelModelSetup(); multimodalHost?.leaveMultimodalPage() }
             DemoCapabilityId.FILE_SUPER_RESOLUTION -> if (::videoHost.isInitialized) videoHost.leavePage()
             DemoCapabilityId.PLAYBACK_ENHANCEMENT -> playbackHost.leave()
-            DemoCapabilityId.VIDEO_UNDERSTANDING -> Unit
+            DemoCapabilityId.VIDEO_UNDERSTANDING -> videoUnderstandingHost?.leaveMultimodalPage()
             DemoCapabilityId.IDENTITY_LIVENESS -> identityModel.leavePage()
         }
         unifiedCleaning = true
@@ -574,8 +601,10 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
             DemoCapabilityAvailabilityKind.READY,
             "CMP 内嵌实时播放器；增强选项由当前可用的 SDK 逐帧后端提供",
         )
-        DemoCapabilityId.VIDEO_UNDERSTANDING, DemoCapabilityId.IDENTITY_LIVENESS ->
-            DemoCapabilityStatus(DemoCapabilityAvailabilityKind.FROZEN_PREVIEW, "研发暂停")
+        DemoCapabilityId.VIDEO_UNDERSTANDING ->
+            videoUnderstandingHost?.model?.state?.let(::multimodalCapabilityStatus)
+                ?: DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_HOST, "视频理解 Host 未接入")
+        DemoCapabilityId.IDENTITY_LIVENESS -> identityCapabilityStatus(identityModel.state)
     }
 
     private fun unifiedModelSetup(id: DemoCapabilityId): UnifiedDemoModelActions? = when (id) {
@@ -590,11 +619,25 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         }
         DemoCapabilityId.IMAGE_UNDERSTANDING -> multimodalHost?.let { host ->
             object : UnifiedDemoModelActions {
-                override val status get() = host.modelSetupStatus ?: "当前构建未提供模型导入"
+                override val status get() = host.modelSetupStatus ?: when {
+                    !host.supportsModelSetup -> "当前构建未提供模型导入"
+                    host.model.state.refreshing -> "正在检查本地模型…"
+                    host.model.state.available -> "模型已安装，可返回能力页体验或重新导入"
+                    else -> "尚未导入模型，可准备本机模型包"
+                }
                 override val busy get() = host.modelSetupBusy
-                override val canPrepare get() = host.supportsModelSetup
+                override val canPrepare get() = host.supportsModelSetup && !host.modelSetupBusy
                 override fun prepare() = host.selectModelBundle()
                 override fun cancel() = host.cancelModelSetup()
+            }
+        }
+        DemoCapabilityId.IDENTITY_LIVENESS -> identityRuntime?.let { runtime ->
+            object : UnifiedDemoModelActions {
+                override val status get() = runtime.status
+                override val busy get() = runtime.busy
+                override val canPrepare get() = !runtime.modelReady && !runtime.busy
+                override fun prepare() = runtime.importModels()
+                override fun cancel() = Unit
             }
         }
         else -> null
@@ -608,12 +651,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
 
     private fun multimodalStatus(): DemoCapabilityStatus {
         val host = multimodalHost ?: return DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_HOST, "图像理解 Host 未接入")
-        val state = host.model.state
-        return when {
-            state.backends.isEmpty() && state.queryFailure == null -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.NOT_QUERIED)
-            state.backends.any { it.status == CapabilityStatus.AVAILABLE } -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.READY)
-            else -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_BACKEND, state.queryFailure?.reason)
-        }
+        return multimodalCapabilityStatus(host.model.state)
     }
 
     private fun videoStatus(): DemoCapabilityStatus = when {
@@ -623,8 +661,6 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
             DemoCapabilityStatus(DemoCapabilityAvailabilityKind.NOT_QUERIED)
         else -> DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_BACKEND, videoHost.model.state.queryFailure?.reason)
     }
-
-    override fun submitLivenessFrame() = Unit
 
     override fun selectPhoto() {
         stopCamera()
@@ -812,6 +848,8 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         super.onStart()
         speechHostState?.onForeground()
         multimodalHost?.onForeground()
+        videoUnderstandingHost?.onForeground()
+        identityModel.refreshBackends()
     }
 
     override fun onStop() {
@@ -821,6 +859,7 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         speechHostState?.onBackground()
         if (::videoHost.isInitialized) videoHost.background(preservePicker = videoPickerReply != null || videoImport?.isActive == true)
         multimodalHost?.background(preservePicker = multimodalPickerReply != null || multimodalImport?.isActive == true)
+        videoUnderstandingHost?.background(preservePicker = multimodalPickerReply != null || multimodalImport?.isActive == true)
         super.onStop()
         if (::faceModel.isInitialized) { stopCamera(); faceModel.cancel() }
     }
@@ -829,7 +868,9 @@ class MainActivity : ComponentActivity(), DemoActions, IdentityDemoActions {
         if (::playbackHost.isInitialized) playbackHost.close()
         if (::voiceHost.isInitialized) voiceHost.close()
         identityRuntime?.close()
-        multimodalPickerReply = null; multimodalPickerFailure = null; multimodalImport?.cancel(); multimodalHost?.close()
+        identityModel.close()
+        multimodalPickerReply = null; multimodalPickerFailure = null; multimodalPickerVideo = false
+        multimodalImport?.cancel(); multimodalHost?.close(); videoUnderstandingHost?.close()
         speechHostState?.close()
         if (::videoHost.isInitialized) videoHost.close()
         videoPickerReply = null; videoImport?.cancel()

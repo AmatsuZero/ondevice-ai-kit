@@ -374,8 +374,9 @@ suspend fun transformVoice(context: OnDeviceAIContext, inputWavPath: String, out
 
 ### 5.7 多模态问答与身份验证（可插拔重型模型门面）
 
-- **多模态（`MultimodalClient`）**：默认核心包零重型依赖；宿主将模型后端实现为 `MultimodalBackendProvider` 后传入 `MultimodalClient.create(context, extraBackends = listOf(provider))`，调用 `generateImage(...)` / `generateImageAsFlow(...)` / `generateVideo(...)`。
-- **身份与活体（`IdentityClient`）**：默认保持 `calibrationState == IdentityCalibrationState.UNVERIFIED`；仅在显式注册已校准的 `IdentityBackendProvider`（`calibrationState == CALIBRATED`）后才允许 `verify(...)`，未校准后端会被严格拒绝，绝不伪造分数。
+- **多模态（`MultimodalClient`）**：默认核心包零重型依赖；宿主将模型后端实现为 `MultimodalBackendProvider` 后传入 `MultimodalClient.create(context, extraBackends = listOf(provider))`，调用 `generateImage(...)` / `generateImageAsFlow(...)` / `generateVideo(...)`。未注册任何 provider 时 `isAvailable()` 为 `false`，`listBackends()` 为空；调用方应保留能力入口并展示 `BACKEND_NOT_LINKED`，而不是把能力本身删除。
+- **身份与活体（`IdentityClient`）**：默认保持 `calibrationState == IdentityCalibrationState.UNVERIFIED`；仅在显式注册已校准的 `IdentityBackendProvider`（`calibrationState == CALIBRATED`）后才允许 `verify(...)`，未校准后端会被严格拒绝，绝不伪造分数。未注册 provider 时 `isAvailable()` 为 `false`；即使诊断型 provider 报告 `AVAILABLE`，CMP 在 `UNVERIFIED` 状态下也不会显示为可体验。
+- **CMP Host**：默认 Android/iOS CMP 会创建 `MultimodalViewModel`、`IdentityViewModel` 和对应的 `MultimodalClient`/`IdentityClient`，并注入空 provider 列表；只有显式构建可选后端时才追加 provider。页面状态以客户端的 `isAvailable()`、`listBackends()` 和 `unavailableReason` 为准。
 
 ### 5.8 能力可用性检查（`isAvailable`）
 

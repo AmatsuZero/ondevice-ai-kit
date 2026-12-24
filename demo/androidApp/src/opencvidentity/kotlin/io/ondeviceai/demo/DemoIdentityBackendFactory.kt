@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import io.ondeviceai.kmp.identity.IdentityBackendProvider
+import io.ondeviceai.kmp.identity.opencv.openOpenCvIdentityBackend
 import io.ondeviceai.modelstore.*
 import io.ondeviceai.opencvidentity.*
 import java.io.File
@@ -11,29 +13,30 @@ import java.util.UUID
 import kotlinx.coroutines.*
 
 internal object DemoIdentityBackendFactory {
-    fun create(activity: ComponentActivity, scope: CoroutineScope, configure: ConfigureIdentityPrototype,
-        reset: () -> Unit): DemoIdentityRuntime = OpenCvIdentityDemoRuntime(activity, scope, configure, reset)
+    fun create(
+        activity: ComponentActivity,
+        scope: CoroutineScope,
+        onBackendReady: OnIdentityBackendReady,
+    ): DemoIdentityRuntime = OpenCvIdentityDemoRuntime(activity, scope, onBackendReady)
 }
 
 private class OpenCvIdentityDemoRuntime(
     private val activity: ComponentActivity,
     private val scope: CoroutineScope,
-    private val configure: ConfigureIdentityPrototype,
-    private val reset: () -> Unit,
+    private val onBackendReady: OnIdentityBackendReady,
 ) : DemoIdentityRuntime {
     override var busy by mutableStateOf(true); private set
     private var setupStatus by mutableStateOf("正在检查身份模型…")
     private val diagnostics = IdentityDiagnosticPresenter()
     override val status: String get() = diagnostics.message ?: setupStatus
     override var modelReady by mutableStateOf(false); private set
-    override var sessionReady by mutableStateOf(false); private set
+    private var providerAttached by mutableStateOf(false)
+    override val backendReady: Boolean get() = providerAttached
     private var closed = false
-    private var opening = false
     private var job: Job? = null
     private val models = ModelStore(File(activity.noBackupFilesDir, "opencv-identity/models"),
         ModelCompatibility(OpenCvIdentityModel.BACKEND_ID, OpenCvIdentityModel.VERSION, Build.VERSION.SDK_INT.toString(),
             Build.SUPPORTED_ABIS.first()))
-    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val launcher = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (closed) return@registerForActivityResult
         if (uri == null) { busy = false; return@registerForActivityResult }
@@ -50,7 +53,7 @@ private class OpenCvIdentityDemoRuntime(
                     models.install(OpenCvIdentityModel.manifest(), staging)
                 }
                 modelReady = true
-                setupStatus = "身份模型已安装；启用本机注册后选择图片"
+                attachBackend()
             } catch (error: CancellationException) { throw error }
             catch (failure: Exception) {
                 diagnostics.report(OpenCvIdentityDiagnostic.from(OpenCvIdentityStage.MODEL_IMPORT, failure))
@@ -66,33 +69,61 @@ private class OpenCvIdentityDemoRuntime(
     init {
         job = scope.launch {
             try {
-                modelReady = models.status(OpenCvIdentityModel.ref) == ModelStatus.INSTALLED
-                setupStatus = if (modelReady) "身份模型已安装；可启用本机注册" else "请导入固定版本 YuNet/SFace ZIP 模型包"
+                modelReady = withContext(Dispatchers.IO) {
+                    models.status(OpenCvIdentityModel.ref) == ModelStatus.INSTALLED
+                }
+                if (modelReady) {
+                    setupStatus = "正在通过 SDK 注册身份后端…"
+                    attachBackend()
+                } else {
+                    setupStatus = "请导入固定版本 YuNet/SFace ZIP 模型包"
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                setupStatus = "身份模型状态检查失败"
             } finally { busy = false }
         }
     }
+
+    private suspend fun attachBackend() {
+        if (closed || providerAttached) return
+        val provider = try {
+            openOpenCvIdentityBackend(models, diagnostics::report)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            setupStatus = diagnostics.message ?: "身份后端注册失败"
+            return
+        }
+        if (closed) {
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { provider.close() } }
+            return
+        }
+        providerAttached = true
+        onBackendReady(provider)
+        setupStatus = "身份后端已通过 SDK 注册；保持未校准，不能输出核验结论"
+    }
     override fun importModels() {
-        if (closed || busy || sessionReady) return
+        if (closed || busy || providerAttached) return
         busy = true
         diagnostics.clear()
+        if (modelReady) {
+            job = scope.launch {
+                try {
+                    setupStatus = "正在重试注册身份后端…"
+                    attachBackend()
+                } finally { busy = false }
+            }
+            return
+        }
         try { launcher.launch(arrayOf("application/zip", "application/octet-stream")) }
         catch (_: Exception) { busy = false; setupStatus = "无法打开模型选择器" }
     }
-    override fun enableLocalEnrollment() {
-        if (closed || busy || !modelReady) return
-        setupStatus = OpenCvPrototypeSession.status
-    }
-    override fun deleteLocalEnrollment() {
-        if (closed || busy) return
-        reset()
-        sessionReady = false
-        setupStatus = "本机注册已停用"
-    }
-    override fun stop() { if (opening) job?.cancel() }
+    override fun stop() = Unit
     override fun close() {
         if (closed) return
         closed = true; job?.cancel()
-        cleanupScope.cancel()
     }
 }
 

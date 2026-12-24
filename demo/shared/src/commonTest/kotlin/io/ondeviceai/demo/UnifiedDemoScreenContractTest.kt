@@ -31,10 +31,16 @@ class UnifiedDemoScreenContractTest {
         assertEquals(listOf(DemoCapabilityId.TTS), left)
     }
 
-    @Test fun frozenStatusCannotBePromotedToReady() {
+    @Test fun clientDrivenStatusesCanBeRefreshed() {
         val model = UnifiedDemoModel()
-        model.updateStatus(DemoCapabilityId.IDENTITY_LIVENESS, DemoCapabilityStatus(DemoCapabilityAvailabilityKind.READY))
-        assertEquals(DemoCapabilityAvailabilityKind.FROZEN_PREVIEW, model.descriptor(DemoCapabilityId.IDENTITY_LIVENESS).status.kind)
+        model.updateStatus(
+            DemoCapabilityId.IDENTITY_LIVENESS,
+            DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_BACKEND, "BACKEND_NOT_LINKED"),
+        )
+        assertEquals(
+            DemoCapabilityAvailabilityKind.MISSING_BACKEND,
+            model.descriptor(DemoCapabilityId.IDENTITY_LIVENESS).status.kind,
+        )
     }
 
     @Test fun statusLabelsKeepHostBackendModelAndPermissionSeparate() {

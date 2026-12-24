@@ -8,12 +8,11 @@ enum MultimodalInputStoreError: Error, Equatable {
 
 /// 每种媒体独立持有注册表；操作租约的生命周期长于选择所有权。
 @MainActor
-final class MultimodalInputStore: IOSMultimodalInputProvider {
+final class MultimodalInputStore {
   enum CopyPhase: Sendable { case beforeSourceOpen, chunkWritten }
   private struct Entry {
     let url: URL
     var selected = true
-    var leases = 0
   }
   private struct CopyOutcome: Sendable {
     let owned: Bool
@@ -176,16 +175,9 @@ final class MultimodalInputStore: IOSMultimodalInputProvider {
     guard total > 0 else { throw MultimodalInputStoreError.invalidSource }
   }
 
-  func acquire(reference: String) throws -> any IOSMultimodalInputLease {
-    guard !closed, var entry = entries[reference], entry.selected else {
-      throw MultimodalInputStoreError.invalidSource
-    }
-    entry.leases += 1
-    entries[reference] = entry
-    return Lease(url: entry.url) {
-      self.entries[reference]?.leases -= 1
-      self.collect(reference)
-    }
+  func path(for reference: String) -> String? {
+    guard !closed, let entry = entries[reference], entry.selected else { return nil }
+    return entry.url.path
   }
 
   func remove(reference: String) {
@@ -199,7 +191,7 @@ final class MultimodalInputStore: IOSMultimodalInputProvider {
     removeEmptyDirectory()
   }
   private func collect(_ reference: String) {
-    if let entry = entries[reference], !entry.selected, entry.leases == 0 {
+    if let entry = entries[reference], !entry.selected {
       do {
         try FileManager.default.removeItem(at: entry.url)
         entries.removeValue(forKey: reference)
@@ -212,19 +204,6 @@ final class MultimodalInputStore: IOSMultimodalInputProvider {
       directory.withUnsafeFileSystemRepresentation { path in
         if let path { _ = rmdir(path) }
       }
-    }
-  }
-  private final class Lease: IOSMultimodalInputLease {
-    let url: URL
-    private var action: (() -> Void)?
-    init(url: URL, action: @escaping () -> Void) {
-      self.url = url
-      self.action = action
-    }
-    func release() {
-      let callback = action
-      action = nil
-      callback?()
     }
   }
 }

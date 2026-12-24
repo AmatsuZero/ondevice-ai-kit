@@ -124,7 +124,6 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
     var faceModel: FaceViewModel { controller.model }
     var faceActions: any DemoActions { controller }
     var identityModel: IdentityViewModel? { controller.identityModel }
-    var identityActions: (any IdentityDemoActions)? { controller }
     var identitySetup: (any IdentityModelSetupDemoActions)? { nil }
     var speechModel: SpeechViewModel? {
         #if ODAI_SPEECH_DEMO
@@ -154,11 +153,10 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
         return nil
         #endif
     }
-    var multimodalModel: MultimodalViewModel? { nil }
-    var multimodalActions: (any MultimodalDemoActions)? { nil }
-    var videoUnderstandingEnabled: Bool { false }
-    var videoUnderstandingModel: MultimodalViewModel? { nil }
-    var videoUnderstandingActions: (any MultimodalDemoActions)? { nil }
+    var multimodalModel: MultimodalViewModel? { controller.multimodalHost?.model }
+    var multimodalActions: (any MultimodalDemoActions)? { controller.multimodalHost }
+    var videoUnderstandingModel: MultimodalViewModel? { controller.videoUnderstandingHost?.model }
+    var videoUnderstandingActions: (any MultimodalDemoActions)? { controller.videoUnderstandingHost }
     var voiceController: UIViewController? {
         #if ODAI_VOICE_EFFECTS_DEMO
         return voice
@@ -188,6 +186,8 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
         faceModel.onTerminal = sink
         speechModel?.onTerminal = sink
         videoModel?.onTerminal = sink
+        multimodalModel?.onTerminal = sink
+        videoUnderstandingModel?.onTerminal = sink
         #if ODAI_VOICE_EFFECTS_DEMO
         voice.recordSink = sink
         #endif
@@ -203,6 +203,8 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
         if id == .asr || id == .tts { speechActions?.leavePage() }
         if id == .faceDetection { controller.stopCamera(); controller.model.cancel() }
         if id == .fileSuperResolution { videoActions?.leavePage() }
+        if id == .imageUnderstanding { multimodalActions?.leaveMultimodalPage() }
+        if id == .videoUnderstanding { videoUnderstandingActions?.leaveMultimodalPage() }
         if id == .playbackEnhancement { playbackHost.close() }
         if id == .identityLiveness { controller.identityModel.leavePage() }
         #if ODAI_VOICE_EFFECTS_DEMO
@@ -217,7 +219,9 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
         #endif
         return (speechModel?.state.controlsEnabled ?? true) &&
             (videoModel?.state.controlsEnabled ?? true) &&
-            (videoModel?.state.pendingReleases ?? 0) == 0
+            (videoModel?.state.pendingReleases ?? 0) == 0 &&
+            (multimodalModel?.state.controlsEnabled ?? true) &&
+            (videoUnderstandingModel?.state.controlsEnabled ?? true)
     }
 
     func retryCleanup() {
@@ -226,9 +230,6 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
     }
 
     func status(id: DemoCapabilityId) -> DemoCapabilityStatus {
-        if id == .videoUnderstanding || id == .identityLiveness {
-            return DemoCapabilityStatus(kind: .frozenPreview, detail: "研发暂停")
-        }
         if id == .playbackEnhancement {
             return DemoCapabilityStatus(kind: .ready, detail: "CMP 内嵌 AVPlayer + Metal 2× 超分")
         }
@@ -263,8 +264,15 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
                 reason: state.queryFailure?.reason
             )
         }
-        if id == .imageUnderstanding {
-            return DemoCapabilityStatus(kind: .missingHost, detail: "多模态 KMP 插件待 C 阶段接入")
+        if id == .imageUnderstanding || id == .videoUnderstanding {
+            guard let state = (id == .imageUnderstanding ? multimodalModel?.state : videoUnderstandingModel?.state) else {
+                let detail = id == .imageUnderstanding ? "当前构建未包含图像理解模块" : "当前构建未包含视频理解模块"
+                return DemoCapabilityStatus(kind: .missingHost, detail: detail)
+            }
+            return MultimodalViewModelKt.multimodalCapabilityStatus(state: state)
+        }
+        if id == .identityLiveness {
+            return IdentityViewModelKt.identityCapabilityStatus(state: controller.identityModel.state)
         }
         if id == .voiceEffects {
             #if ODAI_VOICE_EFFECTS_DEMO
@@ -283,6 +291,9 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
         #if ODAI_VOICE_EFFECTS_DEMO
         voice.shutdown()
         #endif
+        controller.identityModel.leavePage()
+        multimodalActions?.leaveMultimodalPage()
+        videoUnderstandingActions?.leaveMultimodalPage()
         playbackHost.close()
         setRecordSink(sink: nil)
     }

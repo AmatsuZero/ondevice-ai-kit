@@ -52,7 +52,9 @@ fun demoAvailability(hostPresent: Boolean = true, available: Boolean = false,
         !hostPresent -> DemoCapabilityAvailabilityKind.MISSING_HOST
         normalized.contains("permission") || normalized.contains("notauthorized") -> DemoCapabilityAvailabilityKind.PERMISSION_REQUIRED
         available -> DemoCapabilityAvailabilityKind.READY
-        normalized.contains("model") || normalized.contains("resourcemissing") -> DemoCapabilityAvailabilityKind.MISSING_MODEL
+        normalized.contains("model") || normalized.contains("resourcemissing") ||
+            normalized.contains("missingassets") || normalized.contains("requiresassets") ->
+            DemoCapabilityAvailabilityKind.MISSING_MODEL
         normalized.contains("unsupported") || normalized.contains("requiresos") -> DemoCapabilityAvailabilityKind.UNSUPPORTED
         !queried && reason == null -> DemoCapabilityAvailabilityKind.NOT_QUERIED
         else -> DemoCapabilityAvailabilityKind.MISSING_BACKEND
@@ -221,34 +223,13 @@ val defaultDemoCatalog: List<DemoCapabilityDescriptor> = listOf(
     DemoCapabilityDescriptor(
         id = DemoCapabilityId.VIDEO_UNDERSTANDING,
         title = "视频理解",
-        category = "实验室",
-        purpose = "预览视频理解的输入、授权和结果布局。",
-        frozen = true,
-        previewOnly = true,
-        previewCopy = "研发暂停 · 仅预览，不调用冻结模型。",
-        status = DemoCapabilityStatus(DemoCapabilityAvailabilityKind.FROZEN_PREVIEW, "研发暂停"),
+        category = "视频",
+        purpose = "为视频输入提出问题并查看模型输出。",
     ),
     DemoCapabilityDescriptor(
         id = DemoCapabilityId.IDENTITY_LIVENESS,
         title = "身份与活体",
         category = "实验室",
-        purpose = "预览本地授权、管理和拒绝状态。",
-        frozen = true,
-        previewOnly = true,
-        previewCopy = "研发暂停 · 未校准，不能给出认证结论。",
-        status = DemoCapabilityStatus(DemoCapabilityAvailabilityKind.FROZEN_PREVIEW, "未校准"),
+        purpose = "查看本地身份后端、校准状态与授权边界。",
     ),
 )
-
-fun demoCatalogForVideo(enabled: Boolean): List<DemoCapabilityDescriptor> =
-    defaultDemoCatalog.map { descriptor ->
-        if (enabled && descriptor.id == DemoCapabilityId.VIDEO_UNDERSTANDING) {
-            descriptor.copy(
-                purpose = "为视频输入提出问题并查看模型输出。",
-                frozen = false,
-                previewOnly = false,
-                previewCopy = "",
-                status = DemoCapabilityStatus(DemoCapabilityAvailabilityKind.NOT_QUERIED),
-            )
-        } else descriptor
-    }

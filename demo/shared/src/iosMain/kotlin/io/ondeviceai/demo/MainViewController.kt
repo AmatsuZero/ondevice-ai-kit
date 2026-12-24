@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.face.FaceDetectionClient
+import io.ondeviceai.kmp.identity.IdentityClient
+import io.ondeviceai.kmp.multimodal.MultimodalClient
 import io.ondeviceai.kmp.speech.SpeechClient
 import io.ondeviceai.kmp.video.VideoSuperResolutionClient
 import io.ondeviceai.kmp.video.cunny.createCuNNyVideoBackend
@@ -32,7 +34,6 @@ fun unifiedDemoViewController(
 ): UIViewController = ComposeUIViewController {
     val model = remember {
         UnifiedDemoModel(
-            initialCatalog = demoCatalogForVideo(bindings.videoUnderstandingEnabled),
             onLeave = bindings::leaveCapability,
             isIdle = bindings::isIdle,
         )
@@ -104,3 +105,17 @@ fun createIosVoiceEffectsViewModel(
     client = createIosVoiceEffectsClient(outputDirPath),
     resolveInputPath = resolveInputPath,
 )
+
+
+fun createIosMultimodalViewModel(
+    resolveInputPath: (String) -> String?,
+    supportsVideo: Boolean,
+): MultimodalViewModel = MultimodalViewModel(
+    client = MultimodalClient(emptyList()),
+    resolveInputPath = resolveInputPath,
+    capabilityId = if (supportsVideo) DemoCapabilityId.VIDEO_UNDERSTANDING else DemoCapabilityId.IMAGE_UNDERSTANDING,
+    supportsVideo = supportsVideo,
+)
+
+fun createIosIdentityViewModel(): IdentityViewModel =
+    IdentityViewModel(client = IdentityClient.create(OnDeviceAIContext()))

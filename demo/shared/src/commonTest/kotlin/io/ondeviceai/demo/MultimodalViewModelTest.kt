@@ -5,24 +5,150 @@
 
 package io.ondeviceai.demo
 
+import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityProviderKind
+import io.ondeviceai.kmp.core.CapabilityStatus
+import io.ondeviceai.kmp.core.UnavailableReason
+import io.ondeviceai.kmp.multimodal.MultimodalBackendProvider
+import io.ondeviceai.kmp.multimodal.MultimodalClient
+import io.ondeviceai.kmp.multimodal.MultimodalImageRequest
+import io.ondeviceai.kmp.multimodal.MultimodalModelIdentity
+import io.ondeviceai.kmp.multimodal.MultimodalTextPayload
+import io.ondeviceai.kmp.multimodal.MultimodalTextUpdate
+import io.ondeviceai.kmp.multimodal.MultimodalVideoRequest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MultimodalViewModelTest {
+    private class FakeBackend(
+        override val backendId: String = "fake.vlm",
+        override val engineFamily: String = "fake",
+        private val status: CapabilityStatus = CapabilityStatus.AVAILABLE,
+        private val reason: UnavailableReason? = null,
+        override val supportsVideo: Boolean = false,
+    ) : MultimodalBackendProvider {
+        override val kind = CapabilityProviderKind.MODEL
+
+        override suspend fun availability() = CapabilityBackendInfo(
+            backendId = backendId,
+            engineFamily = engineFamily,
+            kind = kind,
+            status = status,
+            unavailableReason = reason,
+            requiresModelAssets = true,
+        )
+
+        override suspend fun generateImage(
+            request: MultimodalImageRequest,
+            onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+        ): MultimodalTextPayload {
+            onUpdate?.invoke(MultimodalTextUpdate(0, "partial"))
+            return MultimodalTextPayload("image:$backendId", MultimodalModelIdentity("vlm", "r1", "rt1"))
+        }
+
+        override suspend fun generateVideo(
+            request: MultimodalVideoRequest,
+            onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+        ): MultimodalTextPayload {
+            return MultimodalTextPayload("video:$backendId", MultimodalModelIdentity("vlm", "r1", "rt1"))
+        }
+
+        override suspend fun close() = Unit
+    }
+
     @Test
-    fun reportsUnavailableBackendWhenNoPluginAttached() {
-        val vm = MultimodalViewModel()
+    fun defaultCmpClientHasHostButNoAvailableBackend() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val vm = MultimodalViewModel(
+            client = MultimodalClient(emptyList()),
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+        )
         vm.refreshBackends()
+        advanceUntilIdle()
+
+        assertFalse(vm.state.available)
+        assertTrue(vm.state.backends.isEmpty())
         assertNotNull(vm.state.queryFailure)
+        assertEquals("BACKEND_UNAVAILABLE", vm.state.queryFailure?.code)
         assertFalse(vm.state.canGenerate)
-        vm.selectInput("img-1", "test.jpg")
-        vm.generate()
-        assertEquals(MultimodalPhase.FAILED, vm.state.phase)
-        assertNotNull(vm.state.failure)
         vm.close()
+        advanceUntilIdle()
         assertTrue(vm.state.closed)
+    }
+
+    @Test
+    fun registeredBackendDrivesAvailabilityAndGeneration() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val provider = FakeBackend()
+        val vm = MultimodalViewModel(
+            client = MultimodalClient(listOf(provider)),
+            resolveInputPath = { if (it == "img-1") "/tmp/image.png" else null },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+        )
+        vm.refreshBackends()
+        advanceUntilIdle()
+        assertTrue(vm.state.available)
+        vm.selectImage("img-1", "image.png")
+        vm.updatePrompt("Describe this image")
+        assertTrue(vm.state.canGenerate)
+        vm.generate()
+        advanceUntilIdle()
+
+        assertEquals(MultimodalPhase.SUCCEEDED, vm.state.phase)
+        assertEquals("image:fake.vlm", vm.state.outputText)
+        assertEquals("fake.vlm", vm.state.actualBackendId)
+        vm.close()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun unavailableRegisteredBackendNeverEnablesGeneration() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val vm = MultimodalViewModel(
+            client = MultimodalClient(listOf(FakeBackend(status = CapabilityStatus.UNAVAILABLE, reason = UnavailableReason.UNSUPPORTED_DEVICE))),
+            resolveInputPath = { "/tmp/image.png" },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+        )
+        vm.refreshBackends()
+        advanceUntilIdle()
+        vm.selectImage("img-1", "image.png")
+
+        assertFalse(vm.state.available)
+        assertFalse(vm.state.canGenerate)
+        assertEquals(UnavailableReason.UNSUPPORTED_DEVICE.name, vm.state.queryFailure?.detail)
+        vm.close()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun missingAssetBackendMapsToMissingModelStatus() {
+        val state = MultimodalState(
+            backends = listOf(
+                CapabilityBackendInfo(
+                    backendId = "litertlm.android",
+                    engineFamily = "litertlm",
+                    kind = CapabilityProviderKind.MODEL,
+                    status = CapabilityStatus.REQUIRES_ASSETS,
+                    unavailableReason = UnavailableReason.MISSING_ASSETS,
+                    requiresModelAssets = true,
+                ),
+            ),
+            available = false,
+            queryFailure = DemoFailure("BACKEND_UNAVAILABLE", UnavailableReason.MISSING_ASSETS.name),
+        )
+        val status = multimodalCapabilityStatus(state)
+        assertEquals(DemoCapabilityAvailabilityKind.MISSING_MODEL, status.kind)
+        assertEquals(UnavailableReason.MISSING_ASSETS.name, status.detail)
     }
 }

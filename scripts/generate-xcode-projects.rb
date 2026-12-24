@@ -77,5 +77,6 @@ create_project(root, 'demo/iosApp', 'OnDeviceAIDemo',
      PlaybackEnhancementHost.swift PlaybackEnhancementMetalRenderer.swift PlaybackFrameChoice.swift
      PlaybackEnhancementShaders.metal SpeechHost.swift SpeechFilePicker.swift SpeechInputStore.swift
      VoiceEffectsHost.swift VoiceEffectsInputStore.swift VoiceEffectsWave.swift
-     VideoHost.swift VideoInputStore.swift VideoFilePicker.swift] + voice_sources)
+     VideoHost.swift VideoInputStore.swift VideoFilePicker.swift
+     MultimodalHost.swift MultimodalInputStore.swift MultimodalFilePicker.swift] + voice_sources)
 load File.join(__dir__, 'configure-ios-ui-tests.rb')

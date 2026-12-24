@@ -12,19 +12,21 @@ import CryptoKit
 import ODAIKitDemo
 
 @MainActor
-final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActions, @preconcurrency IdentityDemoActions, PHPickerViewControllerDelegate {
+final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActions, PHPickerViewControllerDelegate {
     let inputStore = IOSFaceInputStore()
     lazy var model: FaceViewModel = MainViewControllerKt.createIosFaceViewModel(
         resolveInputPath: { [weak self] id in self?.inputStore.path(for: id) },
         onInputFinished: { [weak self] id in self?.inputStore.finish(id) }
     )
-    @Published private(set) var identityModel = IdentityViewModel()
+    @Published private(set) var identityModel = MainViewControllerKt.createIosIdentityViewModel()
     #if ODAI_SPEECH_DEMO
     private(set) var speechHost: SpeechHost?
     #endif
     #if ODAI_VIDEO_DEMO
     private(set) var videoHost: VideoHost?
     #endif
+    private(set) var multimodalHost: MultimodalHost?
+    private(set) var videoUnderstandingHost: MultimodalHost?
     private let camera = CameraSource()
     private var frames = DemoLatestFrameQueue<CameraFrame>()
     private var running = false
@@ -52,6 +54,14 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         }
         NotificationCenter.default.addObserver(self, selector: #selector(speechBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         #endif
+        MainActor.assumeIsolated {
+            do { multimodalHost = try MultimodalHost.make() }
+            catch { message = "多模态模块初始化失败" }
+        }
+        MainActor.assumeIsolated {
+            do { videoUnderstandingHost = try MultimodalHost.makeVideo() }
+            catch { message = "视频理解模块初始化失败" }
+        }
         model.onResult = { [weak self] result in
             self?.faces = result.faces
             if self?.running == true { self?.cameraFrameCount += 1 }
@@ -68,6 +78,8 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         #if ODAI_VIDEO_DEMO
         Task { @MainActor [weak self] in self?.videoHost?.background() }
         #endif
+        multimodalHost?.background(preservePicker: false)
+        videoUnderstandingHost?.background(preservePicker: false)
     }
 
     @objc private func foreground() {
@@ -77,6 +89,9 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         #if ODAI_SPEECH_DEMO
         Task { @MainActor [weak self] in self?.speechHost?.onForeground() }
         #endif
+        identityModel.refreshBackends()
+        multimodalHost?.onForeground()
+        videoUnderstandingHost?.onForeground()
         if AVCaptureDevice.authorizationStatus(for: .video) == .authorized { cameraPermissionDenied = false }
         if let token = cameraLifecycle.activate(), AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             resumeCamera(token)
@@ -216,8 +231,6 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         benchmark = nil
     }
 
-    func submitLivenessFrame() {}
-
     func runBenchmark() {
         stopCamera()
         model.cancel()
@@ -256,5 +269,9 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         let speech = speechHost
         Task { @MainActor in speech?.close() }
         #endif
+        let identity = identityModel
+        let multimodal = multimodalHost
+        let videoUnderstanding = videoUnderstandingHost
+        Task { @MainActor in identity.close(); multimodal?.close(); videoUnderstanding?.close() }
     }
 }

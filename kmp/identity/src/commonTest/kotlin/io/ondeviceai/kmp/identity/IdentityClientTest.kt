@@ -25,6 +25,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class IdentityClientTest {
+    @Test
+    fun emptyRegistrationRemainsUnavailableAndUnverified() = runTest {
+        val client = IdentityClient()
+        assertFalse(client.isAvailable())
+        assertTrue(client.availableBackends().isEmpty())
+        assertEquals(IdentityCalibrationState.UNVERIFIED, client.calibrationState)
+        client.close()
+    }
+
     private class FakeIdentityBackend(
         override val backendId: String,
         override val engineFamily: String,
