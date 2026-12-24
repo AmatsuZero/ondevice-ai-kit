@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0C5AD0394A6C925FFD0785A9 /* MultimodalHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC5A9A161E5E8BF44134485C /* MultimodalHost.swift */; };
+		CF77EDE020C707CCF78E605B /* MultimodalInputStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B4919AD81CEE822DDADB741 /* MultimodalInputStore.swift */; };
+		D2CFC44FFC20543C387994F5 /* MultimodalFilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2097B29A1FCA5E0C1C552A /* MultimodalFilePicker.swift */; };
 		0FC0060F5B417443F140023B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C400C8A95494A2E3B6E3B066 /* Foundation.framework */; };
 		102D094EA48056D7DDB2B8C2 /* PlaybackEnhancementUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC4E5D55C11A045FC5C1969B /* PlaybackEnhancementUITests.swift */; };
 		10C3546279CE1C5B46AE5C98 /* IOSFaceBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAB2DDD12BDD54DF63E16CE /* IOSFaceBridge.swift */; };
@@ -55,6 +58,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2B4919AD81CEE822DDADB741 /* MultimodalInputStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MultimodalInputStore.swift; sourceTree = "<group>"; };
+		BB2097B29A1FCA5E0C1C552A /* MultimodalFilePicker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MultimodalFilePicker.swift; sourceTree = "<group>"; };
+		BC5A9A161E5E8BF44134485C /* MultimodalHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MultimodalHost.swift; sourceTree = "<group>"; };
 		00276AB6B3804949823DD47E /* VoiceEffectsHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceEffectsHost.swift; sourceTree = "<group>"; };
 		12310095D12D283C9718ADE5 /* WalkieAudio.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalkieAudio.swift; sourceTree = "<group>"; };
 		127952E61497904681E3FFCC /* DemoController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DemoController.swift; sourceTree = "<group>"; };
@@ -177,6 +183,9 @@
 				DA2B82D305DC08B73EA45107 /* RealtimeVoice.cpp */,
 				17A442BD640E2CF15CB8B69D /* WalkieLink.swift */,
 				12310095D12D283C9718ADE5 /* WalkieAudio.swift */,
+				BC5A9A161E5E8BF44134485C /* MultimodalHost.swift */,
+				2B4919AD81CEE822DDADB741 /* MultimodalInputStore.swift */,
+				BB2097B29A1FCA5E0C1C552A /* MultimodalFilePicker.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -353,6 +362,9 @@
 				B12DA18A591E1FFA0A5A3653 /* RealtimeVoice.cpp in Sources */,
 				FEF7268F63DCA4948AA69DEB /* WalkieLink.swift in Sources */,
 				43B17FFA395FDBFFFAA7CF68 /* WalkieAudio.swift in Sources */,
+				0C5AD0394A6C925FFD0785A9 /* MultimodalHost.swift in Sources */,
+				CF77EDE020C707CCF78E605B /* MultimodalInputStore.swift in Sources */,
+				D2CFC44FFC20543C387994F5 /* MultimodalFilePicker.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

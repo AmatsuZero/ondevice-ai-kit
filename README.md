@@ -93,7 +93,7 @@ try {
 }
 ```
 
-在 [CMP Demo](demo/) 体验各项能力，或查看 [Demo 的超分调用](demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt)和 [SDK 接入与使用指南](docs/sdk/usage-guide.md)。
+在 [CMP Demo](demo/) 体验各项能力，或查看 [Demo 的超分调用](demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt)和 [SDK 接入与使用指南](docs/sdk/usage-guide.md)。CMP 的图像理解、视频理解和身份能力页始终通过对应 KMP 客户端创建；默认构建未注册可选重型后端时，`isAvailable()` 返回 `false`，页面保留并显示真实的不可用原因。
 
 ### 可用性检查约定
 
@@ -109,10 +109,10 @@ try {
 - **独立增强/可选插件包**（按需启用，不随默认 KMP 24 模块基线发布）：
   - `kmp/speech-sherpa`（`:kmp:kmp-speech-sherpa`，需 `-PsherpaMavenRepo` 或 `-PenableSherpaPlugin=true`）— 封装 `native/android/backend-sherpa-asr`，见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
   - `kmp/multimodal-litertlm`（`:kmp:kmp-multimodal-litertlm`，需 `-PlitertlmMavenRepo` 或 `-PenableLiteRtLmPlugin=true`）— 封装 `native/android/backend-litertlm`
-  - `kmp/identity-opencv`（`:kmp:kmp-identity-opencv`，需 `-PopencvMavenRepo` 或 `-PenableOpenCvIdentityPlugin=true`）— 封装 `native/android/backend-opencv-identity`（强制 `UNVERIFIED` 安全边界）
+  - `kmp/identity-opencv`（`:kmp:kmp-identity-opencv`，CMP 使用 `-PenableOpenCvIdentity=true`，也可用 `-PopencvMavenRepo` 或 `-PenableOpenCvIdentityPlugin=true`）— 封装 `native/android/backend-opencv-identity`（强制 `UNVERIFIED` 安全边界）
   - `native/apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ SwiftPM 可选扩展，不静态内嵌至 iOS 15+ `.klib`）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
   - `native/apple-opencv/`（`ODAIKitOpenCVIdentity`，依赖预置 `Vendor/opencv2.xcframework` 的独立 SwiftPM 扩展）
-  - WeMM 视频理解 Demo（`ODAI_WEMM_VIDEO_DEMO=1`）— 见 [时序覆盖说明](docs/validation/w6-video-temporal-coverage-20261127.md) 与 [夹具说明](demo/iosApp/UITests/Fixtures/WeMM/README.md)
+  - 历史 WeMM 视频理解实验与验收记录 — 见 [时序覆盖说明](docs/validation/w6-video-temporal-coverage-20261127.md) 与 [夹具说明](demo/iosApp/UITests/Fixtures/WeMM/README.md)。现行 CMP 视频理解入口统一使用 `MultimodalClient`，默认未注册后端。
 
 ## 目录结构
 

@@ -17,21 +17,14 @@ Both files come from OpenCV Zoo revision
 in [the validation record](../../../../docs/validation/android-opencv-identity-demo.md).
 No weights or example portraits are bundled in the repository or APK.
 
-After installation, **同意并启用本机注册** creates a local prototype grant
-lasting 30 minutes. Select an upright photo, then **注册**. Only use your own
-or authorized images. A successful enrollment persists an encrypted template
-through IdentityStore/Android Keystore, returns an opaque reference, and stores
-no raw image. **同意新增用户** adds a session-local numbered candidate; select a
-candidate, reselect its authorized image and enroll one or more templates.
-Switching candidates clears the prior probe. **删除当前用户** first purges the
-current gallery, then deletes that candidate; other candidates remain.
-**发布模板图库** uses all retained templates but currently returns
-`THRESHOLD_UNVERIFIED` because no calibrated SFace policy exists. A current
-gallery must be deleted before publishing another. Pending deletion has a
-refresh action. **删除本次所有注册并停用** revokes the whole local grant and waits
-for covered template purge; ordinary Activity destruction also attempts cleanup.
-Abrupt process death and cleanup failure recovery UI remain unverified.
-See [candidate/gallery validation](../../../../docs/validation/identity-gallery-demo.md).
+The CMP capability page imports the model package and then registers the native
+engine through `openOpenCvIdentityBackend` and `IdentityClient`. The SDK adapter
+always reports `IdentityCalibrationState.UNVERIFIED` and withholds execution, so
+`verify` remains rejected and the CMP page never presents a calibrated result.
+The earlier prototype candidate/gallery controls are outside the unified
+`IdentityClient` contract and are no longer exposed by CMP. Their historical
+evidence remains in [candidate/gallery validation](../../../../docs/validation/identity-gallery-demo.md)
+and [Android OpenCV identity validation](../../../../docs/validation/android-opencv-identity-demo.md).
 
 The prototype quality rule checks only valid five-landmark geometry. Its binary
 score is not detector confidence, a calibrated image-quality metric, or identity
@@ -40,13 +33,12 @@ accuracy. Multiple faces are rejected. Input is bounded to 10 MiB encoded,
 to 640 for YuNet. Upstream alignment produces 112×112 BGR crops, SFace internally
 swaps RGB, and the 128 float features are L2-normalized.
 
-**验证** deliberately returns `THRESHOLD_UNVERIFIED`. Android now supplies a
-bounded exact cosine 1:N index/query implementation, wired into this session;
-gallery publication still requires a calibrated policy, so this prototype does
-not expose a real identification outcome. See the [index validation](../../../../docs/validation/android-exact-identity-index.md).
-No PAD backend is supplied. Tutorial thresholds are not adopted. Native inference is blocking:
-cancel suppresses publication and waits for the current native call; fast native
-abort, sustained memory/thermal/latency, minimum-system and actual picker UI
+No calibrated verification policy or PAD backend is supplied, so this prototype
+does not expose a real verification or identification outcome. The bounded
+exact cosine index implementation and its original validation remain at
+[index validation](../../../../docs/validation/android-exact-identity-index.md).
+Tutorial thresholds are not adopted. Native inference is blocking; abrupt
+process death, fast native abort, sustained resource use and minimum-system
 acceptance remain separate work.
 
 OpenCV Java network objects are GC-finalized. SDK close drains admitted calls

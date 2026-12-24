@@ -1,6 +1,8 @@
 package io.ondeviceai.demo
 
+import io.ondeviceai.kmp.multimodal.MultimodalClient
+
 internal data class DemoMultimodalRuntime(
-    val availabilityMessage: String = "当前构建未接入多模态后端",
+    val client: MultimodalClient,
     val modelSetup: MultimodalModelSetupDemoActions? = null,
 )

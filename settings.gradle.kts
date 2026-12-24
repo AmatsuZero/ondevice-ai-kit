@@ -117,7 +117,8 @@ if (providers.gradleProperty("enableLiteRtLmPlugin").orNull == "true" ||
     include(":kmp:kmp-multimodal-litertlm")
     project(":kmp:kmp-multimodal-litertlm").projectDir = file("kmp/multimodal-litertlm")
 }
-if (providers.gradleProperty("enableOpenCvIdentityPlugin").orNull == "true" ||
+if (providers.gradleProperty("enableOpenCvIdentity").orNull == "true" ||
+    providers.gradleProperty("enableOpenCvIdentityPlugin").orNull == "true" ||
     providers.gradleProperty("opencvMavenRepo").orNull != null
 ) {
     include(":kmp:kmp-identity-opencv")

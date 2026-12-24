@@ -14,16 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
-interface IdentityDemoActions { fun submitLivenessFrame() }
-
 interface IdentityModelSetupDemoActions {
     val busy: Boolean
     val status: String
     val modelReady: Boolean
-    val sessionReady: Boolean
+    val backendReady: Boolean
     fun importModels()
-    fun enableLocalEnrollment()
-    fun deleteLocalEnrollment()
 }
 
 @Composable
@@ -31,7 +27,6 @@ fun FaceScreen(
     model: FaceViewModel,
     actions: DemoActions,
     identity: IdentityViewModel? = null,
-    identityActions: IdentityDemoActions? = null,
     speech: SpeechViewModel? = null,
     speechActions: SpeechDemoActions? = null,
     video: VideoViewModel? = null,

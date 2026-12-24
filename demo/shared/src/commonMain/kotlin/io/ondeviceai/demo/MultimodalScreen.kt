@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
-/** Minimal multimodal screen placeholder while Phase C integrates MLX/LiteRT-LM KMP plugins. */
+/** Shared CMP screen driven by MultimodalViewModel and the SDK MultimodalClient. */
 @Composable
 fun MultimodalScreen(
     model: MultimodalViewModel,

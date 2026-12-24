@@ -62,7 +62,6 @@ interface UnifiedDemoBindings {
     val faceModel: FaceViewModel
     val faceActions: DemoActions
     val identityModel: IdentityViewModel?
-    val identityActions: IdentityDemoActions?
     val identitySetup: IdentityModelSetupDemoActions?
     val speechModel: SpeechViewModel?
     val speechActions: SpeechDemoActions?
@@ -70,7 +69,6 @@ interface UnifiedDemoBindings {
     val videoActions: VideoDemoActions?
     val multimodalModel: MultimodalViewModel?
     val multimodalActions: MultimodalDemoActions?
-    val videoUnderstandingEnabled: Boolean get() = false
     val videoUnderstandingModel: MultimodalViewModel? get() = null
     val videoUnderstandingActions: MultimodalDemoActions? get() = null
     val voiceEffectsModel: VoiceEffectsViewModel?
@@ -132,18 +130,20 @@ fun UnifiedDemoScreen(
     voiceContent: (@Composable () -> Unit)? = null,
     playbackContent: (@Composable () -> Unit)? = null,
 ) {
-    LaunchedEffect(bindings, bindings.videoUnderstandingModel) {
+    LaunchedEffect(bindings, bindings.identityModel, bindings.videoUnderstandingModel) {
         bindings.speechModel?.refreshBackends(SpeechCapability.TTS)
         bindings.speechModel?.refreshBackends(SpeechCapability.ASR)
         bindings.videoModel?.refreshBackends()
         bindings.multimodalModel?.refreshBackends()
         bindings.videoUnderstandingModel?.refreshBackends()
+        bindings.identityModel?.refreshBackends()
         while (true) {
             defaultDemoCatalog.forEach { descriptor -> model.updateStatus(descriptor.id, bindings.status(descriptor.id)) }
             kotlinx.coroutines.delay(300)
         }
     }
-    DisposableEffect(bindings, model, bindings.faceModel, bindings.speechModel, bindings.videoModel, bindings.multimodalModel, bindings.videoUnderstandingModel, bindings.voiceEffectsModel) {
+    DisposableEffect(bindings, model, bindings.faceModel, bindings.speechModel, bindings.videoModel,
+        bindings.multimodalModel, bindings.videoUnderstandingModel, bindings.identityModel, bindings.voiceEffectsModel) {
         bindings.setRecordSink { id, outcome, summary ->
             model.recordTerminal(id, bindings.platformLabel, bindings.nowMillis, outcome, summary)
         }
@@ -269,9 +269,16 @@ private fun ModelDetailPage(model: UnifiedDemoModel, bindings: UnifiedDemoBindin
     PageHeader(title = "模型 · ${model.descriptor(id).title}", onBack = { model.navigateTopLevel(DemoTab.MODELS) })
     val descriptor = model.descriptor(id)
     Text(descriptor.status.explanation)
-    if (descriptor.frozen) Text(descriptor.previewCopy, color = MaterialTheme.colorScheme.tertiary)
-    else Text("导入与校验由本机完成，准备好后即可返回能力页体验。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    bindings.modelSetup(id)?.takeUnless { descriptor.frozen }?.let { setup ->
+    val setup = bindings.modelSetup(id)
+    Text(
+        if (setup == null) {
+            "当前能力没有可用的本机模型准备入口。"
+        } else {
+            "导入与校验由本机完成，准备好后即可返回能力页体验。"
+        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    setup?.takeUnless { descriptor.frozen }?.let { setup ->
         Spacer(Modifier.height(12.dp))
         Text(setup.status, Modifier.testTag("model-status-${id.name.lowercase()}"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -279,9 +286,6 @@ private fun ModelDetailPage(model: UnifiedDemoModel, bindings: UnifiedDemoBindin
                 modifier = Modifier.testTag("model-prepare-${id.name.lowercase()}")) { Text("准备模型") }
             if (setup.busy) TextButton(onClick = setup::cancel) { Text("取消") }
         }
-    }
-    if (bindings.status(id).kind == DemoCapabilityAvailabilityKind.MISSING_HOST) {
-        Text("当前构建未接入模型设置 Host。", color = MaterialTheme.colorScheme.error)
     }
     if (id == DemoCapabilityId.ASR) {
         val resources = (bindings.speechActions as? SpeechAsrResourceProvider)?.asrResources
@@ -344,8 +348,7 @@ private fun CapabilityPage(
         Text(descriptor.purpose, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (descriptor.previewOnly) {
-        ScrollableDetail { FrozenPreviewPage(descriptor, bindings.identitySetup.takeIf { id == DemoCapabilityId.IDENTITY_LIVENESS },
-            bindings.identityModel.takeIf { id == DemoCapabilityId.IDENTITY_LIVENESS }) }
+        ScrollableDetail { FrozenPreviewPage(descriptor) }
         return
     }
     if (model.leaving) return
@@ -390,7 +393,12 @@ private fun CapabilityPage(
             bindings.playbackEnhancement,
             playbackContent,
         )
-        DemoCapabilityId.IDENTITY_LIVENESS -> Unit
+        DemoCapabilityId.IDENTITY_LIVENESS -> ScrollableDetail {
+            IdentityCapabilityPage(
+                model = bindings.identityModel,
+                setup = bindings.identitySetup,
+            )
+        }
     }
     }
 }
@@ -523,7 +531,70 @@ private fun PlaybackEnhancementPage(
 }
 
 @Composable
-private fun FrozenPreviewPage(descriptor: DemoCapabilityDescriptor, identitySetup: IdentityModelSetupDemoActions?, identity: IdentityViewModel?) {
+private fun IdentityCapabilityPage(
+    model: IdentityViewModel?,
+    setup: IdentityModelSetupDemoActions?,
+) {
+    if (model == null) {
+        UnavailablePage(DemoCapabilityStatus(DemoCapabilityAvailabilityKind.MISSING_HOST, "身份能力 Host 未接入"))
+        return
+    }
+    val state = model.state
+    LaunchedEffect(model) { model.refreshBackends() }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(state.status, Modifier.testTag("identity-status"), color = MaterialTheme.colorScheme.onSurface)
+        TextButton(onClick = model::refreshBackends, enabled = !state.busy, modifier = Modifier.testTag("identity-refresh")) {
+            Text("刷新后端")
+        }
+    }
+    Text("校准状态：${state.calibrationState}", Modifier.testTag("identity-calibration"))
+    state.error?.let {
+        Text("${it.code} · ${it.detail ?: ""}", Modifier.testTag("identity-query-failure"), color = MaterialTheme.colorScheme.error)
+    }
+    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    Text("已注册身份后端", style = MaterialTheme.typography.titleMedium)
+    if (state.backends.isEmpty()) {
+        Text("尚未注册身份后端；能力页仍然保留，默认返回不可用。", Modifier.testTag("identity-no-backend"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        state.backends.forEach { backend ->
+            val availability = if (backend.available) "可用" else (backend.unavailableReason?.name ?: "不可用")
+            Text("${backend.backendId} · $availability", Modifier.testTag("identity-backend-${backend.backendId}"))
+        }
+    }
+    setup?.let { actions ->
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("本机模型准备", style = MaterialTheme.typography.titleMedium)
+        Text(actions.status, Modifier.testTag("identity-setup-status"))
+        if (!actions.modelReady) {
+            Button(
+                onClick = actions::importModels,
+                enabled = !actions.busy,
+                modifier = Modifier.testTag("identity-import-models"),
+            ) { Text("导入身份模型") }
+        } else if (!actions.backendReady) {
+            Button(
+                onClick = actions::importModels,
+                enabled = !actions.busy,
+                modifier = Modifier.testTag("identity-retry-backend"),
+            ) { Text("重试注册后端") }
+        } else {
+            Text(
+                "模型已由 SDK 适配器接管；校准状态 UNVERIFIED 时核验保持关闭。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("identity-sdk-guard"),
+            )
+        }
+    }
+    Text(
+        "身份核验必须由已校准后端、授权凭证、模板与策略共同放行；本页不会生成虚假结论。",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 12.dp),
+    )
+}
+
+@Composable
+private fun FrozenPreviewPage(descriptor: DemoCapabilityDescriptor) {
     Text(descriptor.previewCopy, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("frozen-preview"))
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Text("这里只展示输入、授权、限制和结果布局，不调用冻结模型，也不输出验证或认证结论。")
@@ -534,14 +605,6 @@ private fun FrozenPreviewPage(descriptor: DemoCapabilityDescriptor, identitySetu
             Text("合成流程示意 · 未采集输入 · 未运行模型")
             Text("结果区将在能力恢复后展示真实输出。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-    identitySetup?.let {
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text(it.status, Modifier.testTag("identity-setup-status"))
-        if (it.sessionReady) TextButton(onClick = it::deleteLocalEnrollment, enabled = !it.busy) { Text("删除注册并停用") }
-    }
-    identity?.let {
-        Text("校准状态：${it.state.calibrationState}")
     }
 }
 

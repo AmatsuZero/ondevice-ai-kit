@@ -2,7 +2,7 @@ import XCTest
 import Vision
 
 final class UnifiedDemoUITests: XCTestCase {
-    func testExploreModelsRecordsAndFrozenPreview() {
+    func testExploreModelsRecordsAndUnavailableIdentityCapability() {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launch()
         let asr = app.descendants(matching: .any)["capability-asr"]
@@ -16,13 +16,14 @@ final class UnifiedDemoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["记录"].waitForExistence(timeout: 5))
         app.descendants(matching: .any)["nav-探索"].tap()
         app.buttons["实验室"].tap()
-        let frozen = app.descendants(matching: .any)["capability-identity_liveness"]
-        XCTAssertTrue(frozen.waitForExistence(timeout: 5)); frozen.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["frozen-preview"].waitForExistence(timeout: 5))
+        let identity = app.descendants(matching: .any)["capability-identity_liveness"]
+        XCTAssertTrue(identity.waitForExistence(timeout: 5)); identity.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["identity-status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["identity-no-backend"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["注册"].exists)
         XCTAssertFalse(app.buttons["验证"].exists)
         app.buttons["unified-back"].tap()
-        XCTAssertTrue(frozen.waitForExistence(timeout: 5))
+        XCTAssertTrue(identity.waitForExistence(timeout: 5))
     }
 }
 

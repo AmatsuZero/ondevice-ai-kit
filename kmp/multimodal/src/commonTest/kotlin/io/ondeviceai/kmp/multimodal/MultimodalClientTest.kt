@@ -26,6 +26,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MultimodalClientTest {
+    @Test
+    fun emptyRegistrationReportsUnavailableWithoutBackend() = runTest {
+        val client = MultimodalClient(emptyList())
+        assertFalse(client.isAvailable())
+        assertFalse(client.isAvailable(BackendPreference.Auto))
+        assertTrue(client.availableBackends().isEmpty())
+        client.close()
+    }
+
     private class FakeVlm(
         override val backendId: String,
         override val engineFamily: String,

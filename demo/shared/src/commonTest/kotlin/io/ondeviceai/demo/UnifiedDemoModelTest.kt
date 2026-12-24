@@ -2,6 +2,7 @@ package io.ondeviceai.demo
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UnifiedDemoModelTest {
@@ -23,13 +24,15 @@ class UnifiedDemoModelTest {
     }
 
     @Test
-    fun frozenCapabilitiesExposePreviewOnlyState() {
+    fun defaultCatalogKeepsVideoAndIdentityAsClientDrivenCapabilities() {
         val frozen = defaultDemoCatalog.filter { it.frozen }
 
-        assertEquals(setOf(DemoCapabilityId.VIDEO_UNDERSTANDING, DemoCapabilityId.IDENTITY_LIVENESS), frozen.map { it.id }.toSet())
-        assertTrue(frozen.all { it.status.kind == DemoCapabilityAvailabilityKind.FROZEN_PREVIEW })
-        assertTrue(frozen.all { it.previewOnly })
-        assertTrue(frozen.all { it.previewCopy.isNotBlank() })
+        assertTrue(frozen.isEmpty())
+        for (id in listOf(DemoCapabilityId.VIDEO_UNDERSTANDING, DemoCapabilityId.IDENTITY_LIVENESS)) {
+            val descriptor = defaultDemoCatalog.first { it.id == id }
+            assertFalse(descriptor.frozen)
+            assertFalse(descriptor.previewOnly)
+        }
     }
 
     @Test

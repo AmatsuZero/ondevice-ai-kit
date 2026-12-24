@@ -11,6 +11,7 @@
    - 所有异步执行均支持协程取消与关闭排空（`close()` 等待底层任务结束）。
    - 文件类产出采用 **Output Lease（输出租约）** 模式：已交付结果在 `client.close()` 后仍保持有效，由调用方显式调用 `lease.release()` 清理。
    - 系统权限（相机、麦克风、Speech 识别等）与模型资产下载/存储策略由宿主控制，SDK 不隐式弹窗或下载代码。
+5. **能力入口不因当前无后端而消失**：CMP 的图像理解、视频理解和身份能力页始终创建对应的 KMP `CapabilityClient` 与 ViewModel；默认注入空 provider 列表，`isAvailable()` 返回 `false`，`listBackends()` 为空时由 UI 显示 `BACKEND_NOT_LINKED`。可选后端插件只是在显式构建中追加 provider，不另建一套能力协议。
 
 ---
 
