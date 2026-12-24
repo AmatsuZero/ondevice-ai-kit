@@ -2,14 +2,20 @@
 import argparse
 import hashlib
 import json
-import re
 import shutil
 import subprocess
 import sys
 import uuid
 from pathlib import Path
 
-from tools.probes.android_realtime_sr_device import Adb, FIXTURE_PROFILES, PKG, device_sha, push_fixture
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.probes.android_realtime_sr_device import (
+    Adb, CMP_TEST_APP_ID, DEFAULT_ANDROID_TEST_APK_DIR, DEFAULT_DEBUG_APK_DIR,
+    FIXTURE_PROFILES, PKG, build_cmp_apks, device_sha, find_aapt,
+    playback_instrumentation_args, push_fixture, sha_file, single_apk, validate_cmp_apks,
+)
 
 
 def text(value):
@@ -73,7 +79,10 @@ def main():
     parser.add_argument("--apk", type=Path)
     parser.add_argument("--test-apk", type=Path)
     parser.add_argument("--compare-spatial", action="store_true")
+    parser.add_argument("--build", action="store_true", help="assemble the CMP debug and test APKs")
     args = parser.parse_args()
+    if args.build and (args.apk is not None or args.test_apk is not None):
+        parser.error("--build cannot be combined with --apk or --test-apk")
     if args.out.exists():
         parser.error("--out must be a new directory")
     args.out.mkdir(parents=True)
@@ -88,21 +97,20 @@ def main():
         host["fixture_sha256"] = fixture_sha
         host["fixture_profile"] = fixture_profile
         project = args.project.resolve()
-        target = args.apk.resolve() if args.apk is not None else project / "examples/android-realtime-sr/build/outputs/apk/debug/android-realtime-sr-debug.apk"
-        tests = list((project / "examples/android-realtime-sr/build/outputs/apk/androidTest/debug").glob("*.apk"))
-        if args.test_apk is not None:
-            test_apk = args.test_apk.resolve()
-        else:
-            if len(tests) != 1:
-                raise RuntimeError("Expected target APK and exactly one androidTest/debug APK")
-            test_apk = tests[0]
+        if args.build:
+            build_cmp_apks(project)
+        target = (args.apk.resolve() if args.apk is not None
+                  else single_apk(project / DEFAULT_DEBUG_APK_DIR, "debug"))
+        test_apk = (args.test_apk.resolve() if args.test_apk is not None
+                    else single_apk(project / DEFAULT_ANDROID_TEST_APK_DIR, "androidTest/debug"))
         if not target.is_file():
-            raise RuntimeError("Expected target APK and exactly one androidTest/debug APK")
-        for apk, expected in ((target, PKG), (test_apk, PKG + ".test")):
-            result = subprocess.run(["aapt", "dump", "badging", str(apk)], capture_output=True, text=True, check=False)
-            match = re.search(r"^package: name='([^']+)'", result.stdout, re.M)
-            if result.returncode or not match or match.group(1) != expected:
-                raise RuntimeError(f"Unexpected package ID for {apk}: {match.group(1) if match else 'unavailable'}")
+            raise RuntimeError("Expected target APK at %s" % target)
+        if not test_apk.is_file():
+            raise RuntimeError("Expected AndroidTest APK at %s" % test_apk)
+        aapt = find_aapt()
+        host["apk_identity"] = validate_cmp_apks(aapt, target, test_apk)
+        host["apk_sha256"] = sha_file(target)
+        host["test_apk_sha256"] = sha_file(test_apk)
         for apk in (target, test_apk):
             installed = adb.raw("install", "-r", "-t", str(apk))
             if rc(installed) or "success" not in text(installed).lower().splitlines():
@@ -118,10 +126,10 @@ def main():
         host["device_fixture_sha256"] = device_fixture_sha
         if device_fixture_sha != fixture_sha:
             raise RuntimeError("Device fixture SHA mismatch")
-        command = ["adb", "-s", args.serial, "shell", "am", "instrument", "-w", "-e", "runId", run_id]
-        if args.compare_spatial:
-            command.extend(["-e", "compareSpatial", "true"])
-        command.append(f"{PKG}.test/io.ondeviceai.realtimesr.PlaybackUiProbe")
+        instrument_args = list(playback_instrumentation_args(CMP_TEST_APP_ID, run_id, "paused"))
+        instrument_args.insert(2, "-w")
+        instrument_args[-1:-1] = ["-e", "compareSpatial", "true" if args.compare_spatial else "false"]
+        command = ["adb", "-s", args.serial, "shell"] + instrument_args
         try:
             instrument = subprocess.run(command, capture_output=True, text=True, timeout=140, check=False)
             host["instrumentation"] = {"returncode": instrument.returncode, "stdout": instrument.stdout, "stderr": instrument.stderr}

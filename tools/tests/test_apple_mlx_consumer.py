@@ -11,14 +11,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class AppleMLXConsumerTests(unittest.TestCase):
     def test_independent_generated_consumer_links_real_sdk_products(self):
-        spec = ROOT / 'examples/ios-mlxvlm-native/project.yml'
+        spec = ROOT / 'tools/tests/fixtures/consumers/apple/ios-mlxvlm-native/project.yml'
         self.assertTrue(spec.is_file(), 'optional MLXVLM consumer spec is missing')
         with tempfile.TemporaryDirectory() as output:
             subprocess.run([sys.executable, str(ROOT / 'tools/generate_mlxvlm_consumer.py'), output], check=True, capture_output=True)
             self.assertTrue((Path(output) / 'MLXVLMConsumerApp.swift').is_file())
             # A generated consumer must compile the opt-in suite, not silently omit it.
             suite = Path(output) / 'VideoFixtureSuite.swift'
-            self.assertEqual(suite.read_bytes(), (ROOT / 'examples/ios-mlxvlm-native/VideoFixtureSuite.swift').read_bytes())
+            self.assertEqual(suite.read_bytes(), (ROOT / 'tools/tests/fixtures/consumers/apple/ios-mlxvlm-native/VideoFixtureSuite.swift').read_bytes())
             retry = subprocess.run([sys.executable, str(ROOT / 'tools/generate_mlxvlm_consumer.py'), output], capture_output=True)
             self.assertNotEqual(retry.returncode, 0, 'existing consumer was overwritten')
             pbx = Path(output) / 'MLXVLMConsumer.xcodeproj/project.pbxproj'
@@ -34,7 +34,7 @@ class AppleMLXConsumerTests(unittest.TestCase):
             self.assertTrue(any(v.get('IPHONEOS_DEPLOYMENT_TARGET') == '18.0' for v in configs))
 
     def test_base_products_remain_mlx_free(self):
-        value = subprocess.check_output(['swift', 'package', '--package-path', str(ROOT / 'apple'), 'dump-package'])
+        value = subprocess.check_output(['swift', 'package', '--package-path', str(ROOT / 'native/apple'), 'dump-package'])
         manifest = json.loads(value)
         self.assertEqual(manifest['dependencies'], [])
         platforms = {v['platformName']: v['version'] for v in manifest['platforms']}
@@ -78,7 +78,7 @@ precondition(BenchmarkRunStatus.message(outputName: "report.json", failure: "Sto
 print("measurement behavior passed")
 ''')
             binary = directory / 'measurements'
-            subprocess.run(['swiftc', '-swift-version', '6', str(ROOT / 'examples/ios-mlxvlm-native/BenchmarkMeasurements.swift'), str(main), '-o', str(binary)], check=True, capture_output=True)
+            subprocess.run(['swiftc', '-swift-version', '6', str(ROOT / 'tools/tests/fixtures/consumers/apple/ios-mlxvlm-native/BenchmarkMeasurements.swift'), str(main), '-o', str(binary)], check=True, capture_output=True)
             result = subprocess.check_output([str(binary)], text=True)
             self.assertEqual(result.strip(), 'measurement behavior passed')
 

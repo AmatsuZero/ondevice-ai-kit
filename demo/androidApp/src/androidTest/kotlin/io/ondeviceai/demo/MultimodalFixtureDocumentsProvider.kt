@@ -14,7 +14,6 @@ import java.io.IOException
 /** Test APK only: a public, fixed image exposed through the real DocumentsUI provider contract. */
 class MultimodalFixtureDocumentsProvider : DocumentsProvider() {
     companion object {
-        const val AUTHORITY = "io.ondeviceai.demo.test.multimodal-documents"
         private const val ROOT_ID = "fixture-root"
         private const val DOCUMENT_ID = "fixture-image"
         private val BYTES = byteArrayOf(1, 2, 3)

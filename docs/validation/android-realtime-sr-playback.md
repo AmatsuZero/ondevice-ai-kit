@@ -80,18 +80,16 @@ Google Play services 的 [Media Enhancement 接入文档](https://developer.andr
 
 ## 复跑播放器实验
 
-从 foundation 工作树运行，准备 JDK 17、Android SDK/NDK、`ffprobe`，并把 Android build-tools 的 `aapt` 与 platform-tools 的 `adb` 放入 PATH。`SERIAL` 必须是明确选定的测试设备，`FIXTURE` 是上文 540p 或 1080p 的固定长测视频，按所选文件的 SHA-256 校验，`OUT` 是新的验收目录。
+从当前仓库根目录运行，准备 JDK 17、Android SDK/NDK、`ffprobe`，并把 Android build-tools 的 `aapt` 与 platform-tools 的 `adb` 放入 PATH。`SERIAL` 必须是明确选定的测试设备，`FIXTURE` 是上文 540p 或 1080p 的固定长测视频，按所选文件的 SHA-256 校验，`OUT` 是新的验收目录。
 
 ```sh
-rtk proxy ./gradlew -PenableRealtimeSrDemo=true :examples:android-realtime-sr:assembleDebug :examples:android-realtime-sr:assembleDebugAndroidTest :examples:android-realtime-sr:testDebugUnitTest :examples:android-realtime-sr:lintDebug
-rtk proxy python3 tools/probes/android_realtime_sr_device.py --serial "$SERIAL" --fixture "$FIXTURE" --case short-abba --out "$OUT/abba"
+rtk proxy python3 tools/probes/android_realtime_sr_device.py --build --serial "$SERIAL" --fixture "$FIXTURE" --case short-abba --out "$OUT/abba"
 rtk proxy python3 tools/probes/android_realtime_sr_device.py --serial "$SERIAL" --fixture "$FIXTURE" --case auto --out "$OUT/auto"
 rtk proxy python3 -m tools.probes.android_realtime_sr_paused --serial "$SERIAL" --fixture "$FIXTURE" --out "$OUT/paused"
-rtk proxy ./gradlew -PenableRealtimeSrDemo=true -PenableGoogleSr=true :examples:android-realtime-sr:assembleDebug
-rtk proxy python3 tools/probes/android_google_sr_device.py --serial "$SERIAL" --out "$OUT/google.json"
+rtk proxy python3 tools/probes/android_google_sr_device.py --build --serial "$SERIAL" --out "$OUT/google.json"
 ```
 
-不带 Google 属性时生成 `io.ondeviceai.realtimesr.demo`（minSdk 26）；带属性的实验 APK 是另一个包 `io.ondeviceai.realtimesr.demo.google`（minSdk 30）。这两个属性构建在本机使用相同 APK 输出路径；切回普通包前应重新构建。测试驱动校验包名；手机上两包互不覆盖。手动观看普通 Demo 时用 **Pick** 选择片源，播放中可选择 **Original / Auto / CuNNy / Spatial**。本地验收：35 个 Android JVM 用例、16 个播放报告/驱动用例通过，Debug 构建及 lint 通过（0 errors，9 warnings）。这次未向远端 Wiki、制品仓库或正式 App 发布。
+探针安装 CMP debug App `io.ondeviceai.demo.acceptance` 和对应的 AndroidTest APK，校验包名、runner 和目标包后才安装。Google 探针要求 API 30+，通过 `-PenableGoogleSr=true` 加入测试构建。两套验收构建共用输出路径，构建 Google 版本前请另存常规 APK 对。普通 CMP Demo 可从「播放时增强」选择视频和可用后端，其包名为 `io.ondeviceai.demo`。
 
 ## 真机复测
 
@@ -104,10 +102,11 @@ rtk proxy python3 -m tools.probes.android_realtime_sr_handset \
   --apk "$APK" \
   --test-apk "$TEST_APK" \
   --google-apk "$GOOGLE_APK" \
+  --google-test-apk "$GOOGLE_TEST_APK" \
   --out "$OUT"
 ```
 
-普通 debug 构建后，APK 示例路径为 `examples/android-realtime-sr/build/outputs/apk/debug/android-realtime-sr-debug.apk` 和 `examples/android-realtime-sr/build/outputs/apk/androidTest/debug/android-realtime-sr-debug-androidTest.apk`。先复制这两个 APK，再构建 Google 版本，因为构建路径会重叠。确保 `ffmpeg`、`ffprobe`、`adb`、`aapt` 在 `PATH` 中。`--google-apk` 是可选的，仅用于 API 30+；`--preflight-only` 可只做预检，但须使用不同的全新 `--out` 目录。
+APK 位于 `demo/androidApp/build/outputs/apk/debug/` 和 `demo/androidApp/build/outputs/apk/androidTest/debug/`。可选 Google 探针需同时提供它的 App 和 AndroidTest APK。确保 `ffmpeg`、`ffprobe`、`adb`、`aapt` 在 `PATH` 中。`--preflight-only` 只做预检，并写入新建的 `--out` 目录。
 
 脚本成功退出不等于验证通过：各门槛须分别有证据。`$OUT` 应包含 `summary.json`、`abba`、`auto`、`paused`，以及可选的 `google.json`；30 分钟测试不会自动运行。先测 Mali TECNO KM9（API 35），再测 Adreno；若有设备，也测 API 26/27。
 
@@ -134,20 +133,20 @@ Android Demo 面向 API 26+，用自写的 GLES 3.1 CuNNy 做 2× 增强，来�
 
 ## 在独立设备上复算
 
-以下从 foundation 工作树运行，需要 JDK 17、本机 Android SDK/NDK，以及显式选定的测试设备。设置 `SERIAL`、`FIXTURE`、`ANDROID_HOME`、`JAVA_HOME`；`HOST` 是 NDK 的 host tag（本次 `darwin-x86_64`）。此例为 arm64，不安装或替换应用。
+以下从当前仓库根目录运行，需要 JDK 17、本机 Android SDK/NDK，以及显式选定的测试设备。设置 `SERIAL`、`FIXTURE`、`ANDROID_HOME`、`JAVA_HOME`；`HOST` 是 NDK 的 host tag（本次 `darwin-x86_64`）。此例为 arm64，不安装或替换应用。
 
 ```sh
 TMP=$(mktemp -d)
-D=examples/android-realtime-sr
+D=tools/probes/fixtures/android-realtime-sr
 R=/data/local/tmp/odai-sr-$(uuidgen)
 NDK="$ANDROID_HOME/ndk/27.0.12077973"
 JAR="$ANDROID_HOME/platforms/android-36/android.jar"
 rtk proxy mkdir -p "$TMP/classes"
-rtk proxy "$JAVA_HOME/bin/javac" --release 8 -cp "$JAR" -d "$TMP/classes" "$D/reference/SrFixtureCrop.java"
+rtk proxy "$JAVA_HOME/bin/javac" --release 8 -cp "$JAR" -d "$TMP/classes" "$D/SrFixtureCrop.java"
 rtk proxy "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 26 --lib "$JAR" --output "$TMP/crop.jar" "$TMP/classes/io/ondeviceai/realtimesr/validation/SrFixtureCrop.class"
-rtk proxy "$NDK/toolchains/llvm/prebuilt/$HOST/bin/aarch64-linux-android26-clang++" -std=c++17 -static-libstdc++ -O2 "$D/reference/pixel_probe.cpp" -lEGL -lGLESv3 -o "$TMP/pixel-probe"
+rtk proxy "$NDK/toolchains/llvm/prebuilt/$HOST/bin/aarch64-linux-android26-clang++" -std=c++17 -static-libstdc++ -O2 "$D/pixel_probe.cpp" -lEGL -lGLESv3 -o "$TMP/pixel-probe"
 rtk proxy adb -s "$SERIAL" shell mkdir "$R"
-rtk proxy adb -s "$SERIAL" push "$D"/src/main/assets/sr/*.comp "$TMP/crop.jar" "$TMP/pixel-probe" "$R/"
+rtk proxy adb -s "$SERIAL" push demo/androidApp/src/main/assets/sr/*.comp "$TMP/crop.jar" "$TMP/pixel-probe" "$R/"
 rtk proxy adb -s "$SERIAL" push "$FIXTURE" "$R/fixture.mp4"
 rtk proxy adb -s "$SERIAL" shell chmod 700 "$R/pixel-probe"
 rtk proxy adb -s "$SERIAL" shell chmod 444 "$R/crop.jar"
@@ -155,7 +154,7 @@ rtk proxy adb -s "$SERIAL" shell "CLASSPATH=$R/crop.jar app_process /system/bin 
 rtk proxy adb -s "$SERIAL" shell "$R/pixel-probe" "$R" 1920 1080 "$R/input.y" "$R/output.y"
 rtk proxy adb -s "$SERIAL" pull "$R/input.y" "$TMP/input.y"
 rtk proxy adb -s "$SERIAL" pull "$R/output.y" "$TMP/output.y"
-rtk proxy python3 -m tools.probes.verify_cunny_pixels --metal "$D/reference/CuNNy.metal" --width 1920 --height 1080 --input "$TMP/input.y" --output "$TMP/output.y"
+rtk proxy python3 -m tools.probes.verify_cunny_pixels --metal native/apple-cbridge/realtime-sr/notices/CuNNy.metal.txt --width 1920 --height 1080 --input "$TMP/input.y" --output "$TMP/output.y"
 ```
 
 播放器门槛见[设计与指标定义](../superpowers/specs/2026-11-20-android-realtime-video-sr-design.md)：必须区分提交和实际呈现、增强与同帧原画回退；30 秒短测后才做 30 分钟持续验证。此记录中的离屏测试包含强制回读和 CPU 校验，不可作为播放耗时。

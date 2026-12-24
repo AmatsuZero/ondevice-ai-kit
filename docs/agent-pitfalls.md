@@ -2,6 +2,12 @@
 
 症状：`publish-kmp-nexus.sh --dry-run` 在 Apple CBridge 阶段停止，`sandbox-exec` 无法执行 `swift-plugin-server`（`Operation not permitted`），随后 `@TaskLocal` 报宏实现缺失。已核直接失败点是当前执行环境无法启动该 Xcode 插件进程，不能把后续宏错误当成 Swift 源码回归，也不以相同命令重试或提升权限绕过。有效有界验证是复用现存 Core 双架构 CBridge 归档，实际生成 `sdk-core`/`kmp-core` staging、运行 `spotlessCheck` 并检查真实 5 个 POM；这不替代完整 60 坐标、全部 CBridge 和独立消费者验收。完整候选改由公开 macOS 工作流重新构建，未实际运行前保持未完成。证据：`ed9e5fa1` 前本地 Dry-Run 终态与上述核心 staging 结果；该提交两端普通 CI 成功不等于完整公开候选已验收。
 
+## CMP 收口：独立 Android 消费者与暂停探针（2026-12-24）
+
+独立消费工程只复制版本目录时，AGP 9.1 仍用 Kotlin 2.2 编译，读取 2.4 SDK metadata 失败；只把 Kotlin 插件提到根工程又会在应用插件时缺 `BaseVariant`。在生成工程根目录用同一版本目录声明 Kotlin、Android application 和 library 插件（均 `apply false`），再对实际 staging 制品运行 assemble/lint。该构建的默认 Gradle daemon 曾耗尽 384 MiB metaspace；配置生成工程自己的 JVM 参数后完整入口通过。首错和恢复见 `/tmp/cmp-demo-only-verify-android-r{2,3,4,5}.log`。
+
+暂停探针能捕获同帧四次 swap 但报 `No decoded frame at or beyond 14s` 时，先查 `events.jsonl` 是否有 `decodeRelease`。CMP session 用 `onFrameOffered` 报告该事件的输入；探针只缓存 PTS 会漏掉解码记录。追加实际回调的代次、PTS 和目标时间后，模拟器通过 seek 到 15 秒及前后台恢复检查。普通生命周期用例的输入须在 15 秒内播完且包含 H.264 与 AAC。证据见 `/tmp/cmp-demo-only-android-probes.RFjKzA/paused/host.json` 和 `/tmp/cmp-demo-only-android-retest.YWQ0KX/paused/host.json`。
+
 ## W6 离页取消与生成结束的竞态
 
 XCTest 读到部分文字后，模型可能在点击返回之前就生成完毕。旧用例要求列出三十条观察，却沿用页面默认的 32 token。iPhone 无线失败轮次在返回前至少 0.145 秒已经打印原生上下文释放日志，USB 通过轮次在返回后才打印。定位时将目标用例的返回事件与同一夹具进程的相邻日志对时，结合再次进页后的状态和最终答案判断。原生释放日志不能给出界面完成回调的精确时间。离页取消用例在长答前通过真实输入框设为 256，保留取消断言，续问前恢复 32。[两次真机时序和 Mac 对照](roadmap/W6-video-understanding.md#离页取消的生成窗口)

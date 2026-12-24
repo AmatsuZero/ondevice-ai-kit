@@ -1,12 +1,11 @@
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from tools.probes.android_realtime_sr_device import FIXTURE_PROFILES, PKG, sha_file
+from tools.probes.android_realtime_sr_device import FIXTURE_PROFILES, sha_file, validate_cmp_apks
 from tools.probes.android_google_sr_device import PROBE_OK
 
 
@@ -61,9 +60,13 @@ def main():
     parser.add_argument("--apk", required=True)
     parser.add_argument("--test-apk", required=True)
     parser.add_argument("--google-apk")
+    parser.add_argument("--google-test-apk")
     parser.add_argument("--out", required=True)
     parser.add_argument("--preflight-only", action="store_true")
     args = parser.parse_args()
+
+    if bool(args.google_apk) != bool(args.google_test_apk):
+        parser.error("--google-apk and --google-test-apk must be supplied together")
 
     out = Path(args.out).expanduser().resolve()
     if out.exists():
@@ -86,6 +89,7 @@ def main():
         }
         if args.google_apk:
             paths["google_apk"] = Path(args.google_apk).expanduser().resolve(strict=True)
+            paths["google_test_apk"] = Path(args.google_test_apk).expanduser().resolve(strict=True)
 
         for tool in ("adb", "aapt", "ffmpeg", "ffprobe"):
             if not shutil.which(tool):
@@ -96,23 +100,10 @@ def main():
             raise RuntimeError("fixture hash is not in FIXTURE_PROFILES")
         fixture_profile = FIXTURE_PROFILES[fixture_hash.lower()]
 
-        expected = {
-            "apk": PKG,
-            "test_apk": PKG + ".test",
-            "google_apk": PKG + ".google",
-        }
-        hashes = {"fixture": fixture_hash}
-        for name in ("apk", "test_apk", "google_apk"):
-            if name not in paths:
-                continue
-            hashes[name] = sha_file(paths[name])
-            result = run(["aapt", "dump", "badging", str(paths[name])])
-            if result.returncode:
-                raise RuntimeError(f"aapt badging failed for {name} (exit {result.returncode})")
-            match = re.search(r"^package: name='([^']+)'", result.stdout, re.M)
-            if not match or match.group(1) != expected[name]:
-                raise RuntimeError(f"unexpected APK package for {name}")
-
+        validate_cmp_apks("aapt", paths["apk"], paths["test_apk"])
+        if args.google_apk:
+            validate_cmp_apks("aapt", paths["google_apk"], paths["google_test_apk"])
+        hashes = {name: sha_file(path) for name, path in paths.items()}
         summary["preflight"] = {"status": "running", "serial": args.serial, "sha256": hashes,
                                 "fixture_profile": fixture_profile}
 
@@ -193,7 +184,8 @@ def main():
             result = run([
                 sys.executable, "-m", "tools.probes.android_realtime_sr_device",
                 "--serial", args.serial, "--fixture", str(paths["fixture"]),
-                "--apk", str(paths["apk"]), "--case", case, "--out", str(probe_dir),
+                "--apk", str(paths["apk"]), "--test-apk", str(paths["test_apk"]),
+                "--case", case, "--out", str(probe_dir),
             ], timeout=None)
             manifest_path = probe_dir / "manifest.json"
             if result.returncode or not manifest_path.is_file():
@@ -205,7 +197,8 @@ def main():
             build = manifest.get("build")
             if (manifest.get("serial") != args.serial or not isinstance(host, dict)
                     or host.get("sha256") != hashes["fixture"]
-                    or not isinstance(build, dict) or build.get("sha256") != hashes["apk"]):
+                    or not isinstance(build, dict) or build.get("sha256") != hashes["apk"]
+                    or build.get("test_sha256") != hashes["test_apk"]):
                 raise RuntimeError(f"{case} report does not match selected assets")
             gate, evidence = assess_legs(manifest.get("runs"), expected_sequence)
             for run_evidence in evidence:
@@ -245,14 +238,16 @@ def main():
             result = run([
                 sys.executable, "-m", "tools.probes.android_google_sr_device",
                 "--serial", args.serial, "--apk", str(paths["google_apk"]),
-                "--out", str(google_path),
+                "--test-apk", str(paths["google_test_apk"]), "--out", str(google_path),
             ], timeout=None)
             if result.returncode or not google_path.is_file():
                 raise RuntimeError(f"Google SR probe failed (exit {result.returncode})")
             google = json.loads(google_path.read_text(encoding="utf-8"))
             if not isinstance(google, dict):
                 raise RuntimeError("Google SR report shape is invalid")
-            if google.get("status") not in PROBE_OK or google.get("serial") != args.serial or google.get("apkSha256") != hashes["google_apk"]:
+            if (google.get("status") not in PROBE_OK or google.get("serial") != args.serial
+                    or google.get("apkSha256") != hashes["google_apk"]
+                    or google.get("testApkSha256") != hashes["google_test_apk"]):
                 raise RuntimeError("Google SR report does not match the expected probe, serial, and APK SHA-256")
             summary["probes"]["google"] = {
                 "artifact": str(google_path), "status": google.get("status"),

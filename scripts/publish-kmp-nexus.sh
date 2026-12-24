@@ -373,18 +373,7 @@ print(
 PY
 
 echo "=== 5) Verify standalone zero-Swift KMP consumer directly from staged Maven repository ==="
-if [ -n "$(find "$ROOT/examples/kmp-consumer" -name '*.swift' -print -quit)" ]; then
-  echo "ERROR: examples/kmp-consumer must contain zero Swift files" >&2
-  exit 1
-fi
-if [ -f "$ROOT/local.properties" ] && [ ! -f "$ROOT/examples/kmp-consumer/local.properties" ]; then
-  cp "$ROOT/local.properties" "$ROOT/examples/kmp-consumer/local.properties"
-fi
-python3 "$ROOT/scripts/gradle-local.py" -p "$ROOT/examples/kmp-consumer" \
-  :testAndroidHostTest \
-  :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 \
-  :linkDebugFrameworkIosArm64 \
+bash "$ROOT/scripts/verify-kmp-consumer.sh" \
   "-PodaiSdkVersion=$VERSION" \
   "-PodaiMavenRepoDir=$STAGING_DIR" \
   $GRADLE_FLAGS

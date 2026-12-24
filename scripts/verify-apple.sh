@@ -12,7 +12,10 @@ sh scripts/check-camera-lifecycle.sh
 sh scripts/check-photo-submission.sh
 sh scripts/check-ios-photo-orientation.sh
 sh scripts/check-ios-asr-probe.sh
-xcodebuild -project examples/ios-native/NativeConsumer.xcodeproj -scheme NativeConsumer -destination 'generic/platform=iOS Simulator' -derivedDataPath artifacts/NativeConsumer CODE_SIGNING_ALLOWED=NO build > artifacts/verification/native-ios-build.log 2>&1 || { tail -50 artifacts/verification/native-ios-build.log; exit 1; }
+mkdir -p "${ODAI_ARTIFACTS_DIR:-artifacts}/verification"
+native_consumer_dir=$(mktemp -d "${ODAI_ARTIFACTS_DIR:-artifacts}/verification/native-source.XXXXXX")
+ODAI_ARTIFACTS_DIR="$native_consumer_dir" ruby scripts/generate-binary-consumer.rb --native-source
+xcodebuild -project "$native_consumer_dir/NativeConsumer/NativeConsumer.xcodeproj" -scheme NativeConsumer -destination 'generic/platform=iOS Simulator' -derivedDataPath "$native_consumer_dir/DerivedData" CODE_SIGNING_ALLOWED=NO build > artifacts/verification/native-ios-build.log 2>&1 || { tail -50 artifacts/verification/native-ios-build.log; exit 1; }
 xcodebuild -project demo/iosApp/OnDeviceAIDemo.xcodeproj -scheme OnDeviceAIDemo -destination 'generic/platform=iOS Simulator' -derivedDataPath artifacts/iOSDemo CODE_SIGNING_ALLOWED=NO build > artifacts/verification/demo-ios-build.log 2>&1 || { tail -50 artifacts/verification/demo-ios-build.log; exit 1; }
 sh scripts/check-camera-concurrency.sh
 # Binary consumer gates use a fresh package output supplied by the caller.

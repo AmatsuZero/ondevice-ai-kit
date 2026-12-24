@@ -68,7 +68,7 @@ val modelRes = videoClient.process(
 )
 ```
 
-完整独立消费者样例见 [examples/kmp-consumer](../examples/kmp-consumer)。
+可运行入口见 [CMP Demo](../demo/)，各能力的最小接入代码见 [SDK 接入指南](../docs/sdk/usage-guide.md)。
 
 ## 可选重型后端插件（Opt-in）
 
@@ -126,8 +126,6 @@ bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --upload
 内部远端消费验证（通过 `ODAI_MAVEN_CONSUMER_URL` 注入只读仓库）：
 
 ```sh
-ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consumer \
-  :testAndroidHostTest :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
+ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" bash scripts/verify-kmp-consumer.sh \
   -PodaiSdkVersion=0.4.0-SNAPSHOT
 ```

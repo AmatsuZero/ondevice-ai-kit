@@ -57,7 +57,7 @@ class MultimodalPickerInstrumentation : Instrumentation() {
             node { it.viewIdResourceName == "multimodal-input" && it.text?.toString() == "尚未选择输入" }
 
             stage("busy-reselection")
-            val slowFixture = Uri.parse("content://io.ondeviceai.demo.test.multimodal-fixture/slow.png")
+            val slowFixture = Uri.parse("content://${context.packageName}.multimodal-fixture/slow.png")
             var busyIntercepted = 0
             monitor = object : ActivityMonitor() {
                 override fun onStartActivity(intent: Intent): ActivityResult? {
@@ -102,7 +102,7 @@ class MultimodalPickerInstrumentation : Instrumentation() {
             node { it.viewIdResourceName == "multimodal-input" && it.text?.toString() == "尚未选择输入" }
 
             stage("synthetic-activity-result")
-            val fixture = Uri.parse("content://io.ondeviceai.demo.test.multimodal-fixture/synthetic.png")
+            val fixture = Uri.parse("content://${context.packageName}.multimodal-fixture/synthetic.png")
             var intercepted = 0
             monitor = object : ActivityMonitor() {
                 override fun onStartActivity(intent: Intent): ActivityResult? {

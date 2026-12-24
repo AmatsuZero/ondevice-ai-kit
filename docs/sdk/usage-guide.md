@@ -422,6 +422,52 @@ suspend fun checkAvailability(
 
 ---
 
+## 原生人脸检测最小调用
+
+直接用 SwiftPM 的 `ODAIKitCore`、`ODAIKitFace` 和 `ODAIKitAppleVision` 时，在异步上下文传入已有的 `CGImage`。
+
+```swift
+import ODAIKitCore
+import ODAIKitFace
+import ODAIKitAppleVision
+
+let detector = VisionFaceDetector()
+let client = try FaceDetectionClient(
+    defaultBackendId: detector.backendId,
+    registrations: [FaceDetectionRegistration(backendId: detector.backendId, detector: detector)]
+)
+do {
+    let result = try await client.detect(input: ImageInput(image: image), backend: .explicit(detector.backendId))
+    print(result.faces.count)
+    await client.close()
+} catch {
+    await client.close()
+    throw error
+}
+```
+
+Android 原生项目依赖同版本的 `io.ondeviceai:backend-mlkit`，在协程中传入已解码的 `Bitmap`。
+
+```kotlin
+import io.ondeviceai.face.FaceBackendSelection
+import io.ondeviceai.face.FaceDetectionClient
+import io.ondeviceai.face.FaceDetectionRegistration
+import io.ondeviceai.face.ImageInput
+import io.ondeviceai.mlkit.MLKitFaceDetector
+
+val detector = MLKitFaceDetector()
+val client = FaceDetectionClient(
+    detector.backendId,
+    listOf(FaceDetectionRegistration(FaceDetectionClient.CAPABILITY_ID, detector.backendId, detector)),
+)
+try {
+    val result = client.detect(ImageInput(bitmap), selection = FaceBackendSelection.explicit(detector.backendId))
+    println(result.faces.size)
+} finally {
+    client.close()
+}
+```
+
 ## 6. 仓库维护者：本地构建、验证与 Nexus 发布
 
 ### 6.1 全量本地验证（含双架构 CBridge + 12 模块单测 + 独立零 Swift 消费者）
@@ -434,7 +480,7 @@ bash scripts/verify-kmp-sdk.sh
 
 ```sh
 # 统一版本号打包全部 24 模块（60 坐标）到 build/nexus-staging/<ver>，
-# 校验正式版零 -SNAPSHOT 泄漏并用 examples/kmp-consumer 离线消费验证
+# 校验正式版零 -SNAPSHOT 泄漏并从 staging 仓库运行独立消费工程
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 ```
 
@@ -460,16 +506,12 @@ bash scripts/publish-kmp-nexus.sh --version "${release_version:?set the approved
 
 ```sh
 # 内部 Nexus：由运行环境注入只读仓库地址。
-ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consumer \
-  :testAndroidHostTest :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
+ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" bash scripts/verify-kmp-consumer.sh \
   -PodaiSdkVersion=0.4.0-SNAPSHOT --refresh-dependencies
 
-# Maven Central 正式版发布后无需额外仓库参数。
-./gradlew -p examples/kmp-consumer \
-  :testAndroidHostTest :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
-  -PodaiSdkVersion=<public-release-version> --refresh-dependencies
+# 只从 Maven Central 解析 io.ondeviceai 正式版。
+ODAI_MAVEN_CONSUMER_URL=https://repo.maven.apache.org/maven2 bash scripts/verify-kmp-consumer.sh \
+  "-PodaiSdkVersion=${release_version:?set the published SDK version}" --refresh-dependencies
 ```
 
 ---
@@ -479,4 +521,4 @@ ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consu
 1. **iOS 禁止混用 SwiftPM 同名包**：接入 `io.ondeviceai:kmp-*` 后，不要在 Xcode 中再添加本地 SwiftPM `ODAIKitCore` 等同名产品，避免重复符号链接冲突。
 2. **输出租约必须释放**：`VideoSuperResolutionResult.output` 与 `VoiceEffectsResult.output` 持有临时文件租约，展示/分享/复制完成后需调用 `output.release()`，否则临时文件会持续占用磁盘。
 3. **权限与模型资产**：相机、麦克风、Speech 权限由业务 App 自行申请；`LiteRT ESRGAN` / `VLM` / `Identity` 模型文件由业务层下载校验后传入路径。
-4. **完整零 Swift 消费者样例**：参考仓库内 [examples/kmp-consumer](../../examples/kmp-consumer)（0 个 `.swift` 文件）与已迁移的统一 Demo [demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/kmp](../../demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/kmp)。
+4. **零 Swift 接入**：共享 Kotlin 代码直接调用 KMP SDK，例如 [CMP Demo 的超分调用](../../demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt)。维护者可运行 `bash scripts/verify-kmp-consumer.sh`，从独立工程验证发布产物。

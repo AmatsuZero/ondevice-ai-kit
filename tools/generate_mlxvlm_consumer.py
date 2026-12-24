@@ -52,7 +52,7 @@ def generate(output: Path, *, portable_source: bool = False) -> None:
     output = output.absolute()
     if output.is_symlink() or (output.exists() and (not output.is_dir() or any(output.iterdir()))):
         raise ValueError('consumer output already exists and is not empty')
-    example = ROOT / 'examples/ios-mlxvlm-native'
+    example = ROOT / 'tools/tests/fixtures/consumers/apple/ios-mlxvlm-native'
     source = example / 'MLXVLMConsumerApp.swift'
     measurements = example / 'BenchmarkMeasurements.swift'
     video_suite = example / 'VideoFixtureSuite.swift'

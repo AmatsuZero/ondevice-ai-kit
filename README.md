@@ -93,7 +93,7 @@ try {
 }
 ```
 
-完整示例见 [examples/kmp-consumer](examples/kmp-consumer) 与 [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md)。
+在 [CMP Demo](demo/) 体验各项能力，或查看 [Demo 的超分调用](demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt)和 [SDK 接入与使用指南](docs/sdk/usage-guide.md)。
 
 ### 可用性检查约定
 
@@ -104,8 +104,8 @@ try {
 
 ## 原生接入与可选扩展
 
-- **Apple 原生（Swift Package）**：路径 `native/apple/`，提供 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal`、`ODAIKitVoiceEffects` 等 products；参考 `examples/ios-*`。
-- **Android 原生模块**：`native/android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,voice-effects,multimodal}`；参考 `examples/android-*`。
+- **Apple 原生（Swift Package）**：路径 `native/apple/`，提供 `ODAIKitCore`、`ODAIKitModelStore`、`ODAIKitFace`、`ODAIKitAppleVision`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`、`ODAIKitIdentity`、`ODAIKitVideo`、`ODAIKitAppleVideo`、`ODAIKitMultimodal`、`ODAIKitVoiceEffects` 等 products。
+- **Android 原生模块**：`native/android/{sdk-core,model-store,face,backend-mlkit,speech,backend-system-tts,backend-system-asr,identity,video,voice-effects,multimodal}`。
 - **独立增强/可选插件包**（按需启用，不随默认 KMP 24 模块基线发布）：
   - `kmp/speech-sherpa`（`:kmp:kmp-speech-sherpa`，需 `-PsherpaMavenRepo` 或 `-PenableSherpaPlugin=true`）— 封装 `native/android/backend-sherpa-asr`，见 [prepare_sherpa_asr.py](tools/prepare_sherpa_asr.py)
   - `kmp/multimodal-litertlm`（`:kmp:kmp-multimodal-litertlm`，需 `-PlitertlmMavenRepo` 或 `-PenableLiteRtLmPlugin=true`）— 封装 `native/android/backend-litertlm`
@@ -119,14 +119,13 @@ try {
 ```text
 ondevice-ai-kit/
 ├── kmp/                 # 12 个默认 KMP SDK 模块 + 3 个 opt-in 重型后端插件模块
-├── native/              # 底层原生实现（KMP 内部复用，外部不直接依赖）
+├── native/              # 供原生应用直接接入，也由 KMP 复用
 │   ├── android/         # Android 原生 SDK 模块与可选后端
 │   ├── apple/           # Apple 原生 SwiftPM SDK 模块与单测
 │   ├── apple-cbridge/   # iOS C ABI 静态桥接层（8 个静态库源码 + Metal 着色器与声明）
 │   ├── apple-mlx/       # 可选 Apple SwiftPM 扩展（MLX VLM，iOS 18+）
 │   └── apple-opencv/    # 可选 Apple SwiftPM 扩展（OpenCV 身份诊断，需预置 xcframework）
-├── demo/                # 统一 Compose Multiplatform Demo（androidApp / iosApp / shared）
-├── examples/            # 独立消费样例（kmp-consumer / ios-* / android-*）
+├── demo/                # 唯一可运行的 Compose Multiplatform Demo（Android / iOS）
 ├── fixtures/            # 契约与人脸测试夹具
 ├── research/            # 历史实验探针与基准（非 SDK 源码）
 │   ├── probes/          # 实验/报告探针

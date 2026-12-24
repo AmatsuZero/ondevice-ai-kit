@@ -48,6 +48,17 @@ def realistic_raw():
 
 
 class ValidateDecodeTests(unittest.TestCase):
+
+    def test_cmp_instrumentation_launch(self):
+        self.assertEqual(
+            probe.playback_instrumentation_args(
+                "io.ondeviceai.demo.acceptance.test", RUN_ID, "original-egl"
+            ),
+            (
+                "am", "instrument", "-e", "runId", RUN_ID, "-e", "srCase", "original-egl",
+                "io.ondeviceai.demo.acceptance.test/io.ondeviceai.demo.PlaybackSessionInstrumentation",
+            ),
+        )
     def test_valid_realistic_raw(self):
         term, run, events = realistic_raw()
         self.assertIsNone(probe.validate_decode(term, run, events, RUN_ID, 'original-egl'))

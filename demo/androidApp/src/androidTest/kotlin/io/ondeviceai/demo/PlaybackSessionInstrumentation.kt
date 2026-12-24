@@ -7,7 +7,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import io.ondeviceai.realtimesr.PlaybackGoogleCase
 import io.ondeviceai.realtimesr.PlaybackMode
+import io.ondeviceai.realtimesr.PlaybackPausedCase
+import io.ondeviceai.realtimesr.PlaybackTimingCase
 import io.ondeviceai.realtimesr.RealtimePlaybackSession
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -15,9 +18,25 @@ import java.util.concurrent.TimeUnit
 
 /** Exercises real decoder open/reopen and direct fallback without a production file-path hook. */
 class PlaybackSessionInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+    private var arguments = Bundle()
+
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        this.arguments = arguments ?: Bundle()
+        start()
+    }
 
     override fun onStart() {
+        val result = when (arguments.getString("srCase")) {
+            null -> lifecycle()
+            "paused" -> PlaybackPausedCase(this).run(arguments)
+            "google" -> PlaybackGoogleCase(this).run(arguments)
+            else -> PlaybackTimingCase(this).run(arguments)
+        }
+        finish(if (result.getString("probeStatus") == "pass") Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
+    }
+
+    private fun lifecycle(): Bundle {
         val result = Bundle()
         var activity: Activity? = null
         var session: RealtimePlaybackSession? = null
@@ -88,8 +107,8 @@ class PlaybackSessionInstrumentation : Instrumentation() {
         } finally {
             runOnMainSync { session?.close(); activity?.finish() }
             if (ownsRecovery) recovery.delete()
-            finish(if (result.getString("probeStatus") == "pass") Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
         }
+        return result
     }
 
     private fun await(label: String, condition: () -> Boolean) {
