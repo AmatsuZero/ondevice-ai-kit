@@ -49,14 +49,14 @@ implementation("io.github.amatsuzero:kmp-core:$odaiVersion")
 
 ```sh
 ODAI_GROUP_ID=io.github.amatsuzero \
-ODAI_SDK_VERSION=0.4.0 \
+ODAI_SDK_VERSION=0.5.0 \
 ODAI_STAGING_DIR="$PWD/build/public-maven-staging" \
 ODAI_SIGNING_KEY=... \
 ODAI_SIGNING_PASSWORD=... \
-  bash scripts/publish-kmp-nexus.sh --version 0.4.0 --dry-run
+  bash scripts/publish-kmp-nexus.sh --version 0.5.0 --dry-run
 
-python3 tools/central_pom_check.py build/public-maven-staging/0.4.0
-python3 tools/central_artifact_check.py build/public-maven-staging/0.4.0 --require-signature
+python3 tools/central_pom_check.py build/public-maven-staging/0.5.0
+python3 tools/central_artifact_check.py build/public-maven-staging/0.5.0 --require-signature
 ```
 
 Dry-Run 会构建 Apple CBridge、运行 SDK 测试、生成全部基线 Maven 坐标、检查 POM/module 依赖闭合与外部公共依赖，并用独立消费者验证 staging。随后工作流还会校验每个非 pom 坐标的主产物、`-sources.jar`、`-javadoc.jar`、`.md5`/`.sha1` 与 `.asc`，并用导入的 GPG 公钥逐个 `gpg --verify`。
@@ -66,7 +66,7 @@ Dry-Run 会构建 Apple CBridge、运行 SDK 测试、生成全部基线 Maven �
 ```sh
 export JAVA_HOME=<JDK 21>
 export ODAI_GROUP_ID=io.github.amatsuzero
-export ODAI_SDK_VERSION=0.4.0-central-preview
+export ODAI_SDK_VERSION=0.5.0-central-preview
 export ODAI_STAGING_DIR="$PWD/build/central-preview"
 export ODAI_SIGNING_KEY="$(cat /path/to/signing-key.asc)"
 export ODAI_SIGNING_PASSWORD="$(cat /path/to/passphrase.txt)"
@@ -80,9 +80,9 @@ make check-central-artifacts CENTRAL_STAGING_DIR="$ODAI_STAGING_DIR"
 `scripts/publish-central-bundle.py` 实现 Central Publisher API 的 bundle 上传链路：先复用 `tools/central_artifact_check.py --require-signature` 与 `tools/central_pom_check.py` 校验 staging，并守门 POM `groupId` 为 `io.github.amatsuzero`、版本与 staging 目录一致且非 SNAPSHOT；随后打包 zip（排除 `maven-metadata*` / `staging-manifest.json` / `.asc` 校验和等无关文件），用 `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` 组成 Bearer token 调用 `POST /api/v1/publisher/upload`，再轮询 `POST /api/v1/publisher/status` 直到 `VALIDATED`（`USER_MANAGED`）或 `PUBLISHED`（`AUTOMATIC`）。deploymentId 会落盘到 `build/central-bundle/<version>-deployment.json`（不含凭据），网络中断后可用 `--deployment-id <uuid>` 只轮询、不重复上传。
 
 ```sh
-python3 scripts/publish-central-bundle.py build/public-maven-staging/0.4.0 --dry-run
+python3 scripts/publish-central-bundle.py build/public-maven-staging/0.5.0 --dry-run
 ODAI_CENTRAL_USERNAME=... ODAI_CENTRAL_PASSWORD=... \
-  python3 scripts/publish-central-bundle.py build/public-maven-staging/0.4.0 --publishing-type USER_MANAGED
+  python3 scripts/publish-central-bundle.py build/public-maven-staging/0.5.0 --publishing-type USER_MANAGED
 ```
 
 在 GitHub Actions 手动运行 **public-release-candidate** 时勾选 `upload_to_central`，会在 CI Artifact 保存后执行上述上传（默认 `USER_MANAGED`）。也可在 GitHub 仓库 Settings → Environments 为正式发布配置审批环境，避免仅凭写权限即可触发真实上传。

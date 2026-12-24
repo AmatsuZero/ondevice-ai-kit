@@ -164,6 +164,8 @@ interface MultimodalBackendProvider : CapabilityBackendProvider {
 /**
  * 跨平台多模态图文/视频问答统一门面客户端。
  * 本模块仅包含纯契约与流式调度，不强绑任何重型 VLM 运行时依赖。
+ * 未注册任何后端时 `listBackends()` 为空且 `isAvailable()` 返回 `false`；宿主应保留能力入口并展示
+ * `BackendUnavailable(BACKEND_NOT_LINKED)`，而不是删除页面或伪造就绪状态。
  *
  * @param backends 注册的多模态后端列表，`backendId` 不可重复。
  * @param defaultBackendId 可选的默认后端 ID。

@@ -1,3 +1,7 @@
+## CMP Android 多模态共享 picker 的暂存文件生命周期 — 2026-12-24
+
+症状：视频理解页通过系统 picker 选择视频后偶发 `INVALID_INPUT: unable to read selected input`。确认原因是图片理解与视频理解共享 `multimodalPicker`，但视频结果的临时文件只等待 `multimodalHost.awaitImports()`，没有等待实际的 `videoUnderstandingHost`，`copy.close()` 会在导入竞争前删除文件。恢复：picker 回调记录本次目标是图像还是视频，等待对应 Host 的导入完成后再释放暂存副本；`MultimodalHost.close()` 同时显式取消在途导入 Job。TECNO KM9 真机重新选择 `w6-yuv-clip-01.mp4` 后输入名正常显示且无 `INVALID_INPUT`。证据：Copilot 独立审查、提交 `9ab102b1` 和当时真机 UI 记录。
+
 ## 公开发布 Dry-Run 的本机 Xcode 权限边界 — 2026-12-24
 
 症状：`publish-kmp-nexus.sh --dry-run` 在 Apple CBridge 阶段停止，`sandbox-exec` 无法执行 `swift-plugin-server`（`Operation not permitted`），随后 `@TaskLocal` 报宏实现缺失。已核直接失败点是当前执行环境无法启动该 Xcode 插件进程，不能把后续宏错误当成 Swift 源码回归，也不以相同命令重试或提升权限绕过。有效有界验证是复用现存 Core 双架构 CBridge 归档，实际生成 `sdk-core`/`kmp-core` staging、运行 `spotlessCheck` 并检查真实 5 个 POM；这不替代完整 60 坐标、全部 CBridge 和独立消费者验收。完整候选改由公开 macOS 工作流重新构建，未实际运行前保持未完成。证据：`ed9e5fa1` 前本地 Dry-Run 终态与上述核心 staging 结果；该提交两端普通 CI 成功不等于完整公开候选已验收。
