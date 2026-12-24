@@ -145,10 +145,12 @@ class MainActivity : ComponentActivity(), DemoActions {
     private var videoUnderstandingHost: MultimodalHost? = null
     private var multimodalPickerReply: ((File?) -> Unit)? = null
     private var multimodalPickerFailure: (() -> Unit)? = null
+    private var multimodalPickerVideo = false
     private var multimodalImport: Job? = null
     private val multimodalPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val reply = multimodalPickerReply; multimodalPickerReply = null
         val failure = multimodalPickerFailure; multimodalPickerFailure = null
+        val video = multimodalPickerVideo; multimodalPickerVideo = false
         if (reply != null) {
             if (uri == null) reply(null)
             else multimodalImport = lifecycleScope.launch {
@@ -166,7 +168,8 @@ class MainActivity : ComponentActivity(), DemoActions {
                         try {
                             withContext(Dispatchers.Main.immediate) {
                                 reply(copy.file)
-                                multimodalHost?.awaitImports()
+                                if (video) videoUnderstandingHost?.awaitImports()
+                                else multimodalHost?.awaitImports()
                             }
                         } finally {
                             copy.close()
@@ -334,13 +337,19 @@ class MainActivity : ComponentActivity(), DemoActions {
             importModel = if (DemoVideoBackendFactory.enabled) ({ videoModelPicker.launch(arrayOf("*/*")) }) else null,
         )
 
-        val selectMultimodal: (String, (File?) -> Unit, () -> Unit) -> Unit = { mime, reply, failure ->
+        val selectMultimodal: (String, Boolean, (File?) -> Unit, () -> Unit) -> Unit = { mime, video, reply, failure ->
             if (multimodalPickerReply != null || multimodalImport?.isActive == true) reply(null)
             else {
                 multimodalPickerReply = reply
                 multimodalPickerFailure = failure
+                multimodalPickerVideo = video
                 try { multimodalPicker.launch(arrayOf(mime)) }
-                catch (error: Exception) { multimodalPickerReply = null; multimodalPickerFailure = null; throw error }
+                catch (error: Exception) {
+                    multimodalPickerReply = null
+                    multimodalPickerFailure = null
+                    multimodalPickerVideo = false
+                    throw error
+                }
             }
         }
         val multimodalInputs = MultimodalInputStore(File(cacheDir, "multimodal-input-${UUID.randomUUID()}"))
@@ -354,7 +363,7 @@ class MainActivity : ComponentActivity(), DemoActions {
         multimodalHost = MultimodalHost(
             store = multimodalInputs,
             client = multimodalRuntime.client,
-            selectFile = { reply, failure -> selectMultimodal("image/*", reply, failure) },
+            selectFile = { reply, failure -> selectMultimodal("image/*", false, reply, failure) },
             importScope = lifecycleScope,
             modelSetup = multimodalRuntime.modelSetup,
             canSelectInput = {
@@ -370,7 +379,7 @@ class MainActivity : ComponentActivity(), DemoActions {
             client = MultimodalClient(emptyList()),
             selectFile = { _, failure -> failure() },
             videoStore = videoUnderstandingInputs,
-            selectVideo = { reply, failure -> selectMultimodal("video/*", reply, failure) },
+            selectVideo = { reply, failure -> selectMultimodal("video/*", true, reply, failure) },
             importScope = lifecycleScope,
             capabilityId = DemoCapabilityId.VIDEO_UNDERSTANDING,
             canSelectInput = { multimodalPickerReply == null && multimodalImport?.isActive != true },
@@ -860,7 +869,8 @@ class MainActivity : ComponentActivity(), DemoActions {
         if (::voiceHost.isInitialized) voiceHost.close()
         identityRuntime?.close()
         identityModel.close()
-        multimodalPickerReply = null; multimodalPickerFailure = null; multimodalImport?.cancel(); multimodalHost?.close(); videoUnderstandingHost?.close()
+        multimodalPickerReply = null; multimodalPickerFailure = null; multimodalPickerVideo = false
+        multimodalImport?.cancel(); multimodalHost?.close(); videoUnderstandingHost?.close()
         speechHostState?.close()
         if (::videoHost.isInitialized) videoHost.close()
         videoPickerReply = null; videoImport?.cancel()

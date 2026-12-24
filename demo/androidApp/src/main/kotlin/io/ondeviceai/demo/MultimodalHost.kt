@@ -144,9 +144,11 @@ class MultimodalHost(
     }
     override fun leaveMultimodalPage() { pickerGeneration++; pendingPicker = null; model.leavePage() }
     fun close() {
+        if (closed) return
         closed = true
         pickerGeneration++
         pendingPicker = null
+        imports.toList().forEach(Job::cancel)
         model.close()
         selected?.let(selectedStore::remove)
         selected = null
