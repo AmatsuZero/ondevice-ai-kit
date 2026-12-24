@@ -62,12 +62,14 @@ final class VideoFileSuperResolutionUITests: XCTestCase {
         // No output was produced, so there is nothing to save.
         XCTAssertFalse(app.buttons["save-record"].exists, "save-record should not exist without output")
 
-        // Backend stays hidden until the advanced controls are revealed.
+        // The mounted-backend chips are intentionally visible on the main path;
+        // only the raw strict backend-ID field and diagnostics stay under Advanced.
         let backend = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "apple.videotoolbox.sr")).firstMatch
+        let advancedBackend = app.descendants(matching: .any)["video-backend"]
         let advancedToggle = app.buttons["video-advanced-toggle"]
         XCTAssertTrue(advancedToggle.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(backend.exists, "video-backend should not be exposed before the advanced toggle")
+        XCTAssertFalse(advancedBackend.exists, "video-backend field should not be exposed before the advanced toggle")
 
         for _ in 0..<6 where !advancedToggle.isHittable {
             app.swipeUp()
@@ -77,9 +79,11 @@ final class VideoFileSuperResolutionUITests: XCTestCase {
         advancedToggle.tap()
 
         // Backend assertions (reordered after picker cancel + advanced tap).
+        XCTAssertTrue(advancedBackend.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(backend.waitForExistence(timeout: 10), app.debugDescription)
         #if targetEnvironment(simulator)
-        XCTAssertTrue(backend.label.contains("unsupportedDevice"), backend.label)
+        let normalizedBackend = backend.label.lowercased().replacingOccurrences(of: "_", with: "")
+        XCTAssertTrue(normalizedBackend.contains("unsupporteddevice"), backend.label)
         #endif
 
         // Return to the entry list: scroll down until the back button is hittable.
