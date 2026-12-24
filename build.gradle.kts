@@ -26,7 +26,7 @@ val kmpSdkProjects = listOf(
 
 subprojects {
     plugins.withId("maven-publish") {
-        apply(from = rootProject.file("gradle/nexus-publish.gradle.kts"))
+        apply(from = rootProject.file("gradle/odai-publish.gradle.kts"))
     }
     if (path in kmpSdkProjects) {
         apply(plugin = "org.jetbrains.dokka")

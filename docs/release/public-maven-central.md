@@ -1,11 +1,13 @@
 # GitHub 公开 Maven 发布指南
 
-本仓库采用两条互不依赖的发布线：
+本仓库采用同一份源码、两条互不依赖的发布线：
 
-- 内网 GitLab 继续使用 Nexus，地址和凭据由 GitLab 项目变量或本机未跟踪配置注入。
-- GitHub 从公开 Git tag 对应的同一源码构建独立发布候选，目标为 Maven Central；不依赖内网仓库。
+- 内网 GitLab 继续使用 Nexus，坐标保持 `io.ondeviceai`，地址和凭据由 GitLab 项目变量或本机未跟踪配置注入。
+- GitHub 公开侧通过 `ODAI_GROUP_ID=io.github.amatsuzero` 切换 publication 坐标，目标为 Maven Central；不依赖内网仓库，也不做分支分叉。
 
-当前工作流 `public-release-candidate.yml` 只负责构建、校验并上传临时 CI Artifact，**不会自动上传 Maven Central，也不代表某个版本已经公开可用**。
+`project.group` 固定为 `io.ondeviceai`，以保证 Kotlin/Native commonizer 任务缓存路径稳定；公开坐标只设在 Maven publication 的 `groupId` 上。
+
+当前工作流 `public-release-candidate.yml` 只负责构建、签名、校验并上传临时 CI Artifact，**不会自动上传 Maven Central，也不代表某个版本已经公开可用**。
 
 ## 公开消费方式
 
@@ -22,41 +24,70 @@ dependencyResolutionManagement {
 
 ```kotlin
 val odaiVersion = "<public-release-version>"
-implementation("io.ondeviceai:kmp-core:$odaiVersion")
+implementation("io.github.amatsuzero:kmp-core:$odaiVersion")
 ```
 
-`io.ondeviceai` namespace 必须先完成 Central 验证；未验证前不能假定该公共 groupId 可用。
+`io.github.amatsuzero` namespace 验证完成前，不能假定该公共 groupId 可用。
 
-## 发布前必须完成
+## 发布前必须完成（人工步骤）
 
-1. 确认公开授权范围，尤其核对 CuNNy 相关模块的项目许可、LGPL 通知和历史内部使用表述是否一致。
-2. 在 Sonatype Central Portal 验证 `io.ondeviceai` namespace，或明确采用另一个公共 groupId 并同步修改全部模块和示例。
-3. 配置发布用的 GPG 私钥与口令，以及 Central Portal 凭据；全部保存在 GitHub Actions Secrets，不写入 Git。
-4. 确认每个需上传的 JAR 都具有 Central 要求的 sources/javadoc，非 JAR 的 KMP 产物按 Central 规则处理；当前 POM 检查不替代这一项验收。
-5. 确认发布版本为非 SNAPSHOT，并且同一版本未在 Central 存在。
+1. 在 Sonatype Central Portal 注册并验证 `io.github.amatsuzero` namespace：Portal 会给出 Verification Key，需在 GitHub 上创建以该 key 命名的临时公开仓库，点 Verify 通过后删除该仓库。
+2. 在 Central Portal 的 User Token 页面生成一对 username/password。
+3. 上传 GPG 公钥到公钥服务器（`keyserver.ubuntu.com` / `keys.openpgp.org`）：`gpg --keyserver hkps://keyserver.ubuntu.com --send-keys <KEY_ID>`，或在 [keys.openpgp.org/upload](https://keys.openpgp.org/upload) 提交公钥文件并完成邮件验证。Central Portal 在部署校验时从公钥服务器拉取公钥，没有独立的公钥上传页面；私钥与口令只留在 GitHub Actions Secrets。
+4. 将上述凭据写入 GitHub 仓库 Secrets（密钥全文与口令绝不写入 Git）：
+   - `ODAI_GROUP_ID` = `io.github.amatsuzero`（工作流已默认注入，也可作为 Secret 覆盖）
+   - `ODAI_SIGNING_KEY` = ASCII-armored GPG 私钥全文
+   - `ODAI_SIGNING_PASSWORD` = 私钥口令
+   - `ODAI_SIGNING_KEY_ID` = 可选，密钥 Key ID
+   - `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` = Central Portal User Token（上传阶段用，脚本尚未实现）
+5. 确认公开授权范围，尤其核对 CuNNy 相关模块的项目许可、LGPL 通知和历史内部使用表述是否一致。
+6. 确认发布版本为非 SNAPSHOT，并且同一版本未在 Central 存在。
 
 ## 生成公开候选
 
-在 GitHub Actions 手动运行 **public-release-candidate**，输入正式版本号。工作流使用 macOS 和 JDK 21，执行：
+在 GitHub Actions 手动运行 **public-release-candidate**，输入正式版本号。工作流使用 macOS 和 JDK 21，`ODAI_GROUP_ID=io.github.amatsuzero`，并设置签名所需的 Secrets 环境变量，执行：
 
 ```sh
+ODAI_GROUP_ID=io.github.amatsuzero \
 ODAI_SDK_VERSION=0.4.0 \
 ODAI_STAGING_DIR="$PWD/build/public-maven-staging" \
+ODAI_SIGNING_KEY=... \
+ODAI_SIGNING_PASSWORD=... \
   bash scripts/publish-kmp-nexus.sh --version 0.4.0 --dry-run
 
 python3 tools/central_pom_check.py build/public-maven-staging/0.4.0
+python3 tools/central_artifact_check.py build/public-maven-staging/0.4.0 --require-signature
 ```
 
-现有 Dry-Run 会构建 Apple CBridge、运行 SDK 测试、生成全部基线 Maven 坐标、检查项目内依赖闭合与外部公共依赖，并用独立消费者验证 staging。POM 检查另外覆盖 Central 必需的项目 URL、许可证、开发者和 SCM 元数据。
+Dry-Run 会构建 Apple CBridge、运行 SDK 测试、生成全部基线 Maven 坐标、检查 POM/module 依赖闭合与外部公共依赖，并用独立消费者验证 staging。随后工作流还会校验每个非 pom 坐标的主产物、`-sources.jar`、`-javadoc.jar`、`.md5`/`.sha1` 与 `.asc`，并用导入的 GPG 公钥逐个 `gpg --verify`。
 
-## 实际上传前验收
+本地单边验证示例（不替代全量 macOS 候选）：
 
-Central 上传步骤尚未启用。启用前必须在候选目录中确认：
+```sh
+export JAVA_HOME=<JDK 21>
+export ODAI_GROUP_ID=io.github.amatsuzero
+export ODAI_SDK_VERSION=0.4.0-central-preview
+export ODAI_STAGING_DIR="$PWD/build/central-preview"
+export ODAI_SIGNING_KEY="$(cat /path/to/signing-key.asc)"
+export ODAI_SIGNING_PASSWORD="$(cat /path/to/passphrase.txt)"
+python3 scripts/gradle-local.py :android:sdk-core:publishAllPublicationsToOdaiStagingRepository --no-daemon --console=plain
+python3 scripts/gradle-local.py :kmp:kmp-core:publishAllPublicationsToOdaiStagingRepository --no-daemon --console=plain
+make check-central-artifacts CENTRAL_STAGING_DIR="$ODAI_STAGING_DIR"
+```
 
+## 实际上传（未实现）
+
+Central Portal 采用 bundle 上传 REST API，不是普通 Maven 仓库 URL；当前 `scripts/publish-kmp-nexus.sh --upload` 只支持「仓库 URL + 账号密码」，**尚未实现 Central 上传链路**。后续需要二选一：
+
+- 新增 `scripts/publish-central-bundle.py`：把校验通过的 staging 目录打成 zip，POST 到 Central Portal bundle 上传 API，并轮询 deployment 状态；
+- 或引入 `com.gradleup.nmcp` 插件聚合现有 publication。
+
+启用上传前必须在候选目录中确认：
+
+- namespace、版本和 groupId 与已验证的 Central 配置一致；
 - 所有必需文件具有有效 `.asc` 签名；
 - sources/javadoc 与校验和满足 Central 规则；
-- namespace、版本和 groupId 与已验证的 Central 配置一致；
-- 上传后在全新消费者工程中只使用 `google()`、`mavenCentral()` 和必要凭据以外的公共配置，验证 Android 与双 iOS 架构；
+- 上传后在全新消费者工程中只使用 `google()`、`mavenCentral()` 和已验证的公共依赖，验证 Android 与双 iOS 架构；
 - Central 已同步可下载后，才能把 README 中的 `<public-release-version>` 替换为实际版本并宣布公开发布完成。
 
-GitHub Packages 可作为需要 Token 的过渡渠道，JitPack 不作为这套 macOS/Xcode + KMP 多坐标发布流程的默认发布方式。
+本机受 Xcode `swift-plugin-server` 沙箱限制，无法完成全量 24 模块 / 60 坐标的本地 Dry-Run；完整候选必须由公开 macOS 工作流验证。GitHub Packages 可作为需要 Token 的过渡渠道，JitPack 不作为这套 macOS/Xcode + KMP 多坐标发布流程的默认发布方式。

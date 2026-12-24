@@ -16,8 +16,12 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     env:
+      ODAI_GROUP_ID: io.github.amatsuzero
       ODAI_SDK_VERSION: ${{ inputs.version }}
       ODAI_STAGING_DIR: ${{ github.workspace }}/build/public-maven-staging
+      ODAI_SIGNING_KEY: ${{ secrets.ODAI_SIGNING_KEY }}
+      ODAI_SIGNING_PASSWORD: ${{ secrets.ODAI_SIGNING_PASSWORD }}
+      ODAI_SIGNING_KEY_ID: ${{ secrets.ODAI_SIGNING_KEY_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,11 +36,38 @@ jobs:
             ""|*-SNAPSHOT) echo "A non-empty, non-SNAPSHOT version is required" >&2; exit 1 ;;
           esac
 
+      - name: Require Maven Central signing secrets
+        run: |
+          if [ -z "${ODAI_SIGNING_KEY:-}" ] || [ -z "${ODAI_SIGNING_PASSWORD:-}" ]; then
+            echo "ODAI_SIGNING_KEY and ODAI_SIGNING_PASSWORD secrets are required for Maven Central candidates" >&2
+            exit 1
+          fi
+
       - name: Build and validate staged SDK
         run: bash scripts/publish-kmp-nexus.sh --version "$ODAI_SDK_VERSION" --dry-run
 
       - name: Check Maven Central POM metadata
         run: python3 tools/central_pom_check.py "$ODAI_STAGING_DIR/$ODAI_SDK_VERSION"
+
+      - name: Check Maven Central artifact completeness and signatures
+        run: python3 tools/central_artifact_check.py "$ODAI_STAGING_DIR/$ODAI_SDK_VERSION" --require-signature
+
+      - name: Verify GPG signatures of staged artifacts
+        run: |
+          keyring="$(mktemp -d)"
+          trap 'rm -rf "$keyring"' EXIT
+          printf '%s\n' "$ODAI_SIGNING_KEY" | gpg --homedir "$keyring" --batch --import >/dev/null
+          staged="$ODAI_STAGING_DIR/$ODAI_SDK_VERSION"
+          count=0
+          while IFS= read -r asc; do
+            gpg --homedir "$keyring" --batch --verify "$asc" "${asc%.asc}" >/dev/null 2>&1
+            count=$((count + 1))
+          done < <(find "$staged" -name '*.asc' -type f)
+          if [ "$count" -eq 0 ]; then
+            echo "No .asc signatures found in $staged" >&2
+            exit 1
+          fi
+          echo "GPG_SIGNATURES_OK: $count signatures"
 
       - name: Upload validated release candidate
         uses: actions/upload-artifact@v4

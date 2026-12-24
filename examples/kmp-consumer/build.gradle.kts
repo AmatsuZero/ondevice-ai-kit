@@ -3,6 +3,11 @@ plugins {
     id("com.android.kotlin.multiplatform.library") version "9.1.0"
 }
 
+val odaiGroup = providers.gradleProperty("odaiGroupId")
+    .orElse(providers.environmentVariable("ODAI_GROUP_ID"))
+    .orElse("io.ondeviceai")
+    .get()
+
 val odaiKmpVersion = providers.gradleProperty("odaiSdkVersion")
     .orElse(providers.gradleProperty("odaiKmpVersion"))
     .orElse("0.2.0-SNAPSHOT")
@@ -31,18 +36,18 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("io.ondeviceai:kmp-core:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-video:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-video-litert:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-video-cunny:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-realtime-sr:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-face:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-face-mlkit:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-speech:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-speech-system:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-voice-effects:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-multimodal:$odaiKmpVersion")
-            implementation("io.ondeviceai:kmp-identity:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-core:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-video:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-video-litert:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-video-cunny:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-realtime-sr:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-face:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-face-mlkit:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-speech:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-speech-system:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-voice-effects:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-multimodal:$odaiKmpVersion")
+            implementation("$odaiGroup:kmp-identity:$odaiKmpVersion")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

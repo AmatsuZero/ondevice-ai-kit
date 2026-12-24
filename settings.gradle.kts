@@ -24,7 +24,12 @@ dependencyResolutionManagement { repositories {
     providers.gradleProperty("sherpaMavenRepo").orNull?.let { localRepo ->
         maven { url = uri(localRepo); content { includeGroup("com.k2fsa.sherpa.onnx") } }
     }
-    if (providers.gradleProperty("usePublishedSdk").orNull == "true") mavenLocal { content { includeGroup("io.ondeviceai") } }
+    if (providers.gradleProperty("usePublishedSdk").orNull == "true") mavenLocal {
+        content {
+            includeGroup("io.ondeviceai")
+            providers.gradleProperty("odaiGroupId").orElse(providers.environmentVariable("ODAI_GROUP_ID")).orNull?.let { includeGroup(it) }
+        }
+    }
     providers.gradleProperty("litertlmMavenRepo").orNull?.let { localRepo ->
         maven { url = uri(localRepo); content { includeGroup("com.google.ai.edge.litertlm") } }
     }
