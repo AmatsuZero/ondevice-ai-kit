@@ -1,0 +1,47 @@
+name: public-release-candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Non-SNAPSHOT SDK version to build and validate
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  maven-central-candidate:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      ODAI_SDK_VERSION: ${{ inputs.version }}
+      ODAI_STAGING_DIR: ${{ github.workspace }}/build/public-maven-staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Validate release version
+        run: |
+          case "$ODAI_SDK_VERSION" in
+            ""|*-SNAPSHOT) echo "A non-empty, non-SNAPSHOT version is required" >&2; exit 1 ;;
+          esac
+
+      - name: Build and validate staged SDK
+        run: bash scripts/publish-kmp-nexus.sh --version "$ODAI_SDK_VERSION" --dry-run
+
+      - name: Check Maven Central POM metadata
+        run: python3 tools/central_pom_check.py "$ODAI_STAGING_DIR/$ODAI_SDK_VERSION"
+
+      - name: Upload validated release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: ondevice-ai-kit-${{ inputs.version }}-maven-candidate
+          path: ${{ github.workspace }}/build/public-maven-staging/${{ inputs.version }}
+          if-no-files-found: error
+          retention-days: 14

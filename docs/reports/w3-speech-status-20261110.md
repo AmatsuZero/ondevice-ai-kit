@@ -68,9 +68,9 @@
 ## 在线跟踪
 
 - [GitHub W3 #15](https://github.com/AmatsuZero/ondevice-ai-kit/issues/15)
-- [GitLab W3 #15](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/issues/15)
+- [GitLab W3 #15](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/issues/15)
 - [GitHub W3 Wiki](https://github.com/AmatsuZero/ondevice-ai-kit/wiki/W3语音验收与后续改进)
-- [GitLab W3 Wiki](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/wikis/W3语音验收与后续改进)
+- [GitLab W3 Wiki](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/wikis/W3语音验收与后续改进)
 
 发布回读已完成：两端 #15 保持开放，原 #4/#5/#11 各一次关联评论；GitLab 四页 Wiki 逐字回读，GitHub 四页和 Home 导航以 Wiki 提交 `94b19255c3e585e9654f814ae7cc2be502ea9fc9` 发布并逐文件核对。GitLab issue 服务裁去正文末尾换行，其余内容一致；未因回读差异重复发布。
 

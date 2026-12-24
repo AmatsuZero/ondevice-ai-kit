@@ -340,7 +340,7 @@ git commit -m "docs(sdk): document frame SR data plane API"
 
 **Files（均在 `/Users/daubert/UGreen/ugreenhome/ugreenhome-shared` 的新 worktree）:**
 - Create worktree: `.worktrees/frame-sr-adapter`，分支 `feature/frame-sr-adapter`
-- Modify: `settings.gradle.kts`（加 Nexus snapshot 仓库 `https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/` 且 `content { includeGroup("io.ondeviceai") }`，解析 Task 4 发布的 `0.3.0-SNAPSHOT`；本地联调可临时加 `mavenLocal()` 同 group 限定，但正式集成以 Nexus 为准；并 `include(":ondevice-sr-adapter")`）
+- Modify: `settings.gradle.kts`（加 Nexus snapshot 仓库 `<INTERNAL_NEXUS_BASE_URL>/repository/maven-ugreenhome-snapshot/` 且 `content { includeGroup("io.ondeviceai") }`，解析 Task 4 发布的 `0.3.0-SNAPSHOT`；本地联调可临时加 `mavenLocal()` 同 group 限定，但正式集成以 Nexus 为准；并 `include(":ondevice-sr-adapter")`）
 - Create: `ondevice-sr-adapter/build.gradle.kts`
 - Create: `ondevice-sr-adapter/src/commonMain/kotlin/com/ugreen/frame/sr/adapter/OnDeviceFrameSRAdapter.kt`
 - Test: `ondevice-sr-adapter/src/commonTest/kotlin/com/ugreen/frame/sr/adapter/OnDeviceFrameSRAdapterTest.kt`

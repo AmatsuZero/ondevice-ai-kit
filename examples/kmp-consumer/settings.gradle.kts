@@ -16,39 +16,30 @@ dependencyResolutionManagement {
                     includeGroup("io.ondeviceai")
                 }
             }
-        } else if (providers.gradleProperty("useNexusRepo").orNull == "true") {
-            val customConsumerUrl = providers.gradleProperty("odaiNexusConsumerUrl").orNull
-            if (!customConsumerUrl.isNullOrBlank()) {
+        } else {
+            val consumerUrl = providers.gradleProperty("odaiMavenRepoUrl")
+                .orElse(providers.environmentVariable("ODAI_MAVEN_CONSUMER_URL"))
+                .orNull
+            if (!consumerUrl.isNullOrBlank()) {
                 maven {
-                    url = uri(customConsumerUrl)
+                    url = uri(consumerUrl)
                     content {
                         includeGroup("io.ondeviceai")
+                    }
+                    val repoUser = providers.environmentVariable("ODAI_MAVEN_CONSUMER_USER").orNull
+                    val repoPassword = providers.environmentVariable("ODAI_MAVEN_CONSUMER_PASSWORD").orNull
+                    if (!repoUser.isNullOrBlank() && !repoPassword.isNullOrBlank()) {
+                        credentials {
+                            username = repoUser
+                            password = repoPassword
+                        }
                     }
                 }
             } else {
-                maven {
-                    url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-release/")
+                mavenLocal {
                     content {
                         includeGroup("io.ondeviceai")
                     }
-                }
-                maven {
-                    url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
-                    content {
-                        includeGroup("io.ondeviceai")
-                    }
-                }
-                maven {
-                    url = uri("https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/")
-                    content {
-                        includeGroup("io.ondeviceai")
-                    }
-                }
-            }
-        } else {
-            mavenLocal {
-                content {
-                    includeGroup("io.ondeviceai")
                 }
             }
         }

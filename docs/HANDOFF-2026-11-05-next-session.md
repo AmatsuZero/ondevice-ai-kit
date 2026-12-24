@@ -1807,7 +1807,7 @@ release不覆盖由发布流程保证，无删除权限不阻塞新增版本；�
 用户最新要求保持 **solo**；不再启动或重试独立审查代理。1be81e0 的 architect 审查
 因 429 失败，code-reviewer 按用户要求中断，**没有独立批准**。此前的一次审查授权已被此决定覆盖。
 
-用户提供内部 Nexus `https://nexus.ugaiot.com`，匿名清单与候选版本检索已成功；
+用户提供内部 Nexus `<INTERNAL_NEXUS_BASE_URL>`，匿名清单与候选版本检索已成功；
 release hosted / consumer group 的候选入口及证据见 [F02 Nexus 交付准备](validation/f02-nexus-delivery.md)。
 组配置查询 403，hosted 策略查询因自动审批服务 429 未执行；不推定组成员、不可覆盖策略或发布权限。
 凭据未使用、未写入文件；没有上传或切换生产依赖。现有四模块包仍缺 AWT 闭包及许可定稿，不能直接发布。

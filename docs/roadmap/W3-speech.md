@@ -1,8 +1,8 @@
 # W3 语音验收
 
-W3 继续跟踪目标设备的语音质量与资源。2026 年 11 月 24 日，新版统一 Demo 在 iPhone 16 Pro Max 上通过文件 ASR 和 TTS 的完成、活动取消、重入与后台恢复验证。Android API 37 模拟器通过 WAV 和 AAC/M4A 文件转写、虚拟麦克风有声输入及 TTS 生命周期验证。物理收音和环境噪声仍待真机验收。[语音验收记录](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/wikis/状态与记录/语音能力验收与后续改进)
+W3 继续跟踪目标设备的语音质量与资源。2026 年 11 月 24 日，新版统一 Demo 在 iPhone 16 Pro Max 上通过文件 ASR 和 TTS 的完成、活动取消、重入与后台恢复验证。Android API 37 模拟器通过 WAV 和 AAC/M4A 文件转写、虚拟麦克风有声输入及 TTS 生命周期验证。物理收音和环境噪声仍待真机验收。[语音验收记录](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/wikis/状态与记录/语音能力验收与后续改进)
 
-固定语料在 Android 模拟器连续完成 65/65 条，402 次采样的进程 RSS 最高为 1.3581 GiB。TECNO 真机连续批次完成 24/65 条。第 25 条单独复验得到参考转写，但 ADB 断连使解码期间的 RSS 和主机终态确认缺失。目标真机整批质量、资源预算和正式发布仍开放。[W3 跟踪单 #15](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/issues/15)
+固定语料在 Android 模拟器连续完成 65/65 条，402 次采样的进程 RSS 最高为 1.3581 GiB。TECNO 真机连续批次完成 24/65 条。第 25 条单独复验得到参考转写，但 ADB 断连使解码期间的 RSS 和主机终态确认缺失。目标真机整批质量、资源预算和正式发布仍开放。[W3 跟踪单 #15](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/issues/15)
 
 [固定 65 条的两轮原始记录与评分](../validation/w3-encoder-reuse-batch65-avd-20261124.md)包含逐次 RSS 采样、端上报告和回执。
 

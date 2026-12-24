@@ -133,4 +133,4 @@ GitHub 和 GitLab 使用同名 milestone 与跟踪 issue：
 - Apple MLX 分发：[apple-mlxvlm-distribution.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/feat/sdk-foundation/docs/validation/apple-mlxvlm-distribution.md)
 - 发布验收总览：[acceptance.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/feat/sdk-foundation/docs/validation/acceptance.md)
 
-GitLab 镜像仓库：<https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/tree/feat%2Fsdk-foundation/docs/validation>
+GitLab 镜像仓库：<<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/tree/feat%2Fsdk-foundation/docs/validation>

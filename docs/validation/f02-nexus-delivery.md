@@ -101,7 +101,7 @@ variant解析和消费者编译。来源条款适用、独立批准、生产依�
 SHA256为`e59efab02e31d2f609e7328b5f8118c86e47e47029c74c4437a70c2b9dc68869`。
 已从正常publication图形成115个版本文件的逐项URL/字节/SHA清单，本地全部匹配；
 明确排除15个可变模块级metadata/sidecar。对已发现hosted候选
-`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/`的115个精确路径
+`<INTERNAL_NEXUS_BASE_URL>/repository/maven-ugreenhome-release/`的115个精确路径
 逐项匿名HEAD，均404且无重定向；未使用凭据、管理API或任何写操作。
 这是时点读证据，不能当作原子不覆盖保证、目标仓库最终选定或上传批准。
 计划与观测：`artifacts/verification/f02-nexus-dot4-preflight-20261106/upload-plan.json`。
@@ -128,7 +128,7 @@ SHA256为`e59efab02e31d2f609e7328b5f8118c86e47e47029c74c4437a70c2b9dc68869`。
 并非仅Maven解析；下方最终App保留未验为历史。Nexus匿名拉取/发布权限无需再确认，
 本轮无上传或远端消费。条款审核、远端实际消费与生产资源验收仍未完成。
 
-2026-11-06，用户提供内部 Maven 服务 `https://nexus.ugaiot.com`。
+2026-11-06，用户提供内部 Maven 服务 `<INTERNAL_NEXUS_BASE_URL>`。
 当前结论为 **渠道已发现，制品尚不可发布**；本页是交付准备，不是发布批准。
 按用户要求 solo 执行，未使用或保存提供的凭据，未上传、覆盖、删除制品或改生产依赖。
 
@@ -153,8 +153,8 @@ group成员查询不作为打包修复的前置条件。当前实际阻塞是包
 
 | 用途候选 | 类型 | URL |
 | --- | --- | --- |
-| 发布 | Maven hosted | `https://nexus.ugaiot.com/repository/maven-ugreenhome-release` |
-| 消费 | Maven group | `https://nexus.ugaiot.com/repository/UgreenHome-Maven-group` |
+| 发布 | Maven hosted | `<INTERNAL_NEXUS_BASE_URL>/repository/maven-ugreenhome-release` |
+| 消费 | Maven group | `<INTERNAL_NEXUS_BASE_URL>/repository/UgreenHome-Maven-group` |
 
 名称和类型只能支持候选方案；用户没有明确选定具体仓库或维护团队。
 清单未给出 Maven version/write policy。匿名 group 配置 GET 返回403且响应体为空，

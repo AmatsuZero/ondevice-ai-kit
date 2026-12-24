@@ -42,7 +42,9 @@ test_p11_grouped_report
 test_p11_identity_resource
 test_p11_readiness
 test_p9_fixture
+test_central_pom_check
 test_prepare_noisy_fixture
+test_public_mirror_check
 test_run_android_identity_restart
 test_speech_error_metrics
 test_verify_w6_choice_prefix

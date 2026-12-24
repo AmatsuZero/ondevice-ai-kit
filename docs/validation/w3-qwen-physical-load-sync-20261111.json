@@ -13,7 +13,7 @@
     {
       "provider": "gitlab",
       "id": 42550,
-      "url": "https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/issues/15#note_42550",
+      "url": "<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/issues/15#note_42550",
       "bodySHA256": "f7de8876b71f764fe51ffff3b76f0e55dbf3e7556208572ba44fbb9e1bb26e38",
       "readbackIdenticalExceptKnownTerminalNewline": true
     }

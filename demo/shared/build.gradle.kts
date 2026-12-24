@@ -6,15 +6,23 @@ plugins {
 }
 
 val skikoUpstreamVersion = "0.144.6"
-val skikoPatchedVersion = "0.144.6-ondevice-f02.6"
+val skikoPatchedVersion = providers.gradleProperty("odaiSkikoPatchedVersion")
+    .orElse(providers.environmentVariable("ODAI_SKIKO_PATCHED_VERSION"))
+    .orElse("0.144.6-ondevice-f02.6")
+    .get()
+val skikoRepo = providers.gradleProperty("odaiSkikoMavenRepo")
+    .orElse(providers.environmentVariable("ODAI_SKIKO_MAVEN_REPO"))
+    .orNull
 val skikoModules = listOf("skiko", "skiko-iosarm64", "skiko-iossimulatorarm64")
 
-configurations.configureEach {
-    if (name.startsWith("iosArm64") || name.startsWith("iosSimulatorArm64")) {
-        resolutionStrategy.dependencySubstitution {
-            skikoModules.forEach { moduleName ->
-                substitute(module("org.jetbrains.skiko:$moduleName:$skikoUpstreamVersion"))
-                    .using(module("org.jetbrains.skiko:$moduleName:$skikoPatchedVersion"))
+if (!skikoRepo.isNullOrBlank()) {
+    configurations.configureEach {
+        if (name.startsWith("iosArm64") || name.startsWith("iosSimulatorArm64")) {
+            resolutionStrategy.dependencySubstitution {
+                skikoModules.forEach { moduleName ->
+                    substitute(module("org.jetbrains.skiko:$moduleName:$skikoUpstreamVersion"))
+                        .using(module("org.jetbrains.skiko:$moduleName:$skikoPatchedVersion"))
+                }
             }
         }
     }

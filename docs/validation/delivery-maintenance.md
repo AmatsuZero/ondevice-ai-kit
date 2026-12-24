@@ -8,7 +8,7 @@
 | 制品 | 渠道与当前状态 | 维护负责人 |
 | --- | --- | --- |
 | Apple MLXVLM内部候选包 | 25,288,674 B；私有极狐项目`home/common/ondevice-ai-kit`（461）的Generic Packages；已上传并认证回验SHA256；同一私有坐标新GET后全新consumer双平台构建、模拟器/物理iPhone资源与真机图片/视频推理、App 24份notice保留均已验证 | 用户本人 |
-| Skiko `0.144.6-ondevice-f02.6` | 108,791,304 B归档/115个不可变版本文件；当前具体hosted仓库`maven-ugreenhome-release`（`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/`），2026-11-07实际上传115个文件并完成115个匿名字节回读（0冲突/0错误）；全新缓存匿名远端consumer双iOS框架+74份材料通过；生产默认`.6`集成与有界独立审查已通过 | 用户本人 |
+| Skiko `0.144.6-ondevice-f02.6` | 108,791,304 B归档/115个不可变版本文件；当前具体hosted仓库`maven-ugreenhome-release`（`<INTERNAL_NEXUS_BASE_URL>/repository/maven-ugreenhome-release/`），2026-11-07实际上传115个文件并完成115个匿名字节回读（0冲突/0错误）；全新缓存匿名远端consumer双iOS框架+74份材料通过；生产默认`.6`集成与有界独立审查已通过 | 用户本人 |
 
 Apple的精确坐标、授权、上传与下载结果见
 [App材料与内部交付验证](f09-app-notice-retention-20261106.md)。

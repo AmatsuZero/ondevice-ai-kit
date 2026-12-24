@@ -324,7 +324,7 @@ Qwen3权重下载与协议/官方位置/packing夹具验收保持；实际18题�
 
 后续连接降至各1条，容器日志有Timeout及EOF（仅保留净化的错误类别，不保留签名URL）。针对活跃网络连接仅两GID将max-tries1→3、retry-wait5s、connect-timeout60s/timeout120s；证据`bounded-connection-recovery.json`。这是有界传输恢复，不新建GID、不重试模型；尚未证实提高并发或稳定速度，不能称原因已修复。最后一次工具session85164真实poll仍active各1conn、累计约266MiB/4.115GiB；后续查实时状态，勿照抄本时间点数字。
 
-已确认传输原因：全局proxy旧LAN192.168.116.7:7897不可达，实际en0为192.168.38.7；实际aria2容器同文件HEAD旧proxy10s timeout、新proxyHTTP200/1.26s。仅两项新任务override当前proxy，不改服务全局配置/凭据/其他任务。当前有效GID **00731ae6320126ff**（3,988,609,112B）／**f18edddaee01dc75**（429,441,656B），同容器`/downloads/odai-qwen2vl-bf16-895c3a49-20261111`映射宿主CrawlerBot/aria2/downloads。自然实时状态见`aria2-recovery-status.jsonl`；不因观测等待到期重开下载。保留原失败、recovery决定、两container探针和提交journal。任务级split/maxconnection曾从4调16，同GID不重建，全局无带宽限速；实际进展须看最新tellStatus，不以配置改动当提速证明。
+已确认传输原因：全局proxy旧LAN<OLD_LAN_PROXY>不可达，实际en0为<CURRENT_LAN_ADDRESS>；实际aria2容器同文件HEAD旧proxy10s timeout、新proxyHTTP200/1.26s。仅两项新任务override当前proxy，不改服务全局配置/凭据/其他任务。当前有效GID **00731ae6320126ff**（3,988,609,112B）／**f18edddaee01dc75**（429,441,656B），同容器`/downloads/odai-qwen2vl-bf16-895c3a49-20261111`映射宿主CrawlerBot/aria2/downloads。自然实时状态见`aria2-recovery-status.jsonl`；不因观测等待到期重开下载。保留原失败、recovery决定、两container探针和提交journal。任务级split/maxconnection曾从4调16，同GID不重建，全局无带宽限速；实际进展须看最新tellStatus，不以配置改动当提速证明。
 
 config/index已复制到目标，权重正在下载、尚未完成SHA验证或BF16模型运行。`run_precision.py --preflight`重新绑定四病例20文件和版本通过，7单测通过；父离线`verify_precision_result.py`已写且只做语法检查，尚无真实结果验收。下载complete后先verify_weight_contract.py --downloaded-dir精确两shard/size/SHA/index/729BF16/config；检查GPU队列再唯一run_precision.py，记录launch/stdout/stderr，再实际执行父verifier。只用原四组iPhone prepared张量、不改App/生产/依赖/默认、不用Torch/CPU/Ollama、不重放旧4bit。旧权重源revision未固定，结论仍限定precision/conversion-source组合。下方“待授权／blocked”均为历史，不能再重复问授权。
 

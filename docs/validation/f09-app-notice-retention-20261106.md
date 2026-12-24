@@ -32,7 +32,7 @@ consumer模块19项通过；完整tools suite414项通过（58.757秒），两�
 包名：`odai-apple-mlxvlm-internal-candidate`。
 版本：`20261106-sha256-639205a78911289a604bc542a850d6d1d4772dc6a8b11e4d1b98635d41a152ed`。
 
-[内部候选包下载](https://clients-gitlab.ugreeniot.com/api/v4/projects/461/packages/generic/odai-apple-mlxvlm-internal-candidate/20261106-sha256-639205a78911289a604bc542a850d6d1d4772dc6a8b11e4d1b98635d41a152ed/ODAIKitAppleMLXVLM-internal-notice-candidate-20261106.zip)
+[内部候选包下载](<INTERNAL_GITLAB_BASE_URL>/api/v4/projects/461/packages/generic/odai-apple-mlxvlm-internal-candidate/20261106-sha256-639205a78911289a604bc542a850d6d1d4772dc6a8b11e4d1b98635d41a152ed/ODAIKitAppleMLXVLM-internal-notice-candidate-20261106.zip)
 需要该私有项目的既有读取权限。
 
 PUT返回HTTP201；同一坐标认证下载成功，字节数**25,288,674**，SHA256为

@@ -13,16 +13,17 @@ MODULES = $(shell tr '\n' ' ' < tools/ci-pure-tests.txt)
 KOTLIN_TASKS = $(shell sed 's|^|:android|; s|$$|:testDebugUnitTest|' tools/ci-kotlin-modules.txt | tr '\n' ' ')
 export PYTHONPATH := .:tools:tools/tests
 
-.PHONY: help test-offline test-kotlin check-copyright docs
+.PHONY: help test-offline test-kotlin check-copyright check-public-mirror docs
 
 help:
 	@echo "目标："
 	@echo "  test-offline     跑离线纯 Python 测试子集（tools/ci-pure-tests.txt）"
 	@echo "  test-kotlin      跑 Android JVM 单测（tools/ci-kotlin-modules.txt，需 JDK+Android SDK 36；sherpa 需 SHERPA_REPO）"
 	@echo "  check-copyright  校验全部 SDK 源码版权头（Kotlin / Swift / C / H）"
+	@echo "  check-public-mirror 检查公开镜像中的内部域名与私网 IPv4"
 	@echo "  docs             校验 Kotlin 版权头并生成 KMP SDK Dokka HTML API 文档"
 
-# 离线测试子集：51 个模块 / 574 tests。命令主体在此一处定义，CI 不再重复长串。
+# 离线测试子集由 tools/ci-pure-tests.txt 维护，CI 不再重复长串。
 test-offline:
 	$(PYTHON) -m unittest $(MODULES)
 
@@ -33,6 +34,9 @@ test-kotlin:
 
 check-copyright:
 	$(PYTHON) scripts/copyright_headers.py
+
+check-public-mirror:
+	$(PYTHON) tools/public_mirror_check.py
 
 docs:
 	$(GRADLE) spotlessCheck :dokkaGenerate --no-daemon --console=plain

@@ -31,7 +31,7 @@
   "bothWikisSameSHA256": true,
   "firstGitlabReadFailure": {
     "source": "tool-result observation; not retained original stderr file",
-    "error": "Get https://clients-gitlab.ugreeniot.com/api/v4/projects/461/issues/15/notes?per_page=100&page=1: EOF",
+    "error": "Get <INTERNAL_GITLAB_BASE_URL>/api/v4/projects/461/issues/15/notes?per_page=100&page=1: EOF",
     "failedBeforeGitlabWrite": true,
     "githubCommentAlreadyWrittenAndReadback": 6809240255,
     "subsequentIndependentReadExitCode": 0,

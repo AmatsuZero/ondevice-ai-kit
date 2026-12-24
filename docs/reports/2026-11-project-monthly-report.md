@@ -187,12 +187,12 @@ progress / result / cancellation drain / output lease
 ## 7. 证据入口
 
 - 路线图与阶段口径：[ROADMAP](https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/docs/ROADMAP.md)
-- 交付与验收状态：[状态页](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/wikis/状态与记录/交付与验收状态)
-- 语音验收与后续改进：[W3 结论页](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/wikis/状态与记录/语音能力验收与后续改进)
+- 交付与验收状态：[状态页](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/wikis/状态与记录/交付与验收状态)
+- 语音验收与后续改进：[W3 结论页](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/wikis/状态与记录/语音能力验收与后续改进)
 - 11 月发布候选清单：[2026-11-weekly-candidate-checklist.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/docs/release/2026-11-weekly-candidate-checklist.md)
 - 统一实时超分：[unified-realtime-sr-demo-20261121.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/docs/validation/unified-realtime-sr-demo-20261121.md)
 - W9 真机验收：[w9-physical-acceptance-20261118.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/docs/validation/w9-physical-acceptance-20261118.md)
 - W6 逐题评分：[w6-video-open-qa-v1.1.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/docs/validation/w6-video-open-qa-v1.1.md)
 - W8 资源表：[W8-resources.md](https://github.com/AmatsuZero/ondevice-ai-kit/blob/main/docs/roadmap/W8-resources.md)
 
-GitLab 镜像仓库：<https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit>
+GitLab 镜像仓库：<<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit>

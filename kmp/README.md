@@ -82,30 +82,23 @@ val modelRes = videoClient.process(
 
 Apple 端 `native/apple-mlx`（iOS 18+ SwiftPM）与 `native/apple-opencv`（需预置 `Vendor/opencv2.xcframework`）作为独立 SwiftPM 扩展保留，供宿主按需集成，不强行静态内嵌至 iOS 15+ `.klib`。
 
-## 本地验证与私有 Nexus 远端发布
+## 公共消费与环境化发布
 
-仓库已统一接入 UGreen 内部 Nexus 发布配置（[gradle/nexus-publish.gradle.kts](../gradle/nexus-publish.gradle.kts)）：
-- **Snapshot 发布仓（Maven hosted）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/`（`-SNAPSHOT` 版本自动路由至此）
-- **Release 发布仓（Maven hosted）**：`https://nexus.ugaiot.com/repository/maven-ugreenhome-release/`（正式版本自动路由至此）
-- **消费仓库（匿名 HTTPS，无需鉴权）**：`https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/`（只读聚合组，脚本与 Gradle 均禁止直接向 `*-group` 推送）或直连对应 hosted 仓。
-
-### 1. 业务方接入（零 Swift，匿名拉取）
+公开正式版本通过 Maven Central 消费：
 
 ```kotlin
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        maven {
-            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-release/")
-            content { includeGroup("io.ondeviceai") }
-        }
         google()
         mavenCentral()
     }
 }
 ```
 
-### 2. 本地全量验证与 Nexus Dry-Run 演练
+可用版本以 Central 实际发布结果为准，公开候选构建与上传前置条件见[公开发布指南](../docs/release/public-maven-central.md)。内部 Nexus 地址由 GitLab 项目变量或本机未跟踪配置注入，不进入公开源码。
+
+### 1. 本地全量验证与发布 Dry-Run
 
 ```sh
 # SDK 内部本地 Maven 验证（0.4.0-SNAPSHOT；不作为 shared 集成来源）
@@ -120,7 +113,7 @@ bash scripts/verify-kmp-sdk.sh
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 ```
 
-### 3. 正式上传至私有 Nexus（本地或 GitLab CI 手动任务 `publish-kmp-nexus`）
+### 2. 内部 Nexus 上传（本地或 GitLab CI 手动任务）
 
 ```sh
 # 上传凭据由运行环境通过环境变量注入，绝不写入仓库、文档或命令历史。
@@ -128,12 +121,13 @@ bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --upload
 ```
 
-> 禁止覆盖已发布的正式版本；修复必须递增版本号。`-SNAPSHOT` 版本默认路由至 `maven-ugreenhome-snapshot`，如需指定其他 hosted 仓库可设置 `ODAI_NEXUS_SNAPSHOT_URL` / `ODAI_NEXUS_RELEASE_URL`（禁止指向 `*-group` 聚合仓）。
+> 禁止覆盖已发布的正式版本；修复必须递增版本号。上传前由运行环境显式提供 `ODAI_PUBLISH_REPO_URL` 或 `ODAI_PUBLISH_SNAPSHOT_REPO_URL` 以及凭据；禁止指向 `*-group` 聚合仓。
 
-远端消费验证（匿名拉取已发布版本）：
+内部远端消费验证（通过 `ODAI_MAVEN_CONSUMER_URL` 注入只读仓库）：
 
 ```sh
-./gradlew -p examples/kmp-consumer :testAndroidHostTest :iosSimulatorArm64Test \
+ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consumer \
+  :testAndroidHostTest :iosSimulatorArm64Test \
   :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
-  -PuseNexusRepo=true -PodaiSdkVersion=0.4.0-SNAPSHOT
+  -PodaiSdkVersion=0.4.0-SNAPSHOT
 ```

@@ -194,7 +194,7 @@ iOS SDK 以 Swift Package/XCFramework products 分发，按模块选择依赖；
 项目目录为 `/Users/daubert/Github/ondevice-ai-kit`。两端仓库初始设为 private，远端目标固定为：
 
 - GitHub：`AmatsuZero/ondevice-ai-kit`
-- 极狐镜像：`https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit`
+- 极狐镜像：`<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit`
 
 原 Daubert 个人空间受项目配额限制；用户明确改用其创建的 `home/common/ondevice-ai-kit`，API 已核实项目 ID 461、private、namespace full_path 为 `home/common`。GitHub 作为主仓，极狐作为镜像副本。初始同步 main，后续仅同步显式列出的工作分支与发布 tag；不使用 `git push --mirror`。
 

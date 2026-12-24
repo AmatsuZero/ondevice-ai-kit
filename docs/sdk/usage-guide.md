@@ -12,29 +12,19 @@
 
 ## 2. Maven 仓库配置（UGreen 私有 Nexus，匿名拉取）
 
-业务方拉取构件**无需配置账号密码**，使用匿名 HTTPS 即可：
+正式公开版本通过 Maven Central 消费，可用版本以 Central 实际发布结果为准：
 
 ```kotlin
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        // 1) 快照联调仓（0.4.0-SNAPSHOT）
-        maven {
-            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/")
-            content { includeGroup("io.ondeviceai") }
-        }
-        // 2) 正式发布仓（0.2.0+，也可直接使用 UgreenHome-Maven-group 聚合仓）
-        maven {
-            url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-release/")
-            content { includeGroup("io.ondeviceai") }
-        }
         google()
         mavenCentral()
     }
 }
 ```
 
-> 若业务工程已配置聚合仓 `https://nexus.ugaiot.com/repository/UgreenHome-Maven-group/`，该组已聚合上述快照与正式仓，可直接匿名解析 `io.ondeviceai:*`。**注意：`UgreenHome-Maven-group` 为只读聚合组，仅用于消费，禁止用于发布。**
+内部消费环境可通过未跟踪的 Gradle 参数或 `ODAI_MAVEN_CONSUMER_URL` 注入内部只读仓库；内部地址不写入公开源码。发布状态与前置条件见[公开发布指南](../release/public-maven-central.md)。
 
 ---
 
@@ -54,7 +44,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 // shared/build.gradle.kts
-val odaiVersion = "0.4.0-SNAPSHOT"
+val odaiVersion = "<public-release-version>" // 替换为 Maven Central 已发布版本
 
 kotlin {
     sourceSets {
@@ -454,25 +444,32 @@ bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 
 `0.4.0-SNAPSHOT` 用于滚动联调。使用者刷新依赖前应同步迁移源码。正式发布使用新的版本号，并在发布说明中记录迁移步骤。已发布正式版本不可覆盖。上传后对该版本重跑 6.4 的独立消费验证。
 
-GitLab `main` 流水线提供手动 `publish-kmp-nexus` 作业，启动时传入 `ODAI_SDK_VERSION`，由 CI 注入受保护的上传凭据。
+GitLab `main` 流水线提供手动 `publish-kmp-nexus` 作业，启动时传入 `ODAI_SDK_VERSION`，由 CI 注入 hosted 仓库地址和受保护的上传凭据。
 
 ```sh
-# 上传凭据必须由运行环境通过环境变量注入；不要写入仓库、文档或命令历史。
+# 仓库地址与上传凭据必须由运行环境通过环境变量注入；不要写入仓库、文档或命令历史。
+# Release 使用 ODAI_PUBLISH_REPO_URL；SNAPSHOT 使用 ODAI_PUBLISH_SNAPSHOT_REPO_URL。
 
-# 快照版本自动路由至 maven-ugreenhome-snapshot
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --upload
 
 # 将 release_version 设为已批准且尚未发布的正式版本号
 bash scripts/publish-kmp-nexus.sh --version "${release_version:?set the approved release version}" --upload
 ```
 
-### 6.4 远端匿名消费验证
+### 6.4 独立远端消费验证
 
 ```sh
+# 内部 Nexus：由运行环境注入只读仓库地址。
+ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consumer \
+  :testAndroidHostTest :iosSimulatorArm64Test \
+  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
+  -PodaiSdkVersion=0.4.0-SNAPSHOT --refresh-dependencies
+
+# Maven Central 正式版发布后无需额外仓库参数。
 ./gradlew -p examples/kmp-consumer \
   :testAndroidHostTest :iosSimulatorArm64Test \
   :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
-  -PuseNexusRepo=true -PodaiSdkVersion=0.4.0-SNAPSHOT --refresh-dependencies
+  -PodaiSdkVersion=<public-release-version> --refresh-dependencies
 ```
 
 ---

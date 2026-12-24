@@ -14,6 +14,10 @@ jobs:
         with:
           python-version: '3.12'
       # 统一走 Makefile 入口；uv 仅锁 Python 版本，无 pip install。
+      - name: Check public mirror contents
+        env:
+          PUBLIC_MIRROR_FORBIDDEN: ${{ secrets.PUBLIC_MIRROR_FORBIDDEN }}
+        run: make check-public-mirror
       - name: Run offline unit tests
         run: make test-offline PYTHON="uv run python"
       - name: Check SDK copyright headers

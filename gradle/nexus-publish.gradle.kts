@@ -5,9 +5,6 @@ val unifiedVersion = providers.gradleProperty("odaiSdkVersion")
     .orElse(providers.environmentVariable("ODAI_SDK_VERSION"))
     .orNull
 
-val defaultNexusReleaseUrl = "https://nexus.ugaiot.com/repository/maven-ugreenhome-release/"
-val defaultNexusSnapshotUrl = "https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/"
-
 afterEvaluate {
     if (!unifiedVersion.isNullOrBlank()) {
         version = unifiedVersion
@@ -16,20 +13,20 @@ afterEvaluate {
     val resolvedVersion = version.toString()
     val isSnapshot = resolvedVersion.endsWith("-SNAPSHOT")
 
-    val releaseUrl = providers.gradleProperty("odaiNexusReleaseUrl")
-        .orElse(providers.environmentVariable("ODAI_NEXUS_RELEASE_URL"))
-        .orElse(providers.gradleProperty("odaiPublishRepoUrl"))
+    val releaseUrl = providers.gradleProperty("odaiPublishRepoUrl")
         .orElse(providers.environmentVariable("ODAI_PUBLISH_REPO_URL"))
-        .orElse(defaultNexusReleaseUrl)
-        .get()
+        .orElse(providers.gradleProperty("odaiNexusReleaseUrl"))
+        .orElse(providers.environmentVariable("ODAI_NEXUS_RELEASE_URL"))
+        .orNull
 
-    val snapshotUrl = providers.gradleProperty("odaiNexusSnapshotUrl")
+    val snapshotUrl = providers.gradleProperty("odaiPublishSnapshotRepoUrl")
+        .orElse(providers.environmentVariable("ODAI_PUBLISH_SNAPSHOT_REPO_URL"))
+        .orElse(providers.gradleProperty("odaiNexusSnapshotUrl"))
         .orElse(providers.environmentVariable("ODAI_NEXUS_SNAPSHOT_URL"))
-        .orElse(defaultNexusSnapshotUrl)
-        .get()
+        .orNull
 
     val targetUrl = if (isSnapshot) snapshotUrl else releaseUrl
-    require(!targetUrl.lowercase().contains("-group")) {
+    require(targetUrl == null || !targetUrl.lowercase().contains("-group")) {
         "Refusing to configure Nexus publish target against a read-only group repository: $targetUrl"
     }
 
@@ -49,7 +46,9 @@ afterEvaluate {
         .orElse(providers.environmentVariable("ODAI_PUBLISH_REPO_PASSWORD"))
         .orNull
 
-    val stagingDir = providers.gradleProperty("odaiNexusStagingDir")
+    val stagingDir = providers.gradleProperty("odaiStagingDir")
+        .orElse(providers.environmentVariable("ODAI_STAGING_DIR"))
+        .orElse(providers.gradleProperty("odaiNexusStagingDir"))
         .orElse(providers.environmentVariable("ODAI_NEXUS_STAGING_DIR"))
         .orNull
 
@@ -62,6 +61,18 @@ afterEvaluate {
                 if (!name.isPresent) name.set(project.name)
                 if (!description.isPresent) {
                     description.set("OnDevice AI Kit SDK module (${project.name})")
+                }
+                url.set("https://github.com/AmatsuZero/ondevice-ai-kit")
+                developers {
+                    developer {
+                        name.set("OnDevice AI Kit contributors")
+                        url.set("https://github.com/AmatsuZero/ondevice-ai-kit")
+                    }
+                }
+                scm {
+                    connection.set("scm:git:git://github.com/AmatsuZero/ondevice-ai-kit.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/AmatsuZero/ondevice-ai-kit.git")
+                    url.set("https://github.com/AmatsuZero/ondevice-ai-kit")
                 }
                 licenses {
                     license {
@@ -80,7 +91,7 @@ afterEvaluate {
         }
 
         repositories {
-            if (findByName("ugreenNexus") == null) {
+            if (!targetUrl.isNullOrBlank() && findByName("ugreenNexus") == null) {
                 maven {
                     name = "ugreenNexus"
                     url = uri(targetUrl)

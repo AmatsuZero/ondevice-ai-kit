@@ -450,7 +450,7 @@
 
 ## 最新续接 — 2026-11-03 F04 双平台跟踪与 F09 前置门槛复核
 
-- 用户确认 F04MicProbe 在返回前台后的最后一次 `zh-CN` 朗读、结束输入显示“ASR 完成”；该轮的状态日志及校验已在下方 F04 检查点和[麦克风验证](validation/ios-microphone-asr.md#2026-11-03-真机-f04-状态与-locale-诊断)保留，不重复录音。已把提交 `e5fa877` 的有界结果写入 [GitLab F04 #4](https://clients-gitlab.ugreeniot.com/home/common/ondevice-ai-kit/-/issues/4#note_39518) 和 [GitHub F04 #4](https://github.com/AmatsuZero/ondevice-ai-kit/issues/4#issuecomment-6600663373)；GitHub 回读为 1 条评论、issue 仍 OPEN。两端父专项保持开放，P11/发布仍 `open/not-ready`。
+- 用户确认 F04MicProbe 在返回前台后的最后一次 `zh-CN` 朗读、结束输入显示“ASR 完成”；该轮的状态日志及校验已在下方 F04 检查点和[麦克风验证](validation/ios-microphone-asr.md#2026-11-03-真机-f04-状态与-locale-诊断)保留，不重复录音。已把提交 `e5fa877` 的有界结果写入 [GitLab F04 #4](<INTERNAL_GITLAB_BASE_URL>/home/common/ondevice-ai-kit/-/issues/4#note_39518) 和 [GitHub F04 #4](https://github.com/AmatsuZero/ondevice-ai-kit/issues/4#issuecomment-6600663373)；GitHub 回读为 1 条评论、issue 仍 OPEN。两端父专项保持开放，P11/发布仍 `open/not-ready`。
 - 授权 Xcode 用户环境只读回查 `xcodebuild -showComponent metaltoolchain` 为 `installed`、Build Version `27B47`。受限沙盒中的 exit 70 来自缓存/CoreSimulator 权限错误，不能据此判组件缺失。F09 已有的固定生产依赖 framework archive 仍在 `OrderedCollections` Swift interface 校验退出 65；本轮未重复归档或修改生产 lock。官方 Swift issue `#91540` 和修复 PR `#91672` 回查均仍 open，PR 未合并；当前没有已验证的生产修复。F09 计划的 binary-only consumer 依赖真实完整 XCFramework，继续保持待执行，不以诊断 wrapper 代替。
 - 本轮没有变更生产源码或九项受保护 dirty/untracked 文件；F09、P11 均保持 `open/not-ready`。
 

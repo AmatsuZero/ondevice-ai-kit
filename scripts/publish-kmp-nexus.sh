@@ -20,17 +20,15 @@ Options:
                     verify POM/module dependency closure (zero -SNAPSHOT leaks for release versions),
                     and verify standalone zero-Swift consumer directly from the staged repository.
   --upload          Perform dry-run checks, then publish all 24 modules (12 Android + 12 KMP)
-                    to UGreen Nexus (default: maven-ugreenhome-release for releases,
-                    maven-ugreenhome-snapshot for -SNAPSHOT versions).
+                    to the explicitly configured hosted Maven repository.
   --skip-tests      Skip module unit tests before staging/uploading (not recommended for releases).
 
-Credentials (required for --upload, never committed to repo):
-  NEXUS_USERNAME / NEXUS_PUBLISHER_USER / ODAI_NEXUS_USER
-  NEXUS_PASSWORD / NEXUS_PUBLISHER_PASSWORD / ODAI_NEXUS_PASSWORD
-
-Optional repository overrides (read-only *-group URLs are rejected):
-  ODAI_NEXUS_RELEASE_URL   (default: https://nexus.ugaiot.com/repository/maven-ugreenhome-release/)
-  ODAI_NEXUS_SNAPSHOT_URL  (default: https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/)
+Repository target and credentials (required for --upload, supplied by the running environment):
+  ODAI_PUBLISH_REPO_URL            Release hosted repository URL
+  ODAI_PUBLISH_SNAPSHOT_REPO_URL   Snapshot hosted repository URL
+  ODAI_PUBLISH_REPO_USER / ODAI_PUBLISH_REPO_PASSWORD
+  Legacy ODAI_NEXUS_* and NEXUS_* variable names remain supported.
+  Read-only *-group URLs are rejected; no internal endpoint is stored in this repository.
 EOF
 }
 
@@ -107,15 +105,19 @@ if [[ "$VERSION" == *-SNAPSHOT ]]; then
 fi
 
 if [ "$MODE" = "upload" ]; then
-  NEXUS_USER_VAL="${ODAI_NEXUS_USER:-${NEXUS_USERNAME:-${NEXUS_PUBLISHER_USER:-}}}"
-  NEXUS_PASS_VAL="${ODAI_NEXUS_PASSWORD:-${NEXUS_PASSWORD:-${NEXUS_PUBLISHER_PASSWORD:-}}}"
+  NEXUS_USER_VAL="${ODAI_PUBLISH_REPO_USER:-${ODAI_NEXUS_USER:-${NEXUS_USERNAME:-${NEXUS_PUBLISHER_USER:-}}}}"
+  NEXUS_PASS_VAL="${ODAI_PUBLISH_REPO_PASSWORD:-${ODAI_NEXUS_PASSWORD:-${NEXUS_PASSWORD:-${NEXUS_PUBLISHER_PASSWORD:-}}}}"
   if [ -z "$NEXUS_USER_VAL" ] || [ -z "$NEXUS_PASS_VAL" ]; then
-    echo "ERROR: --upload requires NEXUS_USERNAME/NEXUS_PUBLISHER_USER/ODAI_NEXUS_USER and matching password." >&2
+    echo "ERROR: --upload requires ODAI_PUBLISH_REPO_USER/PASSWORD or a supported legacy credential pair." >&2
     exit 1
   fi
-  TARGET_URL="${ODAI_NEXUS_RELEASE_URL:-https://nexus.ugaiot.com/repository/maven-ugreenhome-release/}"
+  TARGET_URL="${ODAI_PUBLISH_REPO_URL:-${ODAI_NEXUS_RELEASE_URL:-}}"
   if [ "$IS_SNAPSHOT" -eq 1 ]; then
-    TARGET_URL="${ODAI_NEXUS_SNAPSHOT_URL:-https://nexus.ugaiot.com/repository/maven-ugreenhome-snapshot/}"
+    TARGET_URL="${ODAI_PUBLISH_SNAPSHOT_REPO_URL:-${ODAI_NEXUS_SNAPSHOT_URL:-}}"
+  fi
+  if [ -z "$TARGET_URL" ]; then
+    echo "ERROR: --upload requires an explicit hosted repository URL; no default endpoint is configured." >&2
+    exit 1
   fi
   case "$(printf '%s' "$TARGET_URL" | tr '[:upper:]' '[:lower:]')" in
     *-group*)
@@ -123,7 +125,7 @@ if [ "$MODE" = "upload" ]; then
       exit 1
       ;;
   esac
-  echo "Target Nexus hosted repository: $TARGET_URL"
+  echo "Target Maven hosted repository: $TARGET_URL"
 fi
 
 ANDROID_MODULES=(
@@ -157,7 +159,8 @@ KMP_MODULES=(
 )
 
 GRADLE_FLAGS="${ODAI_GRADLE_FLAGS:---no-daemon --console=plain}"
-STAGING_DIR="$ROOT/build/nexus-staging/$VERSION"
+STAGING_ROOT="${ODAI_STAGING_DIR:-${ODAI_NEXUS_STAGING_DIR:-$ROOT/build/nexus-staging}}"
+STAGING_DIR="$STAGING_ROOT/$VERSION"
 
 echo "=== 1) Build all 8 Apple CBridge static archives (iphoneos + iphonesimulator) ==="
 bash "$ROOT/scripts/build-kmp-apple-cbridge.sh"
@@ -181,7 +184,7 @@ for m in "${ANDROID_MODULES[@]}" "${KMP_MODULES[@]}"; do
 done
 python3 "$ROOT/scripts/gradle-local.py" "${STAGE_TASKS[@]}" \
   "-PodaiSdkVersion=$VERSION" \
-  "-PodaiNexusStagingDir=$STAGING_DIR" \
+  "-PodaiStagingDir=$STAGING_DIR" \
   $GRADLE_FLAGS
 
 echo "=== 4) Validate staged Maven metadata, dependency closure, and third-party notices ==="

@@ -1,13 +1,24 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+
+val skikoRepo = providers.gradleProperty("odaiSkikoMavenRepo")
+    .orElse(providers.environmentVariable("ODAI_SKIKO_MAVEN_REPO"))
+    .orNull
+val skikoPatchedVersion = providers.gradleProperty("odaiSkikoPatchedVersion")
+    .orElse(providers.environmentVariable("ODAI_SKIKO_PATCHED_VERSION"))
+    .orElse("0.144.6-ondevice-f02.6")
+    .get()
+
 dependencyResolutionManagement { repositories {
-    exclusiveContent {
-        forRepository {
-            maven { url = uri("https://nexus.ugaiot.com/repository/maven-ugreenhome-release/") }
-        }
-        filter {
-            includeVersion("org.jetbrains.skiko", "skiko", "0.144.6-ondevice-f02.6")
-            includeVersion("org.jetbrains.skiko", "skiko-iosarm64", "0.144.6-ondevice-f02.6")
-            includeVersion("org.jetbrains.skiko", "skiko-iossimulatorarm64", "0.144.6-ondevice-f02.6")
+    if (!skikoRepo.isNullOrBlank()) {
+        exclusiveContent {
+            forRepository {
+                maven { url = uri(skikoRepo) }
+            }
+            filter {
+                includeVersion("org.jetbrains.skiko", "skiko", skikoPatchedVersion)
+                includeVersion("org.jetbrains.skiko", "skiko-iosarm64", skikoPatchedVersion)
+                includeVersion("org.jetbrains.skiko", "skiko-iossimulatorarm64", skikoPatchedVersion)
+            }
         }
     }
     providers.gradleProperty("sherpaMavenRepo").orNull?.let { localRepo ->

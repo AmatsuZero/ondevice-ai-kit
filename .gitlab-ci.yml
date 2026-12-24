@@ -6,7 +6,8 @@ stages:
 
 offline-tests:
   stage: test
-  image: nexus.ugaiot.com/docker-ugreenhome-release/build-performance-python@sha256:3dc01f342e31ad8de39338d14ab12de0090c9102b34f75ca9774ff1f4f5e904e
+  # 内网镜像完整地址由 GitLab 项目变量提供，公开仓库不保存内部基础设施地址。
+  image: $ODAI_PYTHON_IMAGE
   tags:
     - python
   rules:
@@ -15,6 +16,7 @@ offline-tests:
   script:
     # 统一走 Makefile 入口；测试零第三方依赖，docker runner 无需 uv。
     # GitLab 仅在此 Python 镜像跑全语言版权头校验，不在 Linux 侧跑 spotlessCheck / Dokka。
+    - make check-public-mirror
     - make test-offline
     - make check-copyright
 
