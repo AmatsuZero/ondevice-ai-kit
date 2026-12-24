@@ -46,6 +46,7 @@ test_central_artifact_check
 test_central_pom_check
 test_prepare_noisy_fixture
 test_public_mirror_check
+test_publish_central_bundle
 test_run_android_identity_restart
 test_speech_error_metrics
 test_verify_w6_choice_prefix

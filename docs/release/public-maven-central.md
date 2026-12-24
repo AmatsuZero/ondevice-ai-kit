@@ -7,7 +7,7 @@
 
 `project.group` 固定为 `io.ondeviceai`，以保证 Kotlin/Native commonizer 任务缓存路径稳定；公开坐标只设在 Maven publication 的 `groupId` 上。
 
-当前工作流 `public-release-candidate.yml` 只负责构建、签名、校验并上传临时 CI Artifact，**不会自动上传 Maven Central，也不代表某个版本已经公开可用**。
+工作流 `public-release-candidate.yml` 默认只负责构建、签名、校验并上传临时 CI Artifact；勾选 `upload_to_central` 时会进一步把已校验的 bundle 上传到 Central Portal（默认 `USER_MANAGED`，仍需人工在 Portal 点 Publish），不代表某个版本已经公开可用。
 
 ## 公开消费方式
 
@@ -39,7 +39,7 @@ implementation("io.github.amatsuzero:kmp-core:$odaiVersion")
    - `ODAI_SIGNING_KEY` = ASCII-armored GPG 私钥全文
    - `ODAI_SIGNING_PASSWORD` = 私钥口令
    - `ODAI_SIGNING_KEY_ID` = 可选，密钥 Key ID
-   - `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` = Central Portal User Token（上传阶段用，脚本尚未实现）
+   - `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` = Central Portal User Token（bundle 上传用）
 5. 确认公开授权范围，尤其核对 CuNNy 相关模块的项目许可、LGPL 通知和历史内部使用表述是否一致。
 6. 确认发布版本为非 SNAPSHOT，并且同一版本未在 Central 存在。
 
@@ -75,12 +75,19 @@ python3 scripts/gradle-local.py :kmp:kmp-core:publishAllPublicationsToOdaiStagin
 make check-central-artifacts CENTRAL_STAGING_DIR="$ODAI_STAGING_DIR"
 ```
 
-## 实际上传（未实现）
+## 实际上传
 
-Central Portal 采用 bundle 上传 REST API，不是普通 Maven 仓库 URL；当前 `scripts/publish-kmp-nexus.sh --upload` 只支持「仓库 URL + 账号密码」，**尚未实现 Central 上传链路**。后续需要二选一：
+`scripts/publish-central-bundle.py` 实现 Central Publisher API 的 bundle 上传链路：先复用 `tools/central_artifact_check.py --require-signature` 与 `tools/central_pom_check.py` 校验 staging，并守门 POM `groupId` 为 `io.github.amatsuzero`、版本与 staging 目录一致且非 SNAPSHOT；随后打包 zip（排除 `maven-metadata*` / `staging-manifest.json` / `.asc` 校验和等无关文件），用 `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` 组成 Bearer token 调用 `POST /api/v1/publisher/upload`，再轮询 `POST /api/v1/publisher/status` 直到 `VALIDATED`（`USER_MANAGED`）或 `PUBLISHED`（`AUTOMATIC`）。deploymentId 会落盘到 `build/central-bundle/<version>-deployment.json`（不含凭据），网络中断后可用 `--deployment-id <uuid>` 只轮询、不重复上传。
 
-- 新增 `scripts/publish-central-bundle.py`：把校验通过的 staging 目录打成 zip，POST 到 Central Portal bundle 上传 API，并轮询 deployment 状态；
-- 或引入 `com.gradleup.nmcp` 插件聚合现有 publication。
+```sh
+python3 scripts/publish-central-bundle.py build/public-maven-staging/0.4.0 --dry-run
+ODAI_CENTRAL_USERNAME=... ODAI_CENTRAL_PASSWORD=... \
+  python3 scripts/publish-central-bundle.py build/public-maven-staging/0.4.0 --publishing-type USER_MANAGED
+```
+
+在 GitHub Actions 手动运行 **public-release-candidate** 时勾选 `upload_to_central`，会在 CI Artifact 保存后执行上述上传（默认 `USER_MANAGED`）。也可在 GitHub 仓库 Settings → Environments 为正式发布配置审批环境，避免仅凭写权限即可触发真实上传。
+
+**截至 2026-12-24，尚未对真实 Central 执行过上传**；Central 已发布版本不可删除或修改，执行前必须确认版本号未被占用。
 
 启用上传前必须在候选目录中确认：
 

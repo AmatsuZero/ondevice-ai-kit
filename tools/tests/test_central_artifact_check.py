@@ -104,6 +104,17 @@ class CentralArtifactCheckTests(unittest.TestCase):
             failures, _, _ = validate_staging(root, require_signature=False)
             self.assertTrue(any("no main artifact" in item for item in failures))
 
+    def test_ignored_metadata_files_do_not_require_signatures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coordinate = self.coordinate(root)
+            self.deploy(coordinate, sign=True)
+            for name in ("maven-metadata-local.xml", "_remote.repositories", ".locks"):
+                write(coordinate / name)
+            failures, coordinates, _ = validate_staging(root, require_signature=True)
+            self.assertEqual([], failures)
+            self.assertEqual(1, coordinates)
+
     def test_empty_staging_is_rejected_by_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             failures, coordinates, total = validate_staging(Path(directory), require_signature=False)

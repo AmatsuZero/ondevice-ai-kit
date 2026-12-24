@@ -30,11 +30,23 @@ def is_signature(name: str) -> bool:
     return name.endswith(".asc")
 
 
+def is_ignored_metadata(name: str) -> bool:
+    return (
+        name.startswith("maven-metadata")
+        or name.startswith("_remote.repositories")
+        or name == ".locks"
+        or name.endswith(".locks")
+    )
+
+
 def deployed_files(coordinate: Path) -> list[Path]:
     return sorted(
         path
         for path in coordinate.iterdir()
-        if path.is_file() and not is_checksum(path.name) and not is_signature(path.name)
+        if path.is_file()
+        and not is_checksum(path.name)
+        and not is_signature(path.name)
+        and not is_ignored_metadata(path.name)
     )
 
 
