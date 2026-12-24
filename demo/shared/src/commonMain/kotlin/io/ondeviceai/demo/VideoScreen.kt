@@ -276,7 +276,7 @@ fun VideoScreen(
     }
 
     // 5. Advanced (collapsed by default): strict backend ID/default/refresh/descriptors
-    //    and raw diagnostics. Backend IDs are never exposed before this is expanded.
+    //    and raw diagnostics. Mounted-backend chips stay on the main path.
     TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("video-advanced-toggle")) {
         Text(if (advanced) "收起高级设置与支持范围" else "高级设置与支持范围")
     }
