@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local convenience: use JAVA_HOME and existing HTTP(S)_PROXY with Gradle."""
+"""Local convenience: discover JAVA_HOME/Android SDK and reuse HTTP(S)_PROXY with Gradle."""
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +10,18 @@ env = os.environ.copy()
 local_jdk = root / "artifacts/toolchains/jdk-21.0.2.jdk/Contents/Home"
 if "JAVA_HOME" not in env and local_jdk.exists():
     env["JAVA_HOME"] = str(local_jdk)
+if not env.get("ANDROID_HOME") and not env.get("ANDROID_SDK_ROOT"):
+    android_candidates = (
+        Path.home() / "Library/Android/sdk",
+        Path("/opt/homebrew/share/android-commandlinetools"),
+        Path("/usr/local/share/android-commandlinetools"),
+        Path("/Applications/Android Studio.app/Contents/sdk"),
+    )
+    for candidate in android_candidates:
+        if (candidate / "platforms").is_dir():
+            env["ANDROID_HOME"] = str(candidate)
+            env["ANDROID_SDK_ROOT"] = str(candidate)
+            break
 args = [env.get("ODAI_GRADLE_BIN", str(root / "gradlew"))]
 proxy = urlparse(env.get("https_proxy") or env.get("HTTPS_PROXY") or "")
 if proxy.hostname:
