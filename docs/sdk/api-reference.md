@@ -1,6 +1,6 @@
 # OnDevice AI Kit — KMP SDK API 参考手册
 
-> 对应当前仓库源码（本地候选版本 `0.4.0-SNAPSHOT`，Maven Group `io.ondeviceai`）。签名以 `kmp/*/src/commonMain` 为准。
+> 对应当前仓库源码（本地候选版本 `0.5.0-SNAPSHOT`，Maven Group `io.ondeviceai`）。签名以 `kmp/*/src/commonMain` 为准。
 
 ---
 
@@ -363,6 +363,8 @@ data class FrameSRStatus(
 - `override suspend fun isAvailable(preference: BackendPreference = BackendPreference.Auto): Boolean`
 - `suspend fun verify(request: IdentityVerificationRequest, preference: BackendPreference = BackendPreference.Auto): IdentityVerificationResult`（未校准后端将抛出 `OnDeviceAIError.BackendUnavailable(..., MISSING_ASSETS)`）
 - `override suspend fun close()`
+
+`listBackends()` 与 `isAvailable()` 只描述后端注册和可用性快照；`IdentityCalibrationState.UNVERIFIED` 是独立的执行安全门禁。即使诊断型后端注册成功，调用方也不得把 `isAvailable() == true` 解释为可输出身份核验结论；CMP 将其显示为未校准，并禁用核验入口。
 
 ---
 

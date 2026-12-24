@@ -58,7 +58,7 @@ if [ "${ORG_GRADLE_PROJECT_litertlmMavenRepo+set}" = set ]; then
   export ORG_GRADLE_PROJECT_litertlmMavenRepo="$REPLY"
 fi
 
-version="${ODAI_SDK_VERSION:-0.1.0-SNAPSHOT}"
+version="${ODAI_SDK_VERSION:-0.5.0-SNAPSHOT}"
 sherpa=false
 litertlm=false
 for arg in "${gradle_args[@]}"; do

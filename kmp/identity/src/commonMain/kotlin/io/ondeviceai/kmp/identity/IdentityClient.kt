@@ -118,6 +118,8 @@ internal expect fun platformIdentityDefaultCalibration(context: OnDeviceAIContex
  * 人脸身份与活体核验统一 KMP 门面客户端。
  * 严格保持安全边界：当未注入已校准的生产后端时，[calibrationState] 默认为
  * [IdentityCalibrationState.UNVERIFIED]，所有核验请求都会被拒绝，绝不伪造分数。
+ * [isAvailable] 只表示后端注册与可用性快照；即使未校准的诊断后端报告 `AVAILABLE`，
+ * [verify] 仍会拒绝执行，调用方不得据此展示可用的身份核验结论。
  *
  * @param backends 注册的身份核验后端列表，`backendId` 不可重复。
  * @param defaultBackendId 可选的默认后端 ID。
