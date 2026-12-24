@@ -577,7 +577,7 @@ import ODAIKitCore
 import ODAIKitSpeech
 import ODAIKitAppleSpeech
 
-let backend = AppleAVSpeechBackend()
+let backend = await MainActor.run { AppleAVSpeechBackend() }
 let ttsClient = try SpeechSynthesisClient(defaultBackendId: backend.backendId, backends: [backend])
 do {
     let result = try await ttsClient.speak(.init(text: text, locale: "en-US"), backend: .explicit(backend.backendId))

@@ -29,6 +29,11 @@ Repository target and credentials (required for --upload, supplied by the runnin
   ODAI_PUBLISH_REPO_USER / ODAI_PUBLISH_REPO_PASSWORD
   Legacy ODAI_NEXUS_* and NEXUS_* variable names remain supported.
   Read-only *-group URLs are rejected; no internal endpoint is stored in this repository.
+
+Coordinates and signing:
+  ODAI_GROUP_ID       Publish groupId (default io.ondeviceai; public builds use the Central-verified namespace).
+  ODAI_SIGNING_KEY    ASCII-armored in-memory PGP private key; when set, all publications are signed (.asc).
+  ODAI_SIGNING_KEY_ID Optional key id; ODAI_SIGNING_PASSWORD passphrase for the key.
 EOF
 }
 
@@ -102,6 +107,16 @@ fi
 IS_SNAPSHOT=0
 if [[ "$VERSION" == *-SNAPSHOT ]]; then
   IS_SNAPSHOT=1
+fi
+
+# Public builds override the coordinates to the Maven Central-verified namespace; internal builds keep io.ondeviceai.
+PUBLISH_GROUP="${ODAI_GROUP_ID:-io.ondeviceai}"
+echo "Publishing groupId: $PUBLISH_GROUP"
+
+if [ -n "${ODAI_SIGNING_KEY:-}" ]; then
+  echo "GPG signing: enabled (in-memory key from ODAI_SIGNING_KEY)"
+else
+  echo "GPG signing: disabled (set ODAI_SIGNING_KEY to sign artifacts for Maven Central)"
 fi
 
 if [ "$MODE" = "upload" ]; then
@@ -184,11 +199,12 @@ for m in "${ANDROID_MODULES[@]}" "${KMP_MODULES[@]}"; do
 done
 python3 "$ROOT/scripts/gradle-local.py" "${STAGE_TASKS[@]}" \
   "-PodaiSdkVersion=$VERSION" \
+  "-PodaiGroupId=$PUBLISH_GROUP" \
   "-PodaiStagingDir=$STAGING_DIR" \
   $GRADLE_FLAGS
 
 echo "=== 4) Validate staged Maven metadata, dependency closure, and third-party notices ==="
-python3 - "$STAGING_DIR" "$VERSION" "$IS_SNAPSHOT" "$ROOT" <<'PY'
+python3 - "$STAGING_DIR" "$VERSION" "$IS_SNAPSHOT" "$ROOT" "$PUBLISH_GROUP" <<'PY'
 import hashlib
 import json
 import sys
@@ -200,8 +216,9 @@ staging = Path(sys.argv[1])
 version = sys.argv[2]
 is_snapshot = sys.argv[3] == "1"
 repo_root = Path(sys.argv[4])
+publish_group = sys.argv[5]
 
-group_dir = staging / "io" / "ondeviceai"
+group_dir = staging.joinpath(*publish_group.split("."))
 if not group_dir.is_dir():
     sys.exit(f"Missing group directory: {group_dir}")
 
@@ -283,7 +300,7 @@ for pom in pom_files:
         scope = (dep.findtext("m:scope" if ns else "scope", "", ns) or "").strip()
         if not gid or not aid:
             sys.exit(f"Malformed dependency entry in {pom.relative_to(staging)}: groupId={gid!r}, artifactId={aid!r}")
-        if scope == "test" or gid == "io.ondeviceai":
+        if scope == "test" or gid == publish_group:
             continue
         ga = f"{gid}:{aid}"
         observed_external_deps.setdefault(ga, set()).add(ver)
@@ -299,7 +316,7 @@ for mod in module_files:
                 aid = (dep.get("module") or "").strip()
                 if not gid or not aid:
                     sys.exit(f"Malformed {field} entry in {mod.relative_to(staging)}: {dep}")
-                if gid == "io.ondeviceai":
+                if gid == publish_group:
                     continue
                 ver_obj = dep.get("version") or {}
                 ver = (ver_obj.get("requires") or ver_obj.get("strictly") or ver_obj.get("prefers") or "").strip()
@@ -375,6 +392,7 @@ PY
 echo "=== 5) Verify standalone zero-Swift KMP consumer directly from staged Maven repository ==="
 bash "$ROOT/scripts/verify-kmp-consumer.sh" \
   "-PodaiSdkVersion=$VERSION" \
+  "-PodaiGroupId=$PUBLISH_GROUP" \
   "-PodaiMavenRepoDir=$STAGING_DIR" \
   $GRADLE_FLAGS
 

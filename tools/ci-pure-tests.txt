@@ -42,6 +42,7 @@ test_p11_grouped_report
 test_p11_identity_resource
 test_p11_readiness
 test_p9_fixture
+test_central_artifact_check
 test_central_pom_check
 test_prepare_noisy_fixture
 test_public_mirror_check

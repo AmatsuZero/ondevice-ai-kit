@@ -14,7 +14,7 @@
 
 ## KMP SDK 模块一览
 
-> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.4.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；详见 [kmp/README.md](kmp/README.md)。
+> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.4.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；表中坐标为内网默认 `io.ondeviceai`，公开发布通过 `ODAI_GROUP_ID=io.github.amatsuzero` 切换为 `io.github.amatsuzero`（仅改 publication 坐标，不改 `project.group`）；详见 [kmp/README.md](kmp/README.md)。
 
 | Gradle 模块 | Maven 坐标 | 能力说明 | Android 后端 | iOS 后端（内嵌静态库） |
 | --- | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ dependencyResolutionManagement {
 }
 ```
 
-正式公开版本通过 Maven Central 消费，可用版本以 Central 实际发布结果为准；发布流程见 [公开发布指南](docs/release/public-maven-central.md)。
+正式公开版本以 `io.github.amatsuzero` 坐标从 Maven Central 消费，可用版本以 Central 实际发布结果为准；内网发布仍保持 `io.ondeviceai`。发布流程见 [公开发布指南](docs/release/public-maven-central.md)。
 
 ### 2. 按需添加依赖（`commonMain`）
 
@@ -55,16 +55,16 @@ val odaiVersion = "<public-release-version>" // 替换为 Maven Central 已发�
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.ondeviceai:kmp-core:$odaiVersion")
-            implementation("io.ondeviceai:kmp-video:$odaiVersion")
-            implementation("io.ondeviceai:kmp-video-cunny:$odaiVersion")  // 双端 CuNNy 2×（零模型）
-            implementation("io.ondeviceai:kmp-video-litert:$odaiVersion") // 可选：Android LiteRT ESRGAN 4×
+            implementation("io.github.amatsuzero:kmp-core:$odaiVersion")
+            implementation("io.github.amatsuzero:kmp-video:$odaiVersion")
+            implementation("io.github.amatsuzero:kmp-video-cunny:$odaiVersion")  // 双端 CuNNy 2×（零模型）
+            implementation("io.github.amatsuzero:kmp-video-litert:$odaiVersion") // 可选：Android LiteRT ESRGAN 4×
         }
     }
 }
 ```
 
-> 若业务 iOS 工程已通过 KMP SDK 引入 `io.ondeviceai:kmp-*`，请勿同时链接同名 `native/apple/` SwiftPM 包，以避免静态库符号冲突。
+> 若业务 iOS 工程已通过 KMP SDK 引入 `io.github.amatsuzero:kmp-*`（或内网的 `io.ondeviceai:kmp-*`），请勿同时链接同名 `native/apple/` SwiftPM 包，以避免静态库符号冲突。
 
 ### 3. 初始化与调用示例
 
@@ -144,6 +144,7 @@ ondevice-ai-kit/
 | [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md) | Nexus 配置、按需裁剪依赖、各能力完整示例与发布流程 |
 | [KMP SDK API 参考手册](docs/sdk/api-reference.md) | 全部模块公开 API 签名、错误模型与内置后端速查表 |
 | [KMP 模块速览](kmp/README.md) | KMP 子模块坐标表与 Nexus 发布说明 |
+| [公开发布指南](docs/release/public-maven-central.md) | Maven Central 双坐标、签名变量、手动前置配置与 bundle 上传状态 |
 | [路线图](docs/ROADMAP.md) | 阶段状态、后续规划与等待真机验收的 TODO |
 | [第三方声明](THIRD_PARTY_NOTICES.md) | 依赖清单、CuNNy LGPL-3.0-or-later 等嵌入式着色器合规说明 |
 | [Benchmark 协议](docs/validation/benchmark.md) | 性能测量方法、报告工具与[设备矩阵](docs/validation/device-matrix.md) |
@@ -170,6 +171,7 @@ ondevice-ai-kit/
 # 3. 平台与离线测试
 make test-offline           # 离线纯 Python 测试（tools/ci-pure-tests.txt）
 make test-kotlin            # Android JVM 单测（backend-sherpa-asr 需传 SHERPA_REPO）
+make check-central-artifacts CENTRAL_STAGING_DIR=build/central-preview  # 校验 staged 产物与 .asc 签名
 ./scripts/verify-apple.sh
 ./scripts/verify-android.sh
 
@@ -184,7 +186,38 @@ python3 scripts/copyright_headers.py --apply   # 自动补齐全部 SDK 源码
 ./gradlew :demo:shared:linkDebugFrameworkIosSimulatorArm64  # 真机改为 IosArm64
 ```
 
-> **关于 iOS Demo 工程**：`demo/iosApp/OnDeviceAIDemo.xcodeproj` 已迁移至零 SwiftPM 方案，仅链接单一 `ODAIKitDemo.framework`；如需重新生成可执行 `ruby scripts/generate-xcode-projects.rb`。其他体验工程（如 Speech / W6 视频理解 / W9 变声）见 [scripts/generate-speech-demo.rb](scripts/generate-speech-demo.rb)。
+> **关于 iOS Demo 工程**：`demo/iosApp/OnDeviceAIDemo.xcodeproj` 已迁移至零 SwiftPM 方案，仅链接单一 `ODAIKitDemo.framework`；如需重新生成可执行 `ruby scripts/generate-xcode-projects.rb`。
+
+## 公开发布与签名密钥管理
+
+同一份源码服务两套坐标：内网默认 `io.ondeviceai`，公开侧由 `ODAI_GROUP_ID=io.github.amatsuzero` 注入。`project.group` 固定为 `io.ondeviceai`，以保证 Kotlin/Native commonizer 输出路径稳定，只把 Maven publication 的 `groupId` 切为公开 namespace；无需分叉分支。
+
+### 发布前的账号与密钥配置（仓库所有者人工操作）
+
+1. 登录 [Sonatype Central Portal](https://central.sonatype.com/)，确认 `io.github.amatsuzero` namespace 为 `Verified`（未自动验证时按页面提示创建以 Verification Key 命名的临时公开仓库，验证通过后删除）。
+2. 在 Portal 的 **View User Tokens** 生成一对 username / password（不是登录密码）。
+3. 将 GPG 公钥上传到公钥服务器（`keyserver.ubuntu.com` / `keys.openpgp.org`）：`gpg --keyserver hkps://keyserver.ubuntu.com --send-keys <KEY_ID>`，或在 [keys.openpgp.org/upload](https://keys.openpgp.org/upload) 提交公钥文件并完成邮件验证。Central Portal 在部署校验时从公钥服务器拉取公钥，没有独立的公钥上传页面。
+4. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 写入以下 Secrets（私钥、口令与 Token 绝不写入 Git、CI 日志或对话）：
+
+   | Secret | 用途 |
+   | --- | --- |
+   | `ODAI_SIGNING_KEY` | ASCII-armored GPG 私钥全文，CI 以内存密钥签名 |
+   | `ODAI_SIGNING_PASSWORD` | 该私钥口令 |
+   | `ODAI_SIGNING_KEY_ID` | 可选，密钥 Key ID |
+   | `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` | Central Portal User Token（上传阶段用，链路尚未实现） |
+
+### 换机器后如何继续签名
+
+CI 签名只使用 GitHub Secrets 中的内存密钥，**不依赖本机是否还保留私钥**。本地换机器时二选一：
+
+- **沿用同一把密钥（推荐）**：把现有 ASCII-armored 私钥与口令通过带外安全方式（加密介质或密码管理器，不走 Git / 聊天 / 邮件）迁到新机器，`gpg --import` 导入即可；公钥已在公钥服务器上，无需重传，历史版本签名验证不受影响。若同时更新 Secrets，私钥全文与口令须与当前公钥匹配。
+- **在新机器重新生成**：用 `gpg --full-generate-key`（RSA 4096）生成新密钥，导出私钥与公钥，上传新公钥到公钥服务器，并替换 `ODAI_SIGNING_KEY` / `ODAI_SIGNING_PASSWORD` / `ODAI_SIGNING_KEY_ID`。Central 允许同一 namespace 下有多个有效签名密钥，但不要撤掉旧公钥，否则旧版本会因 `No public key` 失败。
+
+更省心的长期做法是把签名密钥的生成与托管放到 GitHub Actions（生成后直接写入 Secrets 并上传公钥），本机不持有私钥；该方案尚未实现。
+
+### 当前边界
+
+`public-release-candidate` 工作流只构建、签名、校验并上传候选 Artifact，执行 `tools/central_artifact_check.py <staging> --require-signature` 与逐个 `gpg --verify`；Central Portal 的 bundle 上传链路尚未实现，因此不会自动发布到 Maven Central。完整操作步骤见 [公开发布指南](docs/release/public-maven-central.md)。
 
 ## Copyright 与新建文件自动头注释
 

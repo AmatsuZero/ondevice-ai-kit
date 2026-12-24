@@ -9,11 +9,12 @@ GRADLE ?= ./gradlew
 SHERPA_REPO ?=
 SHERPA_GRADLE_ARG = $(if $(SHERPA_REPO),-PsherpaMavenRepo=$(SHERPA_REPO),)
 MODULES = $(shell tr '\n' ' ' < tools/ci-pure-tests.txt)
+CENTRAL_STAGING_DIR ?= build/public-maven-staging
 # Kotlin：清单每行是 ":模块名"，拼成 :android:模块:testDebugUnitTest 参数列表。
 KOTLIN_TASKS = $(shell sed 's|^|:android|; s|$$|:testDebugUnitTest|' tools/ci-kotlin-modules.txt | tr '\n' ' ')
 export PYTHONPATH := .:tools:tools/tests
 
-.PHONY: help test-offline test-kotlin check-copyright check-public-mirror docs
+.PHONY: help test-offline test-kotlin check-copyright check-public-mirror check-central-artifacts docs
 
 help:
 	@echo "目标："
@@ -21,6 +22,7 @@ help:
 	@echo "  test-kotlin      跑 Android JVM 单测（tools/ci-kotlin-modules.txt，需 JDK+Android SDK 36；sherpa 需 SHERPA_REPO）"
 	@echo "  check-copyright  校验全部 SDK 源码版权头（Kotlin / Swift / C / H）"
 	@echo "  check-public-mirror 检查公开镜像中的内部域名与私网 IPv4"
+	@echo "  check-central-artifacts 校验 staged Maven Central 产物完整性与 .asc 签名（CENTRAL_STAGING_DIR 可覆盖）"
 	@echo "  docs             校验 Kotlin 版权头并生成 KMP SDK Dokka HTML API 文档"
 
 # 离线测试子集由 tools/ci-pure-tests.txt 维护，CI 不再重复长串。
@@ -37,6 +39,9 @@ check-copyright:
 
 check-public-mirror:
 	$(PYTHON) tools/public_mirror_check.py
+
+check-central-artifacts:
+	$(PYTHON) tools/central_artifact_check.py "$(CENTRAL_STAGING_DIR)" --require-signature
 
 docs:
 	$(GRADLE) spotlessCheck :dokkaGenerate --no-daemon --console=plain

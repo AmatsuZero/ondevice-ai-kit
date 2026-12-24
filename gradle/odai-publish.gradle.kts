@@ -1,11 +1,23 @@
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.jvm.tasks.Jar
+import org.gradle.plugins.signing.SigningExtension
+
+// 同一份源码服务两套发布目标：
+// - 内网默认坐标 io.ondeviceai，发布到内网 Nexus；
+// - 公开侧用 ODAI_GROUP_ID 覆盖为已在 Maven Central 验证过的 namespace（如 io.github.amatsuzero）。
+// 仓库地址、凭据、签名密钥全部来自环境，缺省时不配置对应能力，公开构建不会去寻找内网地址。
+val publishGroupId = providers.gradleProperty("odaiGroupId")
+    .orElse(providers.environmentVariable("ODAI_GROUP_ID"))
+    .orElse("io.ondeviceai")
 
 val unifiedVersion = providers.gradleProperty("odaiSdkVersion")
     .orElse(providers.environmentVariable("ODAI_SDK_VERSION"))
     .orNull
 
 afterEvaluate {
+    // 不修改 project.group：Kotlin/Native commonizer 会把 group 编进任务输出路径，
+    // 在 KGP 配置后再改会导致声明路径与实际生成目录不一致。公开坐标只设在 publication 上。
     if (!unifiedVersion.isNullOrBlank()) {
         version = unifiedVersion
     }
@@ -52,11 +64,34 @@ afterEvaluate {
         .orElse(providers.environmentVariable("ODAI_NEXUS_STAGING_DIR"))
         .orNull
 
+    // Maven Central 要求每个非 pom 坐标都带 javadoc jar；KMP 模块用 Dokka 产物填充，
+    // 其余模块用占位 README（Central 明确允许占位 jar）。
+    val hasDokka = plugins.hasPlugin("org.jetbrains.dokka")
+
     extensions.configure<PublishingExtension>("publishing") {
         publications.withType(MavenPublication::class.java).configureEach {
+            groupId = publishGroupId.get()
             if (!unifiedVersion.isNullOrBlank()) {
                 this.version = unifiedVersion
             }
+            // 每个 publication 独立输出目录与文件名，避免多个 sign 任务写同一 .asc 文件，
+            // 触发 Gradle 9 的任务隐式依赖校验失败。
+            val publicationName = name
+            val javadocTaskName = "odaiJavadocJar${publicationName.replaceFirstChar { it.uppercaseChar() }}"
+            val javadocJar = tasks.findByName(javadocTaskName) ?: tasks.register(javadocTaskName, Jar::class.java) {
+                group = "publishing"
+                description = "Assembles the javadoc jar required by Maven Central for $publicationName."
+                archiveBaseName.set("${project.name}-$publicationName")
+                archiveClassifier.set("javadoc")
+                destinationDirectory.set(layout.buildDirectory.dir("odai-javadoc/$publicationName"))
+                if (hasDokka) {
+                    dependsOn("dokkaGeneratePublicationHtml")
+                    from(layout.buildDirectory.dir("dokka/html"))
+                } else {
+                    from(rootProject.file("gradle/javadoc-placeholder"))
+                }
+            }
+            artifact(javadocJar)
             pom {
                 if (!name.isPresent) name.set(project.name)
                 if (!description.isPresent) {
@@ -110,6 +145,29 @@ afterEvaluate {
                     url = uri(file(stagingDir))
                 }
             }
+        }
+    }
+
+    // GPG 签名只在提供内存密钥时启用；内网构建或普通本地构建不要求密钥。
+    val signingKey = providers.gradleProperty("odaiSigningKey")
+        .orElse(providers.environmentVariable("ODAI_SIGNING_KEY"))
+        .orNull
+    val signingKeyId = providers.gradleProperty("odaiSigningKeyId")
+        .orElse(providers.environmentVariable("ODAI_SIGNING_KEY_ID"))
+        .orNull
+    val signingPassword = providers.gradleProperty("odaiSigningPassword")
+        .orElse(providers.environmentVariable("ODAI_SIGNING_PASSWORD"))
+        .orNull
+
+    if (!signingKey.isNullOrBlank()) {
+        apply(plugin = "signing")
+        extensions.configure<SigningExtension>("signing") {
+            if (!signingKeyId.isNullOrBlank()) {
+                useInMemoryPgpKeys(signingKeyId, signingKey, signingPassword)
+            } else {
+                useInMemoryPgpKeys(signingKey, signingPassword)
+            }
+            sign(extensions.getByType<PublishingExtension>().publications)
         }
     }
 }
