@@ -143,6 +143,7 @@ ondevice-ai-kit/
 | [SDK 架构设计](docs/sdk/architecture.md) | 四层架构、12 模块拓扑、静态 CBridge 原理、后端路由与 Lease 生命周期 |
 | [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md) | Nexus 配置、按需裁剪依赖、各能力完整示例与发布流程 |
 | [KMP SDK API 参考手册](docs/sdk/api-reference.md) | 全部模块公开 API 签名、错误模型与内置后端速查表 |
+| [CMP 统一 SDK 与 0.5.0 快照记录](docs/validation/cmp-sdk-snapshot-0.5.0-20261224.md) | CMP 多模态/身份接入、双端验证与内部 Nexus `0.5.0-SNAPSHOT` 发布证据 |
 | [KMP 模块速览](kmp/README.md) | KMP 子模块坐标表与 Nexus 发布说明 |
 | [公开发布指南](docs/release/public-maven-central.md) | Maven Central 双坐标、签名变量、手动前置配置与 bundle 上传状态 |
 | [路线图](docs/ROADMAP.md) | 阶段状态、后续规划与等待真机验收的 TODO |
