@@ -89,7 +89,9 @@ rtk proxy python3 -m tools.probes.android_realtime_sr_paused --serial "$SERIAL" 
 rtk proxy python3 tools/probes/android_google_sr_device.py --build --serial "$SERIAL" --out "$OUT/google.json"
 ```
 
-探针安装 CMP debug App `io.ondeviceai.demo.acceptance` 和对应的 AndroidTest APK，校验包名、runner 和目标包后才安装。Google 探针要求 API 30+，通过 `-PenableGoogleSr=true` 加入测试构建。两套验收构建共用输出路径，构建 Google 版本前请另存常规 APK 对。普通 CMP Demo 可从「播放时增强」选择视频和可用后端，其包名为 `io.ondeviceai.demo`。
+探针安装 CMP debug App `io.ondeviceai.demo.acceptance` 和对应的 AndroidTest APK，校验包名、runner 和目标包后才安装。Google 探针要求 API 30+，以 `-PenableGoogleSr=true` 构建，App 与测试 ID 为 `io.ondeviceai.demo.acceptance.google` 和 `io.ondeviceai.demo.acceptance.google.test`。该构建与常规验收共用文件系统输出目录，构建 Google 版本前请另存常规 APK 对。普通 CMP Demo 包名为 `io.ondeviceai.demo`，可从「播放时增强」选择视频和可用后端。
+
+历史记录（提交 a5439203，旧 `examples/android-realtime-sr` 构建）：35 个 Android JVM 用例、16 个播放报告/驱动用例通过，Debug 构建及 lint 通过（0 errors，9 warnings）。
 
 ## 真机复测
 

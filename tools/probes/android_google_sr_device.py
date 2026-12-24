@@ -12,12 +12,12 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.probes.android_realtime_sr_device import (
-    CMP_APP_ID, CMP_TEST_APP_ID, build_cmp_apks, find_aapt,
+    CMP_GOOGLE_APP_ID, CMP_GOOGLE_TEST_APP_ID, build_cmp_apks, find_aapt,
     playback_instrumentation_args, sha_file, single_apk, validate_cmp_apks,
 )
 
-PACKAGE = CMP_APP_ID
-TEST_PACKAGE = CMP_TEST_APP_ID
+PACKAGE = CMP_GOOGLE_APP_ID
+TEST_PACKAGE = CMP_GOOGLE_TEST_APP_ID
 PROBE_OK = {"MISSING_SERVICES", "MODULE_NOT_READY", "UNSUPPORTED", "UNVERIFIED"}
 
 def run(args, timeout=15):
@@ -58,7 +58,7 @@ def main():
         if not test_apk.is_file():
             raise RuntimeError("AndroidTest APK not found: " + str(test_apk))
         aapt = find_aapt()
-        apk_identity = validate_cmp_apks(aapt, apk, test_apk)
+        apk_identity = validate_cmp_apks(aapt, apk, test_apk, google=True)
         record["apkSha256"] = sha_file(apk)
         record["testApkSha256"] = sha_file(test_apk)
         record["apkIdentity"] = apk_identity

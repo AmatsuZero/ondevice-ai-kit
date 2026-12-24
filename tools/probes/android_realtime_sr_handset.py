@@ -102,7 +102,8 @@ def main():
 
         validate_cmp_apks("aapt", paths["apk"], paths["test_apk"])
         if args.google_apk:
-            validate_cmp_apks("aapt", paths["google_apk"], paths["google_test_apk"])
+            validate_cmp_apks("aapt", paths["google_apk"], paths["google_test_apk"],
+                              google=True)
         hashes = {name: sha_file(path) for name, path in paths.items()}
         summary["preflight"] = {"status": "running", "serial": args.serial, "sha256": hashes,
                                 "fixture_profile": fixture_profile}

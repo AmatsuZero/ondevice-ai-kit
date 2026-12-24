@@ -74,10 +74,13 @@ android {
  sourceSets.getByName("androidTest").kotlin.srcDir(
   if (enableGoogleSr) "src/googleSrAndroidTest/kotlin" else "src/noGoogleSrAndroidTest/kotlin"
  )
+ sourceSets.getByName("test").kotlin.srcDirs("src/googleSrTest/kotlin", "src/googleSrCommon/kotlin")
  if (enableGoogleSr) {
   sourceSets.getByName("debug").manifest.srcFile("src/googleSrDebug/AndroidManifest.xml")
-  sourceSets.getByName("test").kotlin.srcDirs("src/googleSrTest/kotlin", "src/googleSrCommon/kotlin")
   sourceSets.getByName("androidTest").kotlin.srcDir("src/googleSrCommon/kotlin")
+  buildTypes.getByName("debug") {
+   applicationIdSuffix = ".google"
+  }
  }
  sourceSets.getByName("main").kotlin.srcDir(if (enableOpenCvIdentity) "src/opencvidentity/kotlin" else "src/noOpencvidentity/kotlin")
  if (enableOpenCvIdentity) {

@@ -7,6 +7,10 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
+    val odaiGroupId = providers.gradleProperty("odaiGroupId")
+        .orElse(providers.environmentVariable("ODAI_GROUP_ID"))
+        .orElse("io.ondeviceai")
+        .get()
     repositories {
         val stagedRepoDir = providers.gradleProperty("odaiMavenRepoDir").orNull
         val consumerUrl = if (stagedRepoDir.isNullOrBlank()) {
@@ -45,10 +49,10 @@ dependencyResolutionManagement {
                         }
                     }
                 }
-                filter { includeGroup("io.ondeviceai") }
+                filter { includeGroup(odaiGroupId) }
             }
         } else {
-            mavenLocal { content { includeGroup("io.ondeviceai") } }
+            mavenLocal { content { includeGroup(odaiGroupId) } }
         }
 
         google()

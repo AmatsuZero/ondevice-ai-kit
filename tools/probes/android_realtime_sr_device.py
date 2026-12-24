@@ -24,6 +24,8 @@ from pathlib import Path
 
 CMP_APP_ID = "io.ondeviceai.demo.acceptance"
 CMP_TEST_APP_ID = CMP_APP_ID + ".test"
+CMP_GOOGLE_APP_ID = CMP_APP_ID + ".google"
+CMP_GOOGLE_TEST_APP_ID = CMP_GOOGLE_APP_ID + ".test"
 CMP_RUNNER = "io.ondeviceai.demo.PlaybackSessionInstrumentation"
 DEFAULT_DEBUG_APK_DIR = Path("demo/androidApp/build/outputs/apk/debug")
 DEFAULT_ANDROID_TEST_APK_DIR = Path("demo/androidApp/build/outputs/apk/androidTest/debug")
@@ -77,8 +79,7 @@ def cmd(argv, *, input=None, cwd=None, env=None, timeout=None, check=True,
 
 def build_cmp_apks(root, *, google=False, env=None):
     flags = ["-PodaiTestRunner=" + CMP_RUNNER, "-PwalkiePreviewApplicationId=" + CMP_APP_ID]
-    if google:
-        flags.append("-PenableGoogleSr=true")
+    flags.append("-PenableGoogleSr=" + ("true" if google else "false"))
     cmd(
         [sys.executable, str(root / "scripts/gradle-local.py"), *flags,
          ":demo:androidApp:assembleDebug", ":demo:androidApp:assembleDebugAndroidTest"],
@@ -150,22 +151,24 @@ def aapt_instrumentation(aapt, apk):
     return name, target
 
 
-def validate_cmp_apks(aapt, target_apk, test_apk):
+def validate_cmp_apks(aapt, target_apk, test_apk, *, google=False):
+    expected_app_id = CMP_GOOGLE_APP_ID if google else CMP_APP_ID
+    expected_test_id = CMP_GOOGLE_TEST_APP_ID if google else CMP_TEST_APP_ID
     target_package = aapt_package_id(aapt, target_apk)
-    if target_package != CMP_APP_ID:
+    if target_package != expected_app_id:
         raise RuntimeError("APK package name is not %s: %s" %
-                           (CMP_APP_ID, target_package))
+                           (expected_app_id, target_package))
     test_package = aapt_package_id(aapt, test_apk)
-    if test_package != CMP_TEST_APP_ID:
+    if test_package != expected_test_id:
         raise RuntimeError("Test APK package name is not %s: %s" %
-                           (CMP_TEST_APP_ID, test_package))
+                           (expected_test_id, test_package))
     runner, instrumentation_target = aapt_instrumentation(aapt, test_apk)
     if runner != CMP_RUNNER:
         raise RuntimeError("Test APK instrumentation runner is not %s: %s" %
                            (CMP_RUNNER, runner))
-    if instrumentation_target != CMP_APP_ID:
+    if instrumentation_target != expected_app_id:
         raise RuntimeError("Test APK instrumentation targetPackage is not %s: %s" %
-                           (CMP_APP_ID, instrumentation_target))
+                           (expected_app_id, instrumentation_target))
     return {"target_package": target_package, "test_package": test_package,
             "runner": runner, "instrumentation_target": instrumentation_target}
 
