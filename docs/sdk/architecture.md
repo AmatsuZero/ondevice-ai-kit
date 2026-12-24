@@ -222,4 +222,4 @@ class TextToImageClient(
 - **推荐新业务接入**：直接使用 `io.ondeviceai:kmp-*`（本文档体系）。
 - **纯原生接入保留**：`native/apple/`（SwiftPM / XCFramework）与 `native/android/*` 原生模块继续保留并由 KMP SDK 复用底层实现。
 - **可选重型后端插件**：Android 侧 `kmp-speech-sherpa`、`kmp-multimodal-litertlm`、`kmp-identity-opencv` 通过 Gradle 属性按需启用（不影响默认 24 模块基线）；Apple 侧 `native/apple-mlx`（iOS 18+ SwiftPM）与 `native/apple-opencv`（依赖预置 `Vendor/opencv2.xcframework`）保持独立 SwiftPM 扩展，不抬高默认 `.klib` 的 iOS 15+ 最低版本。
-- **已退役**：旧版回调式桥接 `kmp-binding/`（含 `player-apple/`）与旧 `examples/android-sr-aar-consumer` 已彻底移除；仓库内统一 Demo（`demo/shared` + `demo/androidApp` + `demo/iosApp`）与 `examples/android-realtime-sr` 已直接迁移至新 `io.ondeviceai:kmp-*` 门面。
+- **已退役**：旧版回调式桥接 `kmp-binding/`（含 `player-apple/`）与旧 `examples/android-sr-aar-consumer` 已彻底移除；仓库内统一 Demo（`demo/shared` + `demo/androidApp` + `demo/iosApp`）通过 `io.ondeviceai:kmp-*` 门面调用能力。Android 实时播放器由 `demo/androidApp` 提供。

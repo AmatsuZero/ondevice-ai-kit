@@ -12,7 +12,9 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -20,8 +22,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-PKG = "io.ondeviceai.realtimesr.demo"
-COMP = PKG + "/io.ondeviceai.realtimesr.SrRunActivity"  # debug-only exported run activity
+CMP_APP_ID = "io.ondeviceai.demo.acceptance"
+CMP_TEST_APP_ID = CMP_APP_ID + ".test"
+CMP_GOOGLE_APP_ID = CMP_APP_ID + ".google"
+CMP_GOOGLE_TEST_APP_ID = CMP_GOOGLE_APP_ID + ".test"
+CMP_RUNNER = "io.ondeviceai.demo.PlaybackSessionInstrumentation"
+DEFAULT_DEBUG_APK_DIR = Path("demo/androidApp/build/outputs/apk/debug")
+DEFAULT_ANDROID_TEST_APK_DIR = Path("demo/androidApp/build/outputs/apk/androidTest/debug")
+PKG = CMP_APP_ID
 KNOWN_SHA = "df677798a8604a7a6289fcf50a0fef3844a047631e0041ae7d5563c55f3746ec"
 FIXTURE_PROFILES = {
     KNOWN_SHA: "1920x1080",
@@ -67,6 +75,102 @@ def cmd(argv, *, input=None, cwd=None, env=None, timeout=None, check=True,
         raise RuntimeError("cmd failed (%d): %s\n%s" %
                            (cp.returncode, shlex.join(argv), out[-2000:]))
     return cp
+
+
+def build_cmp_apks(root, *, google=False, env=None):
+    flags = ["-PodaiTestRunner=" + CMP_RUNNER, "-PwalkiePreviewApplicationId=" + CMP_APP_ID]
+    flags.append("-PenableGoogleSr=" + ("true" if google else "false"))
+    cmd(
+        [sys.executable, str(root / "scripts/gradle-local.py"), *flags,
+         ":demo:androidApp:assembleDebug", ":demo:androidApp:assembleDebugAndroidTest"],
+        cwd=root, env=env, timeout=900,
+    )
+
+
+def find_aapt():
+    found = shutil.which("aapt")
+    if found:
+        return found
+    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    sdk = (Path(android_home) if android_home else Path.home() / "Library/Android/sdk") / "build-tools"
+    if not sdk.is_dir():
+        raise RuntimeError("aapt not found on PATH or in Android SDK build-tools")
+    candidates = sorted(sdk.glob("*/aapt"), reverse=True)
+    if not candidates:
+        raise RuntimeError("aapt not found on PATH or in Android SDK build-tools")
+    return str(candidates[0])
+
+
+def playback_instrumentation_args(test_app_id: str, run_id: str, sr_case: str) -> tuple[str, ...]:
+    return ("am", "instrument", "-e", "runId", run_id, "-e", "srCase", sr_case,
+            test_app_id + "/" + CMP_RUNNER)
+
+
+def single_apk(directory, label):
+    apks = sorted(Path(directory).glob("*.apk"))
+    if len(apks) != 1:
+        raise RuntimeError("expected exactly one %s APK in %s, found %d" %
+                           (label, directory, len(apks)))
+    return apks[0]
+
+
+def aapt_package_id(aapt, apk):
+    cp = cmd([aapt, "dump", "badging", str(apk)])
+    out = cp.stdout.decode("utf-8", "replace")
+    match = re.search(r"^package: name='([^']+)'", out, re.M)
+    if not match:
+        raise RuntimeError("Unable to read package ID for %s" % apk)
+    return match.group(1)
+
+
+def aapt_instrumentation(aapt, apk):
+    cp = cmd([aapt, "dump", "xmltree", str(apk), "AndroidManifest.xml"])
+    out = cp.stdout.decode("utf-8", "replace")
+    name = None
+    target = None
+    in_instrumentation = False
+    base_indent = 0
+    for line in out.splitlines():
+        stripped = line.strip()
+        if not in_instrumentation:
+            if stripped.startswith("E: instrumentation"):
+                in_instrumentation = True
+                base_indent = len(line) - len(line.lstrip())
+            continue
+        indent = len(line) - len(line.lstrip())
+        if stripped.startswith("E:") and indent <= base_indent:
+            break
+        if stripped.startswith("A: android:name"):
+            match = re.search(r'="([^"]+)"', stripped)
+            if match:
+                name = match.group(1)
+        elif stripped.startswith("A: android:targetPackage"):
+            match = re.search(r'="([^"]+)"', stripped)
+            if match:
+                target = match.group(1)
+    return name, target
+
+
+def validate_cmp_apks(aapt, target_apk, test_apk, *, google=False):
+    expected_app_id = CMP_GOOGLE_APP_ID if google else CMP_APP_ID
+    expected_test_id = CMP_GOOGLE_TEST_APP_ID if google else CMP_TEST_APP_ID
+    target_package = aapt_package_id(aapt, target_apk)
+    if target_package != expected_app_id:
+        raise RuntimeError("APK package name is not %s: %s" %
+                           (expected_app_id, target_package))
+    test_package = aapt_package_id(aapt, test_apk)
+    if test_package != expected_test_id:
+        raise RuntimeError("Test APK package name is not %s: %s" %
+                           (expected_test_id, test_package))
+    runner, instrumentation_target = aapt_instrumentation(aapt, test_apk)
+    if runner != CMP_RUNNER:
+        raise RuntimeError("Test APK instrumentation runner is not %s: %s" %
+                           (CMP_RUNNER, runner))
+    if instrumentation_target != expected_app_id:
+        raise RuntimeError("Test APK instrumentation targetPackage is not %s: %s" %
+                           (expected_app_id, instrumentation_target))
+    return {"target_package": target_package, "test_package": test_package,
+            "runner": runner, "instrumentation_target": instrumentation_target}
 
 
 class Adb:
@@ -262,8 +366,7 @@ def one_run(adb, outroot, rid, case, launch_case, timeout, fx, expected_sha):
         rec.update(status="failed", detail="device fixture sha mismatch")
         return rec
     started = time.monotonic()
-    adb.sh("am", "start", "-n", COMP,
-           "--es", "runId", rid, "--es", "srCase", launch_case)
+    adb.sh(*playback_instrumentation_args(CMP_TEST_APP_ID, rid, launch_case))
     how, term = wait_terminal(adb, remote + "/terminal.json", timeout)
     rec["launchToTerminalObservationSeconds"] = round(time.monotonic() - started, 3)
     rec["wait"] = how
@@ -347,10 +450,14 @@ def main():
     ap.add_argument("--case", required=True)
     ap.add_argument("--build", action="store_true", help="opt in to assembling the debug APK")
     ap.add_argument("--apk", type=Path, help="use this APK instead of the project debug APK")
+    ap.add_argument("--test-apk", type=Path, help="use this AndroidTest APK instead of the project androidTest APK")
     ap.add_argument("--project", default=".", help="gradle project root")
     a = ap.parse_args()
     if a.apk is not None and a.build:
         ap.error("--apk cannot be used with --build")
+    if a.test_apk is not None and a.build:
+        ap.error("--test-apk cannot be used with --build")
+
     if a.case not in CASES:
         print("case %r is unimplemented; supported cases: %s" %
               (a.case, ", ".join(CASES)), file=sys.stderr)
@@ -381,39 +488,49 @@ def main():
         root = Path(a.project).resolve()
         gw = str(root / "gradlew")
         if a.build:
-            cmd([gw, "-PenableRealtimeSrDemo=true",
-                 ":examples:android-realtime-sr:assembleDebug"],
-                cwd=str(root), env=env)
+            build_cmp_apks(root, env=env)
         if a.apk is not None:
             apk = a.apk.resolve()
         else:
-            apk_dir = root / "examples/android-realtime-sr/build/outputs/apk/debug"
-            apks = sorted(apk_dir.glob("*.apk"))
-            if len(apks) != 1:
-                raise RuntimeError("expected exactly one debug apk, found %d" % len(apks))
-            apk = apks[0]
-        badging = cmd(["aapt", "dump", "badging", str(apk)])
-        expected_badging = "package: name='%s'" % PKG
-        if expected_badging not in badging.stdout.decode("utf-8", "replace"):
-            raise RuntimeError("APK package name is not %s" % PKG)
+            apk = single_apk(root / DEFAULT_DEBUG_APK_DIR, "debug")
+        if a.test_apk is not None:
+            test_apk = a.test_apk.resolve()
+        else:
+            test_apk = single_apk(root / DEFAULT_ANDROID_TEST_APK_DIR, "androidTest/debug")
+        aapt = find_aapt()
+        apk_identity = validate_cmp_apks(aapt, apk, test_apk)
         man["build"] = {"gradlew": gw, "apk": str(apk), "sha256": sha_file(apk),
                         "java_home": env.get("JAVA_HOME", ""),
-                        "package": PKG, "build_opt_in": a.build}
+                        "package": CMP_APP_ID, "build_opt_in": a.build,
+                        "test_apk": str(test_apk), "test_sha256": sha_file(test_apk),
+                        "test_package": CMP_TEST_APP_ID,
+                        "runner": apk_identity["runner"],
+                        "instrumentation_target": apk_identity["instrumentation_target"]}
 
         adb = Adb(a.serial)
         if adb.state() != "device":
             raise RuntimeError("device not connected: " + adb.state())
         man["device"] = collect_device(adb)
-        cp = adb.raw("install", "-r", "-t", str(apk), check=False)
-        ins = cp.stdout.decode("utf-8", "replace") if cp.stdout else ""
-        man["install"] = {"rc": cp.returncode, "output": ins[-2000:],
-                          "success": cp.returncode == 0 and "Success" in ins.splitlines()}
-        if not man["install"]["success"]:
+        target_install = adb.raw("install", "-r", "-t", str(apk), check=False)
+        target_ins = target_install.stdout.decode("utf-8", "replace") if target_install.stdout else ""
+        target_success = target_install.returncode == 0 and "Success" in target_ins.splitlines()
+        test_install = adb.raw("install", "-r", "-t", str(test_apk), check=False)
+        test_ins = test_install.stdout.decode("utf-8", "replace") if test_install.stdout else ""
+        test_success = test_install.returncode == 0 and "Success" in test_ins.splitlines()
+        man["install"] = {"rc": target_install.returncode, "output": target_ins[-2000:],
+                          "success": target_success,
+                          "test": {"rc": test_install.returncode, "output": test_ins[-2000:],
+                                   "success": test_success}}
+        if not man["install"]["success"] or not man["install"]["test"]["success"]:
             raise RuntimeError("install failed")
-        pm_rc, pm = adb.sh("pm", "path", PKG, check=False)
+        pm_rc, pm = adb.sh("pm", "path", CMP_APP_ID, check=False)
         man["install"]["pm_path"] = pm.strip()
         if pm_rc or not pm.startswith("package:"):
             raise RuntimeError("installed package not found")
+        test_pm_rc, test_pm = adb.sh("pm", "path", CMP_TEST_APP_ID, check=False)
+        man["install"]["test"]["pm_path"] = test_pm.strip()
+        if test_pm_rc or not test_pm.startswith("package:"):
+            raise RuntimeError("installed test package not found")
 
         subprocess.run([sys.executable, str(Path(__file__).with_name('android_realtime_sr_report.py')), 'index', '--fixture', str(fx_path), '--out', str(outroot / 'index.json')], check=True)
         per_leg_timeout = SHORT_T if a.case == "short-abba" else timeout_for(a.case)

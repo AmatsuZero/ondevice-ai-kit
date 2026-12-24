@@ -1,4 +1,5 @@
 plugins { alias(libs.plugins.android.application);alias(libs.plugins.kotlin.compose) }
+val enableGoogleSr = providers.gradleProperty("enableGoogleSr").orNull == "true"
 val enableLiteRtLm = providers.gradleProperty("enableLiteRtLm").orNull == "true"
 val enableLiteRtSr = providers.gradleProperty("enableLiteRtSr").getOrElse("true") == "true"
 val enableOpenCvIdentity = providers.gradleProperty("enableOpenCvIdentity").orNull == "true"
@@ -70,12 +71,18 @@ android {
   }
  }
  compileOptions {sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
+ sourceSets.getByName("androidTest").kotlin.srcDir(
+  if (enableGoogleSr) "src/googleSrAndroidTest/kotlin" else "src/noGoogleSrAndroidTest/kotlin"
+ )
+ sourceSets.getByName("test").kotlin.srcDirs("src/googleSrTest/kotlin", "src/googleSrCommon/kotlin")
+ if (enableGoogleSr) {
+  sourceSets.getByName("debug").manifest.srcFile("src/googleSrDebug/AndroidManifest.xml")
+  sourceSets.getByName("androidTest").kotlin.srcDir("src/googleSrCommon/kotlin")
+  buildTypes.getByName("debug") {
+   applicationIdSuffix = ".google"
+  }
+ }
  sourceSets.getByName("main").kotlin.srcDir(if (enableOpenCvIdentity) "src/opencvidentity/kotlin" else "src/noOpencvidentity/kotlin")
- // The realtime player is an in-app native host. Keep the shared CMP page
- // responsible for navigation while reusing the independently validated
- // decoder/renderer implementation from the Android realtime SR example.
- sourceSets.getByName("main").kotlin.srcDir("../../examples/android-realtime-sr/src/main/kotlin")
- sourceSets.getByName("main").assets.srcDir("../../examples/android-realtime-sr/src/main/assets")
  if (enableOpenCvIdentity) {
   sourceSets.getByName("main").assets.srcDir("src/opencvidentity/assets")
   sourceSets.getByName("test").kotlin.srcDir("src/opencvidentityTest/kotlin")
@@ -99,6 +106,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     }
 }
 dependencies {
+ if (enableGoogleSr) androidTestImplementation("com.google.android.gms:play-services-media-effect-enhancement:16.0.0-beta09")
  if (enableSherpaAsr) implementation(project(":android:backend-sherpa-asr"))
  implementation(project(":android:identity"))
  if (enableOpenCvIdentity) implementation(project(":android:backend-opencv-identity"))

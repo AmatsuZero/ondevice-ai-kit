@@ -21,8 +21,8 @@ class MultimodalDistributionTests(unittest.TestCase):
             shutil.copy(ROOT / "scripts" / script, self.root / "scripts")
         shutil.copytree(ROOT / "native/apple", self.root / "native/apple",
                         ignore=shutil.ignore_patterns(".build"))
-        shutil.copytree(ROOT / "examples", self.root / "examples",
-                        ignore=shutil.ignore_patterns("build", ".gradle"))
+        fixtures = Path("tools/tests/fixtures/consumers/apple/ios-multimodal-native")
+        shutil.copytree(ROOT / fixtures, self.root / fixtures)
         self.ruby = os.environ.get("RUBY", "ruby")
         self.artifacts = self.root / "artifacts"
 

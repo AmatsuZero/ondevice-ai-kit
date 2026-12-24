@@ -125,8 +125,7 @@ configuration; the corrected project-dependency build passed (72 tasks,28 execut
 
 This is compile/link/dependency validation only: the consumer was not run on a
 device and no microphone was opened. Build logs, resolved JSON and frozen artifact
-hashes live in the directory above. See the [consumer README](../../examples/android-speech/README.md)
-for commands. Fresh independent review returned429 with no verdict; author
+hashes live in the directory above. The current staged rerun of this consumer verification is described in the [Android speech consumer README](../../tools/tests/fixtures/consumers/android/android-speech/README.md). Fresh independent review returned429 with no verdict; author
 inspection does not replace it.
 
 ## Earlier candidate and historical evidence

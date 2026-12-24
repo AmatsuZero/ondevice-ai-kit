@@ -7,7 +7,7 @@ from tools.probes.cunny_reference import upscale
 
 _METAL_PATH = (
     Path(__file__).resolve().parents[2]
-    / "examples/android-realtime-sr/reference/CuNNy.metal"
+    / "native/apple-cbridge/realtime-sr/notices/CuNNy.metal.txt"
 )
 
 

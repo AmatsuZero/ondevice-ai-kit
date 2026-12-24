@@ -19,7 +19,7 @@ class IdentityBinaryConsumerTests(unittest.TestCase):
         self.root = Path(directory.name)
         (self.root / "scripts").mkdir()
         shutil.copy(ROOT / "scripts/generate-binary-consumer.rb", self.root / "scripts")
-        source = self.root / "examples/ios-identity-native"
+        source = self.root / "tools/tests/fixtures/consumers/apple/ios-identity-native"
         source.mkdir(parents=True)
         # The generator tests project membership; real API compilation is a separate gate.
         (source / "IdentityConsumerApp.swift").write_text("import ODAIKitIdentity\n")

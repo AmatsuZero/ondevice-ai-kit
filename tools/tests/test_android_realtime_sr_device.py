@@ -1,5 +1,7 @@
 import json
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 from tools.probes import android_realtime_sr_device as probe
 from tools.probes.android_realtime_sr_report import assess
@@ -48,6 +50,17 @@ def realistic_raw():
 
 
 class ValidateDecodeTests(unittest.TestCase):
+
+    def test_cmp_instrumentation_launch(self):
+        self.assertEqual(
+            probe.playback_instrumentation_args(
+                "io.ondeviceai.demo.acceptance.test", RUN_ID, "original-egl"
+            ),
+            (
+                "am", "instrument", "-e", "runId", RUN_ID, "-e", "srCase", "original-egl",
+                "io.ondeviceai.demo.acceptance.test/io.ondeviceai.demo.PlaybackSessionInstrumentation",
+            ),
+        )
     def test_valid_realistic_raw(self):
         term, run, events = realistic_raw()
         self.assertIsNone(probe.validate_decode(term, run, events, RUN_ID, 'original-egl'))
@@ -135,6 +148,67 @@ class ValidateDecodeTests(unittest.TestCase):
         event['nextTargetNs'] = event['targetNs']
         with self.assertRaises(ValueError):
             assess(make_index(1), make_run(), [event])
+
+
+class ValidateCmpApksTests(unittest.TestCase):
+    APP = 'io.ondeviceai.demo.acceptance'
+    GOOGLE_APP = APP + '.google'
+
+    def run_validate(self, target, test, instrumentation_target, runner=None, **kw):
+        manifests = {
+            'target.apk': (target, None, None),
+            'test.apk': (test, runner or probe.CMP_RUNNER, instrumentation_target),
+        }
+
+        def fake_cmd(argv, **_):
+            kind, apk = argv[2], argv[3]
+            package, runner_name, inst_target = manifests[apk]
+            if kind == 'badging':
+                text = "package: name='%s' versionCode='1'\n" % package
+            else:
+                text = (
+                    'N: android=http://schemas.android.com/apk/res/android\n'
+                    '  E: manifest (line=2)\n'
+                    '    E: instrumentation (line=9)\n'
+                    '      A: android:name(0x01010003)="%s" (Raw: "%s")\n'
+                    '      A: android:targetPackage(0x01010021)="%s" (Raw: "%s")\n'
+                    '    E: application (line=12)\n'
+                ) % (runner_name, runner_name, inst_target, inst_target)
+            return SimpleNamespace(stdout=text.encode(), returncode=0)
+
+        with mock.patch.object(probe, 'cmd', fake_cmd):
+            return probe.validate_cmp_apks('aapt', 'target.apk', 'test.apk', **kw)
+
+    def test_correct_normal_and_google_pairs(self):
+        self.assertEqual(
+            self.run_validate(self.APP, self.APP + '.test', self.APP),
+            {'target_package': self.APP, 'test_package': self.APP + '.test',
+             'runner': probe.CMP_RUNNER, 'instrumentation_target': self.APP},
+        )
+        self.assertEqual(
+            self.run_validate(self.GOOGLE_APP, self.GOOGLE_APP + '.test',
+                              self.GOOGLE_APP, google=True),
+            {'target_package': self.GOOGLE_APP, 'test_package': self.GOOGLE_APP + '.test',
+             'runner': probe.CMP_RUNNER, 'instrumentation_target': self.GOOGLE_APP},
+        )
+
+    def test_rejects_wrong_swapped_and_mixed_pairs(self):
+        app, google, test = self.APP, self.GOOGLE_APP, '.test'
+        cases = [
+            ('normal pair as google', (app, app + test, app), {'google': True}),
+            ('google pair as normal', (google, google + test, google), {}),
+            ('swapped target and test', (app + test, app, app), {}),
+            ('swapped google target and test', (google + test, google, google), {'google': True}),
+            ('normal app, google test', (app, google + test, app), {}),
+            ('google app, normal test', (google, app + test, google), {'google': True}),
+            ('normal mismatched target', (app, app + test, google), {}),
+            ('google mismatched target', (google, google + test, app), {'google': True}),
+            ('wrong runner', (app, app + test, app), {'runner': 'io.example.OtherRunner'}),
+        ]
+        for label, (target, test_id, inst_target), kw in cases:
+            with self.subTest(label):
+                with self.assertRaises(RuntimeError):
+                    self.run_validate(target, test_id, inst_target, **kw)
 
 
 if __name__ == '__main__':

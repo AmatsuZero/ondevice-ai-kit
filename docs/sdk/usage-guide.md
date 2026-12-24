@@ -422,6 +422,220 @@ suspend fun checkAvailability(
 
 ---
 
+## 原生人脸检测最小调用
+
+直接用 SwiftPM 的 `ODAIKitCore`、`ODAIKitFace` 和 `ODAIKitAppleVision` 时，在异步上下文传入已有的 `CGImage`。
+
+```swift
+import ODAIKitCore
+import ODAIKitFace
+import ODAIKitAppleVision
+
+let detector = VisionFaceDetector()
+let client = try FaceDetectionClient(
+    defaultBackendId: detector.backendId,
+    registrations: [FaceDetectionRegistration(backendId: detector.backendId, detector: detector)]
+)
+do {
+    let result = try await client.detect(input: ImageInput(image: image), backend: .explicit(detector.backendId))
+    print(result.faces.count)
+    await client.close()
+} catch {
+    await client.close()
+    throw error
+}
+```
+
+Android 原生项目依赖同版本的 `io.ondeviceai:backend-mlkit`，在协程中传入已解码的 `Bitmap`。
+
+```kotlin
+import io.ondeviceai.face.FaceBackendSelection
+import io.ondeviceai.face.FaceDetectionClient
+import io.ondeviceai.face.FaceDetectionRegistration
+import io.ondeviceai.face.ImageInput
+import io.ondeviceai.mlkit.MLKitFaceDetector
+
+val detector = MLKitFaceDetector()
+val client = FaceDetectionClient(
+    detector.backendId,
+    listOf(FaceDetectionRegistration(FaceDetectionClient.CAPABILITY_ID, detector.backendId, detector)),
+)
+try {
+    val result = client.detect(ImageInput(bitmap), selection = FaceBackendSelection.explicit(detector.backendId))
+    println(result.faces.size)
+} finally {
+    client.close()
+}
+```
+
+## 原生身份、多模态与系统语音最小调用
+
+下列片段中的 `context`、`store`、`grant`、`request`、`model`、`backend` 等由宿主提供，宿主负责授权、权限、模型文件和资源释放。这些调用只说明公共 API 的用法，实际推理与识别结果取决于宿主接入的后端，文档不提供校准或后端结果。
+
+### 身份验证
+
+Android 依赖 `io.ondeviceai:identity:<sdkVersion>`，在非 UI 线程使用宿主授权的 `grant` 和已校准的策略。
+
+```kotlin
+import io.ondeviceai.identity.*
+
+val candidate = store.createCandidate(grant)
+val task = engine.verify(probe, template, grant, options, IdentityBackendSelection.Explicit(backendId))
+val policy = ThresholdPolicy.decodeJSON(canonicalJSON)
+```
+
+Apple 使用 SwiftPM 产品 `ODAIKitIdentity`，授权与校准要求相同。
+
+```swift
+import ODAIKitIdentity
+
+let candidate = try await store.createCandidate(grant)
+let task = try await engine.verify(probe: probe, templateRef: template, grant: grant,
+                                   options: options, backend: .explicit(backendId))
+let policy = try ThresholdPolicy.decodeJSON(canonicalJSON)
+```
+
+完整源码：[Android](../../tools/tests/fixtures/consumers/android/android-identity-native/src/main/kotlin/io/ondeviceai/identityconsumer/IdentityActivity.kt)、[Apple](../../tools/tests/fixtures/consumers/apple/ios-identity-native/IdentityConsumerApp.swift)；`PADPolicy.decodeJSON` 与 `ModelBinding.decodeJSON` 见同一文件。
+
+### 多模态
+
+Android 依赖 `io.ondeviceai:sdk-core:<sdkVersion>` 和 `io.ondeviceai:multimodal:<sdkVersion>`，`backend` 是宿主实现的 `MultimodalGenerationBackend`。
+
+```kotlin
+import io.ondeviceai.multimodal.*
+import java.io.File
+
+val request = MultimodalRequest(File(imagePath), "Describe this image.")
+val client = MultimodalGenerationClient(backend.backendId, listOf(backend))
+try {
+    val result = client.generate(request)
+} finally {
+    client.close()
+}
+```
+
+视频使用 `MultimodalVideoRequest(File(videoPath), prompt)`，并调用同名的 `client.generate(...)` 重载。
+
+Apple 使用 SwiftPM 产品 `ODAIKitCore`、`ODAIKitMultimodal`。
+
+```swift
+import ODAIKitCore
+import ODAIKitMultimodal
+
+let request = try MultimodalRequest(imageFile: imageURL, prompt: "Describe this image.")
+let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
+do {
+    let result = try await client.generate(request, backend: .explicit(backend.backendId))
+    await client.close()
+} catch {
+    await client.close()
+    throw error
+}
+```
+
+链接示例使用始终不可用的示例后端，只验证公共 API 可编译、可链接，没有真实推理：[Android](../../tools/tests/fixtures/consumers/android/android-multimodal-native/src/main/kotlin/io/ondeviceai/example/multimodal/MainActivity.kt)、[Apple](../../tools/tests/fixtures/consumers/apple/ios-multimodal-native/MultimodalConsumerApp.swift)。
+
+### 系统语音
+
+Android 依赖 `io.ondeviceai:speech:<sdkVersion>`、`io.ondeviceai:backend-system-tts:<sdkVersion>`、`io.ondeviceai:backend-system-asr:<sdkVersion>` 和 `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2`；麦克风权限由宿主申请。
+
+```kotlin
+import io.ondeviceai.speech.*
+import io.ondeviceai.systemasr.AndroidSpeechRecognizerBackend
+import io.ondeviceai.systemtts.AndroidTextToSpeechBackend
+
+val ttsBackend = AndroidTextToSpeechBackend.create(context)
+val ttsClient = SpeechSynthesisClient(ttsBackend.backendId, listOf(ttsBackend))
+try {
+    val spoken = ttsClient.speak(
+        SpeechSynthesisRequest(text, locale),
+        SpeechBackendSelection.explicit(ttsBackend.backendId),
+    )
+} finally {
+    ttsClient.close()
+}
+
+val asrBackend = AndroidSpeechRecognizerBackend(context)
+val asrClient = SpeechRecognitionClient(asrBackend.backendId, listOf(asrBackend))
+try {
+    val recognized = asrClient.recognize(
+        SpeechRecognitionRequest(locale),
+        SpeechBackendSelection.explicit(asrBackend.backendId),
+    )
+    println(recognized.transcript)
+} finally {
+    asrClient.close()
+}
+```
+
+客户端构造失败时的后端清理见 [TTS](../../tools/tests/fixtures/consumers/android/android-speech/src/systemTts/kotlin/io/ondeviceai/speechconsumer/SystemTtsConsumer.kt) 与 [ASR](../../tools/tests/fixtures/consumers/android/android-speech/src/systemAsr/kotlin/io/ondeviceai/speechconsumer/SystemAsrConsumer.kt)；依赖见 [build.gradle.kts](../../tools/tests/fixtures/consumers/android/android-speech/build.gradle.kts)。
+
+Apple 使用 SwiftPM 产品 `ODAIKitCore`、`ODAIKitSpeech`、`ODAIKitAppleSpeech`。
+
+```swift
+import ODAIKitCore
+import ODAIKitSpeech
+import ODAIKitAppleSpeech
+
+let backend = await MainActor.run { AppleAVSpeechBackend() }
+let ttsClient = try SpeechSynthesisClient(defaultBackendId: backend.backendId, backends: [backend])
+do {
+    let result = try await ttsClient.speak(.init(text: text, locale: "en-US"), backend: .explicit(backend.backendId))
+    await ttsClient.close()
+} catch {
+    await ttsClient.close()
+    throw error
+}
+
+let recognizer = try await MainActor.run { try AppleSpeechRecognizerBackend(locale: "en-US") }
+let asrClient = try SpeechRecognitionClient(defaultBackendId: recognizer.backendId, backends: [recognizer])
+do {
+    let asrRequest = try SpeechRecognitionRequest(locale: "en-US", audioFile: fileURL)
+    let result = try await asrClient.recognize(asrRequest, backend: .explicit(recognizer.backendId))
+    await asrClient.close()
+} catch {
+    await asrClient.close()
+    throw error
+}
+```
+
+ASR 请求类型见 [ContractConsumer.swift](../../tools/tests/fixtures/consumers/apple/ios-speech-native/ContractConsumer.swift)，客户端构造与 TTS 调用见 [SpeechConsumerApp.swift](../../tools/tests/fixtures/consumers/apple/ios-speech-native/SpeechConsumerApp.swift)。
+
+### Android Sherpa ASR 与 LiteRT-LM
+
+Sherpa ASR 需要 `io.ondeviceai:backend-sherpa-asr:<sdkVersion>` 和 `kotlinx-coroutines-android:1.10.2`，示例工程以 `-PenableSherpaAsr=true` 启用；`modelDirectory` 是宿主已校验的 Whisper 模型目录。
+
+```kotlin
+import io.ondeviceai.sherpaasr.SherpaAsrBackend
+import io.ondeviceai.sherpaasr.SherpaWhisperModel
+import io.ondeviceai.speech.*
+
+val backend = SherpaAsrBackend(context, SherpaWhisperModel(modelDirectory))
+val client = SpeechRecognitionClient(backend.backendId, listOf(backend))
+try {
+    val result = client.recognize(
+        SpeechRecognitionRequest(locale),
+        SpeechBackendSelection.explicit(backend.backendId),
+    )
+} finally {
+    client.close()
+}
+```
+
+源码：[SherpaAsrConsumer.kt](../../tools/tests/fixtures/consumers/android/android-speech/src/sherpaAsr/kotlin/io/ondeviceai/speechconsumer/SherpaAsrConsumer.kt)。
+
+LiteRT-LM 依赖 `io.ondeviceai:backend-litertlm:<sdkVersion>`。下面查询指定模型的可用性。`store`、`model`、`environment` 的构造见 [MainActivity.kt](../../tools/tests/fixtures/consumers/android/android-litertlm-native/src/main/kotlin/io/ondeviceai/example/litertlm/MainActivity.kt)，模型由宿主授权提供。
+
+```kotlin
+import io.ondeviceai.litertlm.LiteRtLm
+
+val availability = LiteRtLm.availability(store, model, environment)
+```
+
+### Apple MLXVLM
+
+Apple MLXVLM 的真实调用见 [MLXVLMConsumerApp.swift](../../tools/tests/fixtures/consumers/apple/ios-mlxvlm-native/MLXVLMConsumerApp.swift#L110) 中的 `BenchmarkSuite.iteration`。
+
 ## 6. 仓库维护者：本地构建、验证与 Nexus 发布
 
 ### 6.1 全量本地验证（含双架构 CBridge + 12 模块单测 + 独立零 Swift 消费者）
@@ -434,7 +648,7 @@ bash scripts/verify-kmp-sdk.sh
 
 ```sh
 # 统一版本号打包全部 24 模块（60 坐标）到 build/nexus-staging/<ver>，
-# 校验正式版零 -SNAPSHOT 泄漏并用 examples/kmp-consumer 离线消费验证
+# 校验正式版零 -SNAPSHOT 泄漏并从 staging 仓库运行独立消费工程
 bash scripts/publish-kmp-nexus.sh --version 0.4.0-SNAPSHOT --dry-run
 ```
 
@@ -460,16 +674,12 @@ bash scripts/publish-kmp-nexus.sh --version "${release_version:?set the approved
 
 ```sh
 # 内部 Nexus：由运行环境注入只读仓库地址。
-ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consumer \
-  :testAndroidHostTest :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
+ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" bash scripts/verify-kmp-consumer.sh \
   -PodaiSdkVersion=0.4.0-SNAPSHOT --refresh-dependencies
 
-# Maven Central 正式版发布后无需额外仓库参数。
-./gradlew -p examples/kmp-consumer \
-  :testAndroidHostTest :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 :linkDebugFrameworkIosArm64 \
-  -PodaiSdkVersion=<public-release-version> --refresh-dependencies
+# 只从 Maven Central 解析 io.ondeviceai 正式版。
+ODAI_MAVEN_CONSUMER_URL=https://repo.maven.apache.org/maven2 bash scripts/verify-kmp-consumer.sh \
+  "-PodaiSdkVersion=${release_version:?set the published SDK version}" --refresh-dependencies
 ```
 
 ---
@@ -479,4 +689,4 @@ ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" ./gradlew -p examples/kmp-consu
 1. **iOS 禁止混用 SwiftPM 同名包**：接入 `io.ondeviceai:kmp-*` 后，不要在 Xcode 中再添加本地 SwiftPM `ODAIKitCore` 等同名产品，避免重复符号链接冲突。
 2. **输出租约必须释放**：`VideoSuperResolutionResult.output` 与 `VoiceEffectsResult.output` 持有临时文件租约，展示/分享/复制完成后需调用 `output.release()`，否则临时文件会持续占用磁盘。
 3. **权限与模型资产**：相机、麦克风、Speech 权限由业务 App 自行申请；`LiteRT ESRGAN` / `VLM` / `Identity` 模型文件由业务层下载校验后传入路径。
-4. **完整零 Swift 消费者样例**：参考仓库内 [examples/kmp-consumer](../../examples/kmp-consumer)（0 个 `.swift` 文件）与已迁移的统一 Demo [demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/kmp](../../demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/kmp)。
+4. **零 Swift 接入**：共享 Kotlin 代码直接调用 KMP SDK，例如 [CMP Demo 的超分调用](../../demo/shared/src/commonMain/kotlin/io/ondeviceai/demo/VideoViewModel.kt)。维护者可运行 `bash scripts/verify-kmp-consumer.sh`，从独立工程验证发布产物。

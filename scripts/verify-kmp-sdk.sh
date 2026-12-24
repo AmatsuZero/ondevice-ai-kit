@@ -60,18 +60,6 @@ done
 python3 scripts/gradle-local.py "${PUBLISH_TASKS[@]}" $GRADLE_FLAGS
 
 echo "=== 4) Verify standalone zero-Swift KMP consumer from mavenLocal ==="
-if [ -n "$(find examples/kmp-consumer -name '*.swift' -print -quit)" ]; then
-  echo "ERROR: examples/kmp-consumer must contain zero Swift files" >&2
-  exit 1
-fi
-if [ -f "$ROOT/local.properties" ] && [ ! -f "$ROOT/examples/kmp-consumer/local.properties" ]; then
-  cp "$ROOT/local.properties" "$ROOT/examples/kmp-consumer/local.properties"
-fi
-"$ROOT/gradlew" -p "$ROOT/examples/kmp-consumer" \
-  :testAndroidHostTest \
-  :iosSimulatorArm64Test \
-  :linkDebugFrameworkIosSimulatorArm64 \
-  :linkDebugFrameworkIosArm64 \
-  $GRADLE_FLAGS
+bash "$ROOT/scripts/verify-kmp-consumer.sh" $GRADLE_FLAGS
 
 echo "KMP_SDK_VERIFY_OK"

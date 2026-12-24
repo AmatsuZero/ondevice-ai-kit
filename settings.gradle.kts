@@ -95,11 +95,6 @@ listOf(
 }
 
 include(":demo:shared", ":demo:androidApp")
-include(":examples:android-native")
-include(":examples:android-speech")
-include(":examples:android-identity-native")
-include(":examples:android-multimodal-native")
-include(":examples:android-litertlm-native")
 include(":probes:android-litertlm")
 project(":probes").projectDir = file("research/probes")
 project(":probes:android-litertlm").projectDir = file("research/probes/android-litertlm")
@@ -107,10 +102,6 @@ project(":probes:android-litertlm").projectDir = file("research/probes/android-l
 if (providers.gradleProperty("enableSrQualityProbe").orNull == "true") {
     include(":probes:android-sr-quality")
     project(":probes:android-sr-quality").projectDir = file("research/probes/android-sr-quality")
-}
-
-if (providers.gradleProperty("enableRealtimeSrDemo").orNull == "true") {
-    include(":examples:android-realtime-sr")
 }
 
 // Optional heavy native backend KMP plugins (opt-in so default 24-module baseline stays lean).
