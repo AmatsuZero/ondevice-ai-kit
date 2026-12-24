@@ -610,9 +610,14 @@ class MainActivity : ComponentActivity(), DemoActions {
         }
         DemoCapabilityId.IMAGE_UNDERSTANDING -> multimodalHost?.let { host ->
             object : UnifiedDemoModelActions {
-                override val status get() = host.modelSetupStatus ?: "当前构建未提供模型导入"
+                override val status get() = host.modelSetupStatus ?: when {
+                    !host.supportsModelSetup -> "当前构建未提供模型导入"
+                    host.model.state.refreshing -> "正在检查本地模型…"
+                    host.model.state.available -> "模型已安装，可返回能力页体验或重新导入"
+                    else -> "尚未导入模型，可准备本机模型包"
+                }
                 override val busy get() = host.modelSetupBusy
-                override val canPrepare get() = host.supportsModelSetup
+                override val canPrepare get() = host.supportsModelSetup && !host.modelSetupBusy
                 override fun prepare() = host.selectModelBundle()
                 override fun cancel() = host.cancelModelSetup()
             }
