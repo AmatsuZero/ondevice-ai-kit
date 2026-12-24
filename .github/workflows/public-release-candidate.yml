@@ -7,6 +7,11 @@ on:
         description: Non-SNAPSHOT SDK version to build and validate
         required: true
         type: string
+      upload_to_central:
+        description: Upload validated bundle to Central Portal (USER_MANAGED; publish manually in Portal)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -22,6 +27,8 @@ jobs:
       ODAI_SIGNING_KEY: ${{ secrets.ODAI_SIGNING_KEY }}
       ODAI_SIGNING_PASSWORD: ${{ secrets.ODAI_SIGNING_PASSWORD }}
       ODAI_SIGNING_KEY_ID: ${{ secrets.ODAI_SIGNING_KEY_ID }}
+      ODAI_CENTRAL_USERNAME: ${{ secrets.ODAI_CENTRAL_USERNAME }}
+      ODAI_CENTRAL_PASSWORD: ${{ secrets.ODAI_CENTRAL_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +47,14 @@ jobs:
         run: |
           if [ -z "${ODAI_SIGNING_KEY:-}" ] || [ -z "${ODAI_SIGNING_PASSWORD:-}" ]; then
             echo "ODAI_SIGNING_KEY and ODAI_SIGNING_PASSWORD secrets are required for Maven Central candidates" >&2
+            exit 1
+          fi
+
+      - name: Require Central upload secrets
+        if: inputs.upload_to_central
+        run: |
+          if [ -z "${ODAI_CENTRAL_USERNAME:-}" ] || [ -z "${ODAI_CENTRAL_PASSWORD:-}" ]; then
+            echo "ODAI_CENTRAL_USERNAME and ODAI_CENTRAL_PASSWORD secrets are required for Central upload" >&2
             exit 1
           fi
 
@@ -76,3 +91,7 @@ jobs:
           path: ${{ github.workspace }}/build/public-maven-staging/${{ inputs.version }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload deployment bundle to Central Portal
+        if: inputs.upload_to_central
+        run: python3 scripts/publish-central-bundle.py "$ODAI_STAGING_DIR/$ODAI_SDK_VERSION" --publishing-type USER_MANAGED

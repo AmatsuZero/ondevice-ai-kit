@@ -204,7 +204,7 @@ python3 scripts/copyright_headers.py --apply   # 自动补齐全部 SDK 源码
    | `ODAI_SIGNING_KEY` | ASCII-armored GPG 私钥全文，CI 以内存密钥签名 |
    | `ODAI_SIGNING_PASSWORD` | 该私钥口令 |
    | `ODAI_SIGNING_KEY_ID` | 可选，密钥 Key ID |
-   | `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` | Central Portal User Token（上传阶段用，链路尚未实现） |
+   | `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` | Central Portal User Token（bundle 上传用） |
 
 ### 换机器后如何继续签名
 
@@ -215,9 +215,18 @@ CI 签名只使用 GitHub Secrets 中的内存密钥，**不依赖本机是否�
 
 更省心的长期做法是把签名密钥的生成与托管放到 GitHub Actions（生成后直接写入 Secrets 并上传公钥），本机不持有私钥；该方案尚未实现。
 
-### 当前边界
+### 上传到 Central Portal
 
-`public-release-candidate` 工作流只构建、签名、校验并上传候选 Artifact，执行 `tools/central_artifact_check.py <staging> --require-signature` 与逐个 `gpg --verify`；Central Portal 的 bundle 上传链路尚未实现，因此不会自动发布到 Maven Central。完整操作步骤见 [公开发布指南](docs/release/public-maven-central.md)。
+`public-release-candidate` 工作流默认只构建、签名、校验并上传候选 Artifact（执行 `tools/central_artifact_check.py <staging> --require-signature` 与逐个 `gpg --verify`），不会上传 Central。手动运行时勾选 `upload_to_central` 才会上传已校验的 bundle：
+
+```sh
+python3 scripts/publish-central-bundle.py build/public-maven-staging/<version> --dry-run
+python3 scripts/publish-central-bundle.py build/public-maven-staging/<version> --publishing-type USER_MANAGED
+```
+
+脚本会把 staging 打包为 zip（排除 `maven-metadata*` / `staging-manifest.json` / `.asc` 校验和等 Central 不接受的文件），用 `ODAI_CENTRAL_USERNAME` / `ODAI_CENTRAL_PASSWORD` 调 Central Publisher API 上传并轮询到 `VALIDATED`，然后把 deploymentId 落盘到 `build/central-bundle/`（不含凭据）。**默认 `USER_MANAGED` 仍需人工在 Portal 点 Publish 才真正同步到 Maven Central；已发布版本不可删除或修改。** 若上传响应丢失，可用 `--deployment-id <uuid>` 只轮询、不重复上传。
+
+截至 2026-12-24，尚未对真实 Central 执行过上传；完整操作步骤见 [公开发布指南](docs/release/public-maven-central.md)。
 
 ## Copyright 与新建文件自动头注释
 
