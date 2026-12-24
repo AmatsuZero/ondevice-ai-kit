@@ -1,3 +1,7 @@
+## GitLab Pages：`make docs` 绕过发布脚本的 Android SDK 自动探测 — 2026-12-24
+
+症状：GitLab `main` pipeline 的 `pages` 作业在 `make docs` 配置 `:demo:androidApp` 时失败：`SDK location not found. Define a valid SDK location with an ANDROID_HOME environment variable`。确认 `publish-kmp-nexus` 能自动找到 Android SDK，而 `pages` 直接调用 `scripts/gradle-local.py`；该入口此前只补全 JDK 与代理，没有像发布脚本一样设置 Android SDK 环境。恢复：`gradle-local.py` 在 `ANDROID_HOME` 与 `ANDROID_SDK_ROOT` 均未设置时，按发布脚本相同候选路径选择含 `platforms` 的 SDK 并同时写入两个变量；修复后重新触发 GitLab Pages。边界：只补全本地执行环境，不修改 Gradle 构建、Runner 配置或 SDK 契约。证据：GitLab job `43013` trace 与 `scripts/gradle-local.py`。
+
 ## CMP Android 多模态共享 picker 的暂存文件生命周期 — 2026-12-24
 
 症状：视频理解页通过系统 picker 选择视频后偶发 `INVALID_INPUT: unable to read selected input`。确认原因是图片理解与视频理解共享 `multimodalPicker`，但视频结果的临时文件只等待 `multimodalHost.awaitImports()`，没有等待实际的 `videoUnderstandingHost`，`copy.close()` 会在导入竞争前删除文件。恢复：picker 回调记录本次目标是图像还是视频，等待对应 Host 的导入完成后再释放暂存副本；`MultimodalHost.close()` 同时显式取消在途导入 Job。TECNO KM9 真机重新选择 `w6-yuv-clip-01.mp4` 后输入名正常显示且无 `INVALID_INPUT`。证据：Copilot 独立审查、提交 `9ab102b1` 和当时真机 UI 记录。
