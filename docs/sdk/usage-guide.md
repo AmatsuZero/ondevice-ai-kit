@@ -378,7 +378,7 @@ suspend fun transformVoice(context: OnDeviceAIContext, inputWavPath: String, out
 - **身份与活体（`IdentityClient`）**：默认保持 `calibrationState == IdentityCalibrationState.UNVERIFIED`；仅在显式注册已校准的 `IdentityBackendProvider`（`calibrationState == CALIBRATED`）后才允许 `verify(...)`，未校准后端会被严格拒绝，绝不伪造分数。未注册 provider 时 `isAvailable()` 为 `false`；即使诊断型 provider 报告 `AVAILABLE`，CMP 在 `UNVERIFIED` 状态下也不会显示为可体验。
 - **CMP Host**：默认 Android/iOS CMP 会创建 `MultimodalViewModel`、`IdentityViewModel` 和对应的 `MultimodalClient`/`IdentityClient`，并注入空 provider 列表；只有显式构建可选后端时才追加 provider。页面状态以客户端的 `isAvailable()`、`listBackends()` 和 `unavailableReason` 为准。
 
-从 `0.5.0-SNAPSHOT` 起，CMP 的图像理解、视频理解和身份与活体页面不再用冻结预览替代 SDK 客户端：
+从 `0.5.0` 起，CMP 的图像理解、视频理解和身份与活体页面不再用冻结预览替代 SDK 客户端：
 
 - 默认构建保留全部能力页；空后端显示 `BACKEND_NOT_LINKED`，生成与核验入口保持不可用，不显示伪 `READY`。
 - Android 可在显式构建中通过 `-PenableLiteRtLm=true` 注册 LiteRT-LM 多模态适配器，通过 `-PenableOpenCvIdentity=true` 注册 OpenCV 身份适配器；默认构建不包含这些重型依赖。
@@ -658,14 +658,14 @@ bash scripts/verify-kmp-sdk.sh
 ```sh
 # 统一版本号打包全部 24 模块（60 坐标）到 build/nexus-staging/<ver>，
 # 校验正式版零 -SNAPSHOT 泄漏并从 staging 仓库运行独立消费工程
-bash scripts/publish-kmp-nexus.sh --version 0.5.0-SNAPSHOT --dry-run
+bash scripts/publish-kmp-nexus.sh --version 0.5.0 --dry-run
 ```
 
 ### 6.3 视频后端查询迁移与发布
 
 从仍返回 `List<VideoBackendDescriptor>` 的版本升级时（例如 Android 快照 `0.4.0-20261223.105145-5`），`VideoSuperResolutionClient.listBackends()` 改为返回 `List<CapabilityBackendInfo>`。读取 `supportedScaleFactors` 或 `supportedAudioPolicies` 的调用改用 `listBackendDescriptors()`。仅查看可用性时可继续调用 `listBackends()`，直接读取 `CapabilityBackendInfo` 属性。客户端须随 SDK 更新重新编译。
 
-`0.5.0-SNAPSHOT` 用于滚动联调。它包含 CMP 多模态与身份页面的统一 SDK 接线和本轮真机验证结果。使用者刷新依赖前应同步迁移源码。正式发布使用新的版本号，并在发布说明中记录迁移步骤。已发布正式版本不可覆盖。上传后对该版本重跑 6.4 的独立消费验证。
+`0.5.0` 是内部正式版，包含 CMP 多模态与身份页面的统一 SDK 接线、统一能力协议、iOS 实时超分下沉和本轮双端回归结果。使用者刷新依赖前应同步迁移源码；已发布正式版本不可覆盖。上传后对该版本重跑 6.4 的独立消费验证。
 
 GitLab `main` 流水线提供手动 `publish-kmp-nexus` 作业，启动时传入 `ODAI_SDK_VERSION`，由 CI 注入 hosted 仓库地址和受保护的上传凭据。
 
@@ -673,7 +673,7 @@ GitLab `main` 流水线提供手动 `publish-kmp-nexus` 作业，启动时传入
 # 仓库地址与上传凭据必须由运行环境通过环境变量注入；不要写入仓库、文档或命令历史。
 # Release 使用 ODAI_PUBLISH_REPO_URL；SNAPSHOT 使用 ODAI_PUBLISH_SNAPSHOT_REPO_URL。
 
-bash scripts/publish-kmp-nexus.sh --version 0.5.0-SNAPSHOT --upload
+bash scripts/publish-kmp-nexus.sh --version 0.5.0 --upload
 
 # 将 release_version 设为已批准且尚未发布的正式版本号
 bash scripts/publish-kmp-nexus.sh --version "${release_version:?set the approved release version}" --upload
@@ -684,7 +684,7 @@ bash scripts/publish-kmp-nexus.sh --version "${release_version:?set the approved
 ```sh
 # 内部 Nexus：由运行环境注入只读仓库地址。
 ODAI_MAVEN_CONSUMER_URL="$INTERNAL_CONSUMER_URL" bash scripts/verify-kmp-consumer.sh \
-  -PodaiSdkVersion=0.5.0-SNAPSHOT --refresh-dependencies
+  -PodaiSdkVersion=0.5.0 --refresh-dependencies
 
 # 只从 Maven Central 解析 io.ondeviceai 正式版。
 ODAI_MAVEN_CONSUMER_URL=https://repo.maven.apache.org/maven2 bash scripts/verify-kmp-consumer.sh \

@@ -1,6 +1,6 @@
 # OnDevice AI Kit — KMP SDK API 参考手册
 
-> 对应当前仓库源码（本地候选版本 `0.5.0-SNAPSHOT`，Maven Group `io.ondeviceai`）。签名以 `kmp/*/src/commonMain` 为准。
+> 对应当前仓库源码（本地候选版本 `0.5.0`，Maven Group `io.ondeviceai`）。签名以 `kmp/*/src/commonMain` 为准。
 
 ---
 
