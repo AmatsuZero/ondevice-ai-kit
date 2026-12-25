@@ -1,6 +1,8 @@
-# OnDevice AI Kit KMP SDK `0.5.0` 内部正式版发布记录 · 2026-12-25
+# OnDevice AI Kit KMP SDK `0.5.0` 候选上传与正式发布暂停记录 · 2026-12-25
 
-本记录对应 KMP SDK `io.ondeviceai:kmp-*` 内部正式版 **`0.5.0`** 的固定候选、CI 发布、匿名回读与发布边界。结论只覆盖本次内部 `maven-ugreenhome-release` 发布；不包含 `v0.5.0` tag、Maven Central、外部商业分发或生产能力验收。
+> **状态更新（2026-12-25）：正式发布暂停，`main` 保持 `0.5.0-SNAPSHOT`。** 用户随后明确要求“先不打正式包，保持 snapshot”。此前按授权发生的内部 `0.5.0` 上传保留为不可撤回候选事实；`v0.5.0` tag、Maven Central 和正式发布宣布均未执行。
+
+本记录对应 KMP SDK `io.ondeviceai:kmp-*` **`0.5.0` 候选**的固定候选、CI 上传、匿名回读与暂停边界。它记录的是内部候选上传，不构成正式发布完成、tag 授权或生产能力验收。
 
 ## 1. 固定候选与合入
 
@@ -10,7 +12,7 @@
 | 候选 tree SHA | `cccada6e08409863e449774d143a5176e725ff81` |
 | GitLab MR | !13，`release/kmp-sdk-0.5.0` → `main` |
 | GitLab main 合并提交 | `4a9d10f86103f28860749d208e3a8c79269f8e32` |
-| 发布版本 / 范围 | `0.5.0`；24 模块 / 60 Maven 坐标 / 8 个 Apple CBridge 归档 |
+| 候选版本 / 范围 | `0.5.0`；24 模块 / 60 Maven 坐标 / 8 个 Apple CBridge 归档 |
 
 候选变更包含：版本与文档对齐、`0.5.0` 发布清单、Apache-2.0/CuNNy LGPL 口径修正、60 个 `-notices.zip` 伴随通知包及逐坐标 POM 属性/字节校验。0.2.0 历史清单未被改写。
 
@@ -78,9 +80,17 @@
 
 ## 6. 已知限制与仍未关闭的发布门
 
+- 正式发布已暂停，`main` 保持 `0.5.0-SNAPSHOT`；内部 `0.5.0` 候选上传不可撤回，但不得当作正式发布完成。
 - `v0.5.0` Git tag **未创建、未推送**；需用户另行明确确认。
 - Maven Central 公开版 **未执行**；仍需单独候选、namespace/签名/Portal/公开消费者流程，并另行完成 CuNNy LGPL 外部分发法务评审。
 - 默认 CMP 空 provider 时显示 `BACKEND_NOT_LINKED`，不表示后端已接入；`IdentityClient` 保持 `UNVERIFIED`，不代表身份或 PAD 生产验收。
 - 生产身份阈值、多人 FAR/FRR、PAD、自然画质、长时资源/能耗、最低系统实体机（iOS 15 / iOS 26.x / Android API 26）、Android 真实视频理解后端和跨设备矩阵仍未验收。
 - 本轮候选执行时 Android `adb devices -l` 为空；未新增 Android 真机验收声明。iOS 设备证据仅为交接中的单机真机与模拟器范围，不扩大为生产验收。
-- 发布记录提交属于文档更新；不改变 `0.5.0` 已上传制品字节，也不改变固定候选 `a423a6d4…` 的验证边界。
+- 本记录提交属于文档更新；不改变此前已上传的内部 `0.5.0` 制品字节，也不改变固定候选 `a423a6d4…` 的验证边界。
+
+## 7. 正式发布暂停（2026-12-25）
+
+- 用户明确指示：“先不打正式包，保持 snapshot”。
+- 当前 `main` 的 Gradle 默认版本、KMP/Android 消费者默认版本、README、SDK 文档和 `THIRD_PARTY_NOTICES.md` 已恢复为 `0.5.0-SNAPSHOT`。
+- 不创建或推送 `v0.5.0` tag；不上传 Maven Central；不把此前内部候选上传写成正式发布完成。
+- 如未来恢复正式发布，需重新确认版本号、候选、审批与外部发布范围。

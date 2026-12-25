@@ -1,4 +1,4 @@
-# Third-Party Notices — OnDevice AI Kit KMP SDK (`0.5.0`)
+# Third-Party Notices — OnDevice AI Kit KMP SDK (`0.5.0-SNAPSHOT`)
 
 This document records the project license, all third-party runtime dependencies, and all embedded third-party assets shipped by the **24-module / 60-coordinate zero-Swift-glue KMP SDK** (`io.ondeviceai:kmp-*` and its 12 Android backing modules).
 
@@ -16,7 +16,7 @@ This document records the project license, all third-party runtime dependencies,
 - **8 Apple static CBridge archives** (embedded inside `iosarm64` / `iossimulatorarm64` `.klib`s):
   - `libODAIKitCoreCBridge.a`, `libODAIKitVideoCBridge.a`, `libODAIKitVideoCuNNyCBridge.a`, `libODAIKitRealtimeSRCBridge.a`, `libODAIKitFaceCBridge.a`, `libODAIKitSpeechCBridge.a`, `libODAIKitVoiceEffectsCBridge.a`, `libODAIKitIdentityCBridge.a`
 
-**Explicitly NOT included in the `0.5.0` KMP SDK artifacts**: Sherpa ONNX / ONNX Runtime (`backend-sherpa-asr`, opt-in `kmp-speech-sherpa`), OpenCV (`apple-opencv`, `backend-opencv-identity`, opt-in `kmp-identity-opencv`), Apple MLX VLM (`apple-mlx`), Google LiteRT-LM (`backend-litertlm`, opt-in `kmp-multimodal-litertlm`), WeMM-Video-2B / `llama.cpp`, and all AI model weight files. Those optional/experimental modules remain outside the 24-module KMP SDK release and carry their own notices when separately enabled.
+**Explicitly NOT included in the `0.5.0-SNAPSHOT` KMP SDK artifacts**: Sherpa ONNX / ONNX Runtime (`backend-sherpa-asr`, opt-in `kmp-speech-sherpa`), OpenCV (`apple-opencv`, `backend-opencv-identity`, opt-in `kmp-identity-opencv`), Apple MLX VLM (`apple-mlx`), Google LiteRT-LM (`backend-litertlm`, opt-in `kmp-multimodal-litertlm`), WeMM-Video-2B / `llama.cpp`, and all AI model weight files. Those optional/experimental modules remain outside the 24-module KMP SDK release and carry their own notices when separately enabled.
 
 ---
 
