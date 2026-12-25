@@ -110,11 +110,15 @@ fun createIosVoiceEffectsViewModel(
 fun createIosMultimodalViewModel(
     resolveInputPath: (String) -> String?,
     supportsVideo: Boolean,
+    onInputAcquired: (String) -> Unit = {},
+    onInputReleased: (String) -> Unit = {},
 ): MultimodalViewModel = MultimodalViewModel(
     client = MultimodalClient(emptyList()),
     resolveInputPath = resolveInputPath,
     capabilityId = if (supportsVideo) DemoCapabilityId.VIDEO_UNDERSTANDING else DemoCapabilityId.IMAGE_UNDERSTANDING,
     supportsVideo = supportsVideo,
+    onInputAcquired = onInputAcquired,
+    onInputReleased = onInputReleased,
 )
 
 fun createIosIdentityViewModel(): IdentityViewModel =

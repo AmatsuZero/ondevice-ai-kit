@@ -13,6 +13,7 @@ final class MultimodalInputStore {
   private struct Entry {
     let url: URL
     var selected = true
+    var leases = 0
   }
   private struct CopyOutcome: Sendable {
     let owned: Bool
@@ -180,24 +181,42 @@ final class MultimodalInputStore {
     return entry.url.path
   }
 
-  func remove(reference: String) {
+  func retain(reference: String) -> Bool {
+    guard !closed, var entry = entries[reference], entry.selected else { return false }
+    entry.leases += 1
+    entries[reference] = entry
+    return true
+  }
+
+  @discardableResult
+  func release(reference: String) -> Bool {
+    guard var entry = entries[reference] else { return true }
+    if entry.leases > 0 { entry.leases -= 1 }
+    entries[reference] = entry
+    return collect(reference)
+  }
+
+  @discardableResult
+  func remove(reference: String) -> Bool {
     entries[reference]?.selected = false
-    collect(reference)
+    return collect(reference)
   }
   func close() {
     closed = true
     for worker in inflight.values { worker.cancel() }
-    for reference in Array(entries.keys) { remove(reference: reference) }
+    for reference in Array(entries.keys) { _ = remove(reference: reference) }
     removeEmptyDirectory()
   }
-  private func collect(_ reference: String) {
-    if let entry = entries[reference], !entry.selected {
+  @discardableResult
+  private func collect(_ reference: String) -> Bool {
+    if let entry = entries[reference], !entry.selected, entry.leases == 0 {
       do {
         try FileManager.default.removeItem(at: entry.url)
         entries.removeValue(forKey: reference)
-      } catch { return }
+      } catch { return false }
     }
     removeEmptyDirectory()
+    return entries[reference] == nil
   }
   private func removeEmptyDirectory() {
     if closed && entries.isEmpty && inflight.isEmpty {

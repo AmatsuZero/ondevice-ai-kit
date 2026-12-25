@@ -7,9 +7,16 @@ import sys
 from urllib.parse import urlparse
 root = Path(__file__).resolve().parents[1]
 env = os.environ.copy()
-local_jdk = root / "artifacts/toolchains/jdk-21.0.2.jdk/Contents/Home"
-if "JAVA_HOME" not in env and local_jdk.exists():
-    env["JAVA_HOME"] = str(local_jdk)
+jdk_candidates = (
+    root / "artifacts/toolchains/jdk-21.0.2.jdk/Contents/Home",
+    Path("/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"),
+    Path("/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"),
+)
+if "JAVA_HOME" not in env:
+    for candidate in jdk_candidates:
+        if candidate.is_dir():
+            env["JAVA_HOME"] = str(candidate)
+            break
 if not env.get("ANDROID_HOME") and not env.get("ANDROID_SDK_ROOT"):
     android_candidates = (
         Path.home() / "Library/Android/sdk",

@@ -541,8 +541,12 @@ private fun IdentityCapabilityPage(
     }
     val state = model.state
     LaunchedEffect(model) { model.refreshBackends() }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(state.status, Modifier.testTag("identity-status"), color = MaterialTheme.colorScheme.onSurface)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(state.status, Modifier.weight(1f).testTag("identity-status"), color = MaterialTheme.colorScheme.onSurface)
         TextButton(onClick = model::refreshBackends, enabled = !state.busy, modifier = Modifier.testTag("identity-refresh")) {
             Text("刷新后端")
         }

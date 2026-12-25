@@ -33,16 +33,27 @@ class MultimodalHost(
     override val supportsVideoInput: Boolean get() = videoStore != null && selectVideo != null
     private var selected: String? = null
     private var selectedStore: MultimodalInputStore = store
+    private val storeByRef = mutableMapOf<String, MultimodalInputStore>()
     val model: MultimodalViewModel
 
     init {
         model = MultimodalViewModel(
             client = client,
-            resolveInputPath = { reference -> selectedStore.filePath(reference) },
+            resolveInputPath = { reference -> (storeByRef[reference] ?: selectedStore).filePath(reference) },
             capabilityId = capabilityId,
             supportsVideo = supportsVideoInput,
             mainDispatcher = mainDispatcher,
             workDispatcher = workDispatcher,
+            onInputAcquired = { reference ->
+                val owner = storeByRef[reference] ?: selectedStore
+                check(owner.retain(reference)) { "Input unavailable" }
+            },
+            onInputReleased = { reference ->
+                val owner = storeByRef[reference] ?: selectedStore
+                if (owner.releaseReference(reference) && reference != selected) {
+                    storeByRef.remove(reference)
+                }
+            },
         )
     }
     private var pickerGeneration = 0L
@@ -80,10 +91,11 @@ class MultimodalHost(
                             .onSuccess { token ->
                                 val prev = selected
                                 val prevStore = selectedStore
+                                storeByRef[token] = target
                                 selected = token
                                 selectedStore = target
                                 if (video) model.selectVideo(token, source.name) else model.selectImage(token, source.name)
-                                prev?.let(prevStore::remove)
+                                prev?.let { if (prevStore.remove(it)) storeByRef.remove(it) }
                             }
                             .onFailure { if (!closed && !model.state.closed) model.inputFailed() }
                     } else {
@@ -96,10 +108,11 @@ class MultimodalHost(
                                 else {
                                     val prev = selected
                                     val prevStore = selectedStore
+                                    storeByRef[token] = target
                                     selected = token
                                     selectedStore = target
                                     if (video) model.selectVideo(token, source.name) else model.selectImage(token, source.name)
-                                    prev?.let(prevStore::remove)
+                                    prev?.let { if (prevStore.remove(it)) storeByRef.remove(it) }
                                 }
                             } catch (error: CancellationException) {
                                 throw error
@@ -112,7 +125,10 @@ class MultimodalHost(
                     }
                 }
             }, {
-                if (pendingPicker == ticket) pendingPicker = null
+                if (pendingPicker == ticket) {
+                    pendingPicker = null
+                    if (!closed && !model.state.closed) model.inputFailed()
+                }
             })
         } catch (_: Exception) {
             if (pendingPicker == ticket) pendingPicker = null
@@ -123,7 +139,10 @@ class MultimodalHost(
     override fun clearImageFile() {
         pickerGeneration++
         pendingPicker = null
-        selected?.let(selectedStore::remove)
+        selected?.let { ref ->
+            val owner = storeByRef[ref] ?: selectedStore
+            if (owner.remove(ref)) storeByRef.remove(ref)
+        }
         selected = null
         if (model.state.inputKind == MultimodalInputKind.VIDEO) {
             model.selectVideo(null, null)
@@ -135,7 +154,7 @@ class MultimodalHost(
     fun onForeground() {
         if (closed) return
         foreground = true
-        model.refreshBackends()
+        if (!model.state.refreshing && model.state.controlsEnabled) model.refreshBackends()
     }
     fun background(preservePicker: Boolean = false) {
         foreground = false
@@ -150,7 +169,10 @@ class MultimodalHost(
         pendingPicker = null
         imports.toList().forEach(Job::cancel)
         model.close()
-        selected?.let(selectedStore::remove)
+        selected?.let { ref ->
+            val owner = storeByRef[ref] ?: selectedStore
+            if (owner.remove(ref)) storeByRef.remove(ref)
+        }
         selected = null
         store.close()
         videoStore?.close()

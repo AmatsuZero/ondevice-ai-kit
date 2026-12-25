@@ -34,7 +34,11 @@ fun MultimodalScreen(
         if (videoOnlyInput || state.inputKind == MultimodalInputKind.VIDEO) "视频理解 · 实验性单视频" else "图像理解 · 单图",
         style = MaterialTheme.typography.titleMedium,
     )
-    TextButton(onClick = model::refreshBackends, modifier = Modifier.testTag("multimodal-refresh")) {
+    TextButton(
+        onClick = model::refreshBackends,
+        enabled = state.controlsEnabled && !state.refreshing,
+        modifier = Modifier.testTag("multimodal-refresh"),
+    ) {
         Text("刷新后端")
     }
     state.queryFailure?.let {
@@ -42,19 +46,47 @@ fun MultimodalScreen(
     }
     Text(state.inputDisplayName ?: "尚未选择输入", Modifier.testTag("multimodal-input"))
     if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!videoOnlyInput) TextButton(onClick = actions::selectImageFile, modifier = Modifier.testTag("multimodal-select-input")) {
+        if (!videoOnlyInput) TextButton(
+            onClick = actions::selectImageFile,
+            enabled = state.controlsEnabled,
+            modifier = Modifier.testTag("multimodal-select-input"),
+        ) {
             Text("选择图片")
         }
         if (allowVideoInput && actions is MultimodalVideoDemoActions && actions.supportsVideoInput) {
-            TextButton(onClick = actions::selectVideoFile, modifier = Modifier.testTag("multimodal-select-video")) {
+            TextButton(
+                onClick = actions::selectVideoFile,
+                enabled = state.controlsEnabled,
+                modifier = Modifier.testTag("multimodal-select-video"),
+            ) {
                 Text("选择视频")
             }
         }
-        TextButton(onClick = actions::clearImageFile, enabled = state.inputReference != null) { Text("清除输入") }
+        TextButton(
+            onClick = actions::clearImageFile,
+            enabled = state.controlsEnabled && state.inputReference != null,
+        ) { Text("清除输入") }
     }
-    OutlinedTextField(state.prompt, model::updatePrompt, label = { Text("Prompt") }, modifier = Modifier.fillMaxWidth())
-    Button(onClick = model::generate, enabled = state.canGenerate, modifier = Modifier.testTag("multimodal-generate")) {
-        Text("生成")
+    OutlinedTextField(
+        state.prompt,
+        model::updatePrompt,
+        label = { Text("Prompt") },
+        enabled = state.controlsEnabled,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = model::generate, enabled = state.canGenerate, modifier = Modifier.testTag("multimodal-generate")) {
+            Text("生成")
+        }
+        if (state.phase == MultimodalPhase.RUNNING || state.phase == MultimodalPhase.CANCELLING) {
+            TextButton(
+                onClick = model::cancel,
+                enabled = state.phase == MultimodalPhase.RUNNING,
+                modifier = Modifier.testTag("multimodal-cancel"),
+            ) {
+                Text(if (state.phase == MultimodalPhase.CANCELLING) "取消中…" else "取消生成")
+            }
+        }
     }
     state.failure?.let {
         Text("${it.code} · ${it.detail ?: ""}", Modifier.testTag("multimodal-failure"), color = MaterialTheme.colorScheme.error)

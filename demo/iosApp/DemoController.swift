@@ -78,8 +78,8 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         #if ODAI_VIDEO_DEMO
         Task { @MainActor [weak self] in self?.videoHost?.background() }
         #endif
-        multimodalHost?.background(preservePicker: false)
-        videoUnderstandingHost?.background(preservePicker: false)
+        multimodalHost?.background(preservePicker: multimodalHost?.isPresentingPicker == true)
+        videoUnderstandingHost?.background(preservePicker: videoUnderstandingHost?.isPresentingPicker == true)
     }
 
     @objc private func foreground() {
@@ -89,7 +89,7 @@ final class DemoController: NSObject, ObservableObject, @preconcurrency DemoActi
         #if ODAI_SPEECH_DEMO
         Task { @MainActor [weak self] in self?.speechHost?.onForeground() }
         #endif
-        identityModel.refreshBackends()
+        if !identityModel.state.busy { identityModel.refreshBackends() }
         multimodalHost?.onForeground()
         videoUnderstandingHost?.onForeground()
         if AVCaptureDevice.authorizationStatus(for: .video) == .authorized { cameraPermissionDenied = false }

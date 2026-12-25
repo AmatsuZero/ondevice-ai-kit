@@ -10,11 +10,19 @@ import ODAIKitDemo
 @MainActor
 final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions {
   var supportsVideoInput: Bool { videoStore != nil && videoPicker != nil }
+  var isPresentingPicker: Bool {
+    pendingPicker != nil ||
+      imagePickerController?.isPresenting == true ||
+      videoPickerController?.isPresenting == true
+  }
   private let store: MultimodalInputStore
   private let videoStore: MultimodalInputStore?
   private let videoPicker: ((@escaping (URL?) -> Void) throws -> Void)?
   private let picker: (@escaping (URL?) -> Void) throws -> Void
+  private let imagePickerController: MultimodalFilePicker?
+  private let videoPickerController: MultimodalFilePicker?
   private var selectedStore: MultimodalInputStore
+  private var storeByRef: [String: MultimodalInputStore] = [:]
   private var selected: String?
   private var pickerGeneration = 0
   private var pendingPicker: Int?
@@ -29,15 +37,30 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
   private(set) lazy var model: MultimodalViewModel =
     MainViewControllerKt.createIosMultimodalViewModel(
       resolveInputPath: { [weak self] reference in
-        self?.selectedStore.path(for: reference)
+        guard let self else { return nil }
+        return (self.storeByRef[reference] ?? self.selectedStore).path(for: reference)
       },
-      supportsVideo: supportsVideoInput
+      supportsVideo: supportsVideoInput,
+      onInputAcquired: { [weak self] reference in
+        guard let self else { return }
+        let owner = self.storeByRef[reference] ?? self.selectedStore
+        _ = owner.retain(reference: reference)
+      },
+      onInputReleased: { [weak self] reference in
+        guard let self else { return }
+        let owner = self.storeByRef[reference] ?? self.selectedStore
+        if owner.release(reference: reference) && reference != self.selected {
+          self.storeByRef.removeValue(forKey: reference)
+        }
+      }
     )
 
   init(
     store: MultimodalInputStore,
     videoStore: MultimodalInputStore? = nil,
     videoPicker: ((@escaping (URL?) -> Void) throws -> Void)? = nil,
+    imagePickerController: MultimodalFilePicker? = nil,
+    videoPickerController: MultimodalFilePicker? = nil,
     importInput: @escaping @MainActor (MultimodalInputStore, URL) throws -> Task<String, Error> = {
       try $0.startImport(from: $1)
     },
@@ -47,6 +70,8 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
     self.selectedStore = store
     self.videoStore = videoStore
     self.videoPicker = videoPicker
+    self.imagePickerController = imagePickerController
+    self.videoPickerController = videoPickerController
     self.picker = picker
     self.importInput = importInput
     super.init()
@@ -54,7 +79,11 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
 
   static func make() throws -> MultimodalHost {
     let picker = MultimodalFilePicker()
-    return try MultimodalHost(store: MultimodalInputStore(), picker: { picker.present(reply: $0) })
+    return try MultimodalHost(
+      store: MultimodalInputStore(),
+      imagePickerController: picker,
+      picker: { picker.present(reply: $0) }
+    )
   }
 
   static func makeVideo() throws -> MultimodalHost {
@@ -64,6 +93,8 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
       store: inputs,
       videoStore: inputs,
       videoPicker: { picker.presentVideo(reply: $0) },
+      imagePickerController: picker,
+      videoPickerController: picker,
       picker: { picker.present(reply: $0) }
     )
   }
@@ -126,6 +157,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
           self.preserveImportOnNextBackground = false
           let previous = self.selected
           let previousStore = self.selectedStore
+          self.storeByRef[token] = target
           self.selected = token
           self.selectedStore = target
           if video {
@@ -133,7 +165,9 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
           } else {
             self.model.selectImage(reference: token, displayName: source.lastPathComponent)
           }
-          if let previous { previousStore.remove(reference: previous) }
+          if let previous, previousStore.remove(reference: previous) {
+            self.storeByRef.removeValue(forKey: previous)
+          }
         } catch {
           self?.preserveImportOnNextBackground = false
           guard let self, self.importGeneration == ticket, !self.closed,
@@ -171,7 +205,10 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
     } else {
       model.selectImage(reference: nil, displayName: nil)
     }
-    if let selected { selectedStore.remove(reference: selected) }
+    if let selected {
+      let owner = storeByRef[selected] ?? selectedStore
+      if owner.remove(reference: selected) { storeByRef.removeValue(forKey: selected) }
+    }
     selected = nil
   }
 
@@ -197,7 +234,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
   func onForeground() {
     guard !closed else { return }
     foreground = true
-    model.refreshBackends()
+    if !model.state.refreshing && model.state.controlsEnabled { model.refreshBackends() }
   }
 
   func close() {
@@ -205,6 +242,8 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
       closed = true
       pendingPicker = nil
       cancelImport()
+      imagePickerController?.close()
+      if videoPickerController !== imagePickerController { videoPickerController?.close() }
       model.close()
       store.close()
       videoStore?.close()
