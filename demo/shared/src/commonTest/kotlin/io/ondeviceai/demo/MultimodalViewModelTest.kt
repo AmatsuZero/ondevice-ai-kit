@@ -16,6 +16,7 @@ import io.ondeviceai.kmp.multimodal.MultimodalModelIdentity
 import io.ondeviceai.kmp.multimodal.MultimodalTextPayload
 import io.ondeviceai.kmp.multimodal.MultimodalTextUpdate
 import io.ondeviceai.kmp.multimodal.MultimodalVideoRequest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -150,5 +151,66 @@ class MultimodalViewModelTest {
         val status = multimodalCapabilityStatus(state)
         assertEquals(DemoCapabilityAvailabilityKind.MISSING_MODEL, status.kind)
         assertEquals(UnavailableReason.MISSING_ASSETS.name, status.detail)
+    }
+
+    @Test
+    fun videoViewModelDefaultsToVideoPromptAndReleasesInputOnCancel() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var acquired = 0
+        var released = 0
+        val backend = object : MultimodalBackendProvider {
+            override val backendId = "fake.video.vlm"
+            override val engineFamily = "fake"
+            override val kind = CapabilityProviderKind.MODEL
+            override val supportsVideo = true
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = engineFamily,
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                requiresModelAssets = true,
+            )
+            override suspend fun generateImage(
+                request: MultimodalImageRequest,
+                onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+            ) = MultimodalTextPayload("img", MultimodalModelIdentity("vlm", "r1", "rt1"))
+            override suspend fun generateVideo(
+                request: MultimodalVideoRequest,
+                onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+            ): MultimodalTextPayload {
+                started.complete(Unit)
+                gate.await()
+                return MultimodalTextPayload("vid", MultimodalModelIdentity("vlm", "r1", "rt1"))
+            }
+            override suspend fun close() = Unit
+        }
+        val vm = MultimodalViewModel(
+            client = MultimodalClient(listOf(backend)),
+            resolveInputPath = { "/tmp/clip.mp4" },
+            capabilityId = DemoCapabilityId.VIDEO_UNDERSTANDING,
+            supportsVideo = true,
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+            onInputAcquired = { acquired++ },
+            onInputReleased = { released++ },
+        )
+        assertEquals("Describe this video.", vm.state.prompt)
+        vm.refreshBackends()
+        advanceUntilIdle()
+        vm.selectVideo("vid-1", "clip.mp4")
+        vm.generate()
+        testScheduler.runCurrent()
+        assertEquals(1, acquired)
+        assertEquals(0, released)
+        assertTrue(started.isCompleted)
+
+        vm.cancel()
+        advanceUntilIdle()
+        assertEquals(1, released)
+        assertEquals(MultimodalPhase.CANCELLED, vm.state.phase)
+        vm.close()
+        advanceUntilIdle()
     }
 }

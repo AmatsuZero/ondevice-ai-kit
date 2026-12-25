@@ -221,7 +221,8 @@ final class UnifiedDemoIOSBindings: NSObject, @preconcurrency UnifiedDemoBinding
             (videoModel?.state.controlsEnabled ?? true) &&
             (videoModel?.state.pendingReleases ?? 0) == 0 &&
             (multimodalModel?.state.controlsEnabled ?? true) &&
-            (videoUnderstandingModel?.state.controlsEnabled ?? true)
+            (videoUnderstandingModel?.state.controlsEnabled ?? true) &&
+            controller.identityModel.navigationIdle
     }
 
     func retryCleanup() {

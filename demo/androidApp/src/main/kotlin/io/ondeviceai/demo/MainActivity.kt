@@ -580,6 +580,7 @@ class MainActivity : ComponentActivity(), DemoActions {
             try {
                 if (id == DemoCapabilityId.FILE_SUPER_RESOLUTION) { videoImport?.cancelAndJoin(); videoHost.model.setImporting(false) }
                 if (id == DemoCapabilityId.IMAGE_UNDERSTANDING) { multimodalImport?.cancelAndJoin(); multimodalHost?.awaitImports() }
+                if (id == DemoCapabilityId.VIDEO_UNDERSTANDING) { multimodalImport?.cancelAndJoin(); videoUnderstandingHost?.awaitImports() }
             } finally {
                 unifiedCleaning = false
             }
@@ -617,16 +618,15 @@ class MainActivity : ComponentActivity(), DemoActions {
                 override fun cancel() { videoImport?.cancel() }
             }
         }
-        DemoCapabilityId.IMAGE_UNDERSTANDING -> multimodalHost?.let { host ->
+        DemoCapabilityId.IMAGE_UNDERSTANDING -> multimodalHost?.takeIf { it.supportsModelSetup }?.let { host ->
             object : UnifiedDemoModelActions {
                 override val status get() = host.modelSetupStatus ?: when {
-                    !host.supportsModelSetup -> "当前构建未提供模型导入"
                     host.model.state.refreshing -> "正在检查本地模型…"
                     host.model.state.available -> "模型已安装，可返回能力页体验或重新导入"
                     else -> "尚未导入模型，可准备本机模型包"
                 }
                 override val busy get() = host.modelSetupBusy
-                override val canPrepare get() = host.supportsModelSetup && !host.modelSetupBusy
+                override val canPrepare get() = !host.modelSetupBusy
                 override fun prepare() = host.selectModelBundle()
                 override fun cancel() = host.cancelModelSetup()
             }
@@ -635,7 +635,7 @@ class MainActivity : ComponentActivity(), DemoActions {
             object : UnifiedDemoModelActions {
                 override val status get() = runtime.status
                 override val busy get() = runtime.busy
-                override val canPrepare get() = !runtime.modelReady && !runtime.busy
+                override val canPrepare get() = !runtime.backendReady && !runtime.busy
                 override fun prepare() = runtime.importModels()
                 override fun cancel() = Unit
             }
@@ -849,7 +849,7 @@ class MainActivity : ComponentActivity(), DemoActions {
         speechHostState?.onForeground()
         multimodalHost?.onForeground()
         videoUnderstandingHost?.onForeground()
-        identityModel.refreshBackends()
+        if (!identityModel.state.busy) identityModel.refreshBackends()
     }
 
     override fun onStop() {

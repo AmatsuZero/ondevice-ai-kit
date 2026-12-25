@@ -106,7 +106,21 @@ class MultimodalInputStore(private val directory: File, private val maxBytes: Lo
         }
     }
 
-    fun remove(reference: String) = synchronized(lock) {
+    fun retain(reference: String): Boolean = synchronized(lock) {
+        if (closed) return@synchronized false
+        val entry = entries[reference] ?: return@synchronized false
+        if (!entry.selected) return@synchronized false
+        entry.leases++
+        true
+    }
+
+    fun releaseReference(reference: String): Boolean = synchronized(lock) {
+        val entry = entries[reference] ?: return@synchronized true
+        if (entry.leases > 0) entry.leases--
+        reclaim(reference)
+    }
+
+    fun remove(reference: String): Boolean = synchronized(lock) {
         entries[reference]?.selected = false
         reclaim(reference)
     }
@@ -118,7 +132,7 @@ class MultimodalInputStore(private val directory: File, private val maxBytes: Lo
         removeEmptyDirectory()
     }
 
-    private fun reclaim(reference: String) {
+    private fun reclaim(reference: String): Boolean {
         val entry = entries[reference]
         if (entry != null && !entry.selected && entry.leases == 0) {
             try {
@@ -126,9 +140,11 @@ class MultimodalInputStore(private val directory: File, private val maxBytes: Lo
                 entries.remove(reference)
             } catch (_: IOException) {
                 // Retain ownership so repeated close/remove can retry cleanup.
+                return false
             }
         }
         removeEmptyDirectory()
+        return reference !in entries
     }
 
     private fun removeEmptyDirectory() {

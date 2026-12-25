@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -84,9 +85,16 @@ class MultimodalViewModel(
     val supportsVideo: Boolean = false,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val onInputAcquired: ((String) -> Unit)? = null,
+    private val onInputReleased: ((String) -> Unit)? = null,
 ) {
     var onTerminal: DemoTerminalObserver? = null
-    var state by mutableStateOf(MultimodalState(videoSupported = supportsVideo))
+    var state by mutableStateOf(
+        MultimodalState(
+            prompt = if (supportsVideo) "Describe this video." else "Describe this image.",
+            videoSupported = supportsVideo,
+        ),
+    )
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
@@ -196,6 +204,12 @@ class MultimodalViewModel(
         val ticket = ++generation
         val kind = state.inputKind
         val preference = state.preference
+        try {
+            onInputAcquired?.invoke(input)
+        } catch (_: Throwable) {
+            failInput("输入已失效，请重新选择")
+            return
+        }
         state = state.copy(
             phase = MultimodalPhase.RUNNING,
             outputText = null,
@@ -240,6 +254,10 @@ class MultimodalViewModel(
                     activeJob = null
                     terminal(DemoRecordOutcome.FAILED)
                 }
+            } finally {
+                withContext(NonCancellable) {
+                    onInputReleased?.invoke(input)
+                }
             }
         }
     }
@@ -260,9 +278,10 @@ class MultimodalViewModel(
 
     fun leavePage() {
         cancel()
+        queryGeneration++
         queryJob?.cancel()
         queryJob = null
-        state = state.copy(outputText = null, failure = null)
+        state = state.copy(refreshing = false, outputText = null, failure = null)
     }
 
     fun close() {
