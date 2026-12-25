@@ -1,9 +1,9 @@
-# Third-Party Notices — OnDevice AI Kit KMP SDK (`0.2.0`)
+# Third-Party Notices — OnDevice AI Kit KMP SDK (`0.5.0`)
 
 This document records the project license, all third-party runtime dependencies, and all embedded third-party assets shipped by the **24-module / 60-coordinate zero-Swift-glue KMP SDK** (`io.ondeviceai:kmp-*` and its 12 Android backing modules).
 
 > **Project Own License**
-> Original project code and compiled forms are governed by [LICENSE](LICENSE) (`SPDX-License-Identifier: Apache-2.0`). Distributions must retain `LICENSE`, this `THIRD_PARTY_NOTICES.md`, and all applicable third-party licenses/notices below. Third-party dependencies and embedded shaders (including CuNNy LGPL-3.0-or-later) remain subject to their own licenses.
+> Original project code and compiled forms are governed by [LICENSE](LICENSE) (`SPDX-License-Identifier: Apache-2.0`). Distributions must retain `LICENSE`, this `THIRD_PARTY_NOTICES.md`, and all applicable third-party licenses/notices below. Every published Maven coordinate therefore attaches a `-notices.zip` artifact containing these files and the shader provenance bundle; its classifier and extension are declared in each POM as `odai.notices.classifier=notices` and `odai.notices.extension=zip`. Third-party dependencies and embedded shaders (including CuNNy LGPL-3.0-or-later) remain subject to their own licenses.
 
 ---
 
@@ -16,7 +16,7 @@ This document records the project license, all third-party runtime dependencies,
 - **8 Apple static CBridge archives** (embedded inside `iosarm64` / `iossimulatorarm64` `.klib`s):
   - `libODAIKitCoreCBridge.a`, `libODAIKitVideoCBridge.a`, `libODAIKitVideoCuNNyCBridge.a`, `libODAIKitRealtimeSRCBridge.a`, `libODAIKitFaceCBridge.a`, `libODAIKitSpeechCBridge.a`, `libODAIKitVoiceEffectsCBridge.a`, `libODAIKitIdentityCBridge.a`
 
-**Explicitly NOT included in the `0.2.0` KMP SDK artifacts**: Sherpa ONNX / ONNX Runtime (`backend-sherpa-asr`), OpenCV (`apple-opencv`, `backend-opencv-identity`), Apple MLX VLM (`apple-mlx`), Google LiteRT-LM (`backend-litertlm`), WeMM-Video-2B / `llama.cpp`, and all AI model weight files. Those optional/experimental modules remain outside the 24-module KMP SDK release and carry their own notices when separately enabled.
+**Explicitly NOT included in the `0.5.0` KMP SDK artifacts**: Sherpa ONNX / ONNX Runtime (`backend-sherpa-asr`, opt-in `kmp-speech-sherpa`), OpenCV (`apple-opencv`, `backend-opencv-identity`, opt-in `kmp-identity-opencv`), Apple MLX VLM (`apple-mlx`), Google LiteRT-LM (`backend-litertlm`, opt-in `kmp-multimodal-litertlm`), WeMM-Video-2B / `llama.cpp`, and all AI model weight files. Those optional/experimental modules remain outside the 24-module KMP SDK release and carry their own notices when separately enabled.
 
 ---
 
@@ -55,3 +55,4 @@ This document records the project license, all third-party runtime dependencies,
 2. The exact external Maven dependency allowlist in Section 2 across both staged `.pom` files and Gradle Module Metadata (`.module` `variants[].dependencies` and `dependencyConstraints`); any undocumented external dependency fails the release.
 3. Presence and byte-for-byte SHA-256 match of `assets/odai-sr/LICENSE`, `assets/odai-sr/GPL-3.0.txt`, `assets/odai-sr/SOURCE.md`, and shader files inside `kmp-realtime-sr-android-<version>.aar` (plus secondary LGPL-3.0-or-later `<license>` metadata on `kmp-realtime-sr` and `kmp-video-cunny` POMs).
 4. Presence of `THIRD_PARTY_NOTICES.md`, `LICENSE`, and all five notice files under `apple-cbridge/realtime-sr/notices/`.
+5. Presence of exactly one `<artifactId>-<version>-notices.zip` companion artifact in every one of the 60 staged Maven coordinates, declaration of `odai.notices.classifier` / `odai.notices.extension` in every POM, and byte-for-byte SHA-256 equality of the notice bundle members against the repository files (root `LICENSE`, `THIRD_PARTY_NOTICES.md`, Apple notices, and Android CuNNy/provenance assets).

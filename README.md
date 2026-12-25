@@ -14,7 +14,7 @@
 
 ## KMP SDK 模块一览
 
-> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.5.0-SNAPSHOT`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；表中坐标为内网默认 `io.ondeviceai`，公开发布通过 `ODAI_GROUP_ID=io.github.amatsuzero` 切换为 `io.github.amatsuzero`（仅改 publication 坐标，不改 `project.group`）；详见 [kmp/README.md](kmp/README.md)。
+> 默认版本由 [gradle/kmp-publish.gradle.kts](gradle/kmp-publish.gradle.kts) 控制（`0.5.0`），可通过 `-PodaiSdkVersion=<ver>` 统一指定；表中坐标为内网默认 `io.ondeviceai`，公开发布通过 `ODAI_GROUP_ID=io.github.amatsuzero` 切换为 `io.github.amatsuzero`（仅改 publication 坐标，不改 `project.group`）；详见 [kmp/README.md](kmp/README.md)。
 
 | Gradle 模块 | Maven 坐标 | 能力说明 | Android 后端 | iOS 后端（内嵌静态库） |
 | --- | --- | --- | --- | --- |
@@ -144,6 +144,7 @@ ondevice-ai-kit/
 | [KMP SDK 接入与使用指南](docs/sdk/usage-guide.md) | Nexus 配置、按需裁剪依赖、各能力完整示例与发布流程 |
 | [KMP SDK API 参考手册](docs/sdk/api-reference.md) | 全部模块公开 API 签名、错误模型与内置后端速查表 |
 | [CMP 统一 SDK 与 0.5.0 快照记录](docs/validation/cmp-sdk-snapshot-0.5.0-20261224.md) | CMP 多模态/身份接入、双端验证与内部 Nexus `0.5.0-SNAPSHOT` 发布证据 |
+| [KMP SDK 0.5.0 内部正式版发布清单](docs/release/2026-12-kmp-sdk-0.5.0-release-checklist.md) | 24 模块 / 60 坐标、NOTICE、双端测试、独立消费者与发布门禁收据 |
 | [KMP 模块速览](kmp/README.md) | KMP 子模块坐标表与 Nexus 发布说明 |
 | [公开发布指南](docs/release/public-maven-central.md) | Maven Central 双坐标、签名变量、手动前置配置与 bundle 上传状态 |
 | [路线图](docs/ROADMAP.md) | 阶段状态、后续规划与等待真机验收的 TODO |
@@ -167,7 +168,7 @@ ondevice-ai-kit/
 
 # 2. SDK 全量验证 / 分发演练
 ./scripts/verify-kmp-sdk.sh
-./scripts/publish-kmp-nexus.sh --version 0.5.0-SNAPSHOT --dry-run
+./scripts/publish-kmp-nexus.sh --version 0.5.0 --dry-run
 
 # 3. 平台与离线测试
 make test-offline           # 离线纯 Python 测试（tools/ci-pure-tests.txt）

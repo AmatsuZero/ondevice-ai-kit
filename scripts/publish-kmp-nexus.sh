@@ -15,7 +15,7 @@ Usage:
   scripts/publish-kmp-nexus.sh --version <ver> --upload  [--skip-tests]
 
 Options:
-  --version <ver>   Unified release/snapshot version for all KMP + Android SDK modules (e.g. 0.2.0).
+  --version <ver>   Unified release/snapshot version for all KMP + Android SDK modules (e.g. 0.5.0).
   --dry-run         Build Apple CBridges, run tests, stage full Maven repo to build/nexus-staging/<ver>,
                     verify POM/module dependency closure (zero -SNAPSHOT leaks for release versions),
                     and verify standalone zero-Swift consumer directly from the staged repository.
@@ -288,6 +288,7 @@ allowed_external_deps = {
 }
 observed_external_deps = {}
 undocumented_deps = []
+pom_notice_property_mismatches = []
 for pom in pom_files:
     tree = ET.parse(pom)
     root_el = tree.getroot()
@@ -306,6 +307,13 @@ for pom in pom_files:
         observed_external_deps.setdefault(ga, set()).add(ver)
         if ga not in allowed_external_deps:
             undocumented_deps.append(f"{pom.relative_to(staging)} -> {ga}:{ver}")
+    props_el = root_el.find("m:properties", ns) if ns else root_el.find("properties")
+    props = {}
+    if props_el is not None:
+        for child in list(props_el):
+            props[child.tag.rsplit("}", 1)[-1]] = (child.text or "").strip()
+    if props.get("odai.notices.classifier") != "notices" or props.get("odai.notices.extension") != "zip":
+        pom_notice_property_mismatches.append(str(pom.relative_to(staging)))
 
 for mod in module_files:
     doc = json.loads(mod.read_text(encoding="utf-8"))
@@ -327,6 +335,9 @@ for mod in module_files:
 
 if undocumented_deps:
     sys.exit(f"Undocumented external dependencies not covered by THIRD_PARTY_NOTICES.md: {undocumented_deps}")
+
+if pom_notice_property_mismatches:
+    sys.exit(f"POMs missing odai.notices.classifier/extension properties: {pom_notice_property_mismatches}")
 
 # Verify kmp-realtime-sr Android AAR bundles verbatim LGPL-3.0 + GPL-3.0 + SOURCE.md alongside CuNNy shaders
 realtime_aar_dir = group_dir / "kmp-realtime-sr-android" / version
@@ -356,8 +367,58 @@ with zipfile.ZipFile(realtime_aar) as zf:
         if got_hash != exp_hash:
             sys.exit(f"kmp-realtime-sr Android AAR {member} SHA-256 mismatch: {got_hash} != {exp_hash}")
 
+# Verify every published coordinate carries the complete, byte-identical companion notice archive.
+notice_bundle_sources = {
+    "LICENSE": repo_root / "LICENSE",
+    "THIRD_PARTY_NOTICES.md": repo_root / "THIRD_PARTY_NOTICES.md",
+    "apple-cbridge/realtime-sr/notices/CuNNy.metal.txt": repo_root / "native/apple-cbridge/realtime-sr/notices/CuNNy.metal.txt",
+    "apple-cbridge/realtime-sr/notices/LGPL-3.0.txt": repo_root / "native/apple-cbridge/realtime-sr/notices/LGPL-3.0.txt",
+    "apple-cbridge/realtime-sr/notices/GPL-3.0.txt": repo_root / "native/apple-cbridge/realtime-sr/notices/GPL-3.0.txt",
+    "apple-cbridge/realtime-sr/notices/PROVENANCE.json": repo_root / "native/apple-cbridge/realtime-sr/notices/PROVENANCE.json",
+    "apple-cbridge/realtime-sr/notices/README.txt": repo_root / "native/apple-cbridge/realtime-sr/notices/README.txt",
+    "android-odai-sr/LICENSE": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/LICENSE",
+    "android-odai-sr/GPL-3.0.txt": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/GPL-3.0.txt",
+    "android-odai-sr/SOURCE.md": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/SOURCE.md",
+    "android-odai-sr/cunny0.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/cunny0.comp",
+    "android-odai-sr/cunny1.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/cunny1.comp",
+    "android-odai-sr/cunny2.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/cunny2.comp",
+    "android-odai-sr/spatial.comp": repo_root / "kmp/realtime-sr/src/androidMain/assets/odai-sr/spatial.comp",
+}
+notice_archives = {}
+for coord in sorted(expected_all):
+    coord_version_dir = group_dir / coord / version
+    if not coord_version_dir.is_dir():
+        sys.exit(f"Missing staged version directory for notice archive: {coord_version_dir}")
+    candidates = sorted(coord_version_dir.glob(f"{coord}-*-notices.zip"))
+    if len(candidates) != 1:
+        sys.exit(f"Expected exactly one notice archive for {coord}, found: {[p.name for p in candidates]}")
+    archive = candidates[0]
+    if not is_snapshot and archive.name != f"{coord}-{version}-notices.zip":
+        sys.exit(f"Unexpected release notice archive filename: {archive.name}")
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            file_members = {name for name in zf.namelist() if not name.endswith("/")}
+            required_members = set(notice_bundle_sources)
+            if file_members != required_members:
+                sys.exit(
+                    f"Notice archive {archive.name} member mismatch: "
+                    f"missing={sorted(required_members - file_members)}, extra={sorted(file_members - required_members)}"
+                )
+            for member, src_path in sorted(notice_bundle_sources.items()):
+                got_hash = hashlib.sha256(zf.read(member)).hexdigest()
+                exp_hash = hashlib.sha256(src_path.read_bytes()).hexdigest()
+                if got_hash != exp_hash:
+                    sys.exit(f"Notice archive {archive.name} {member} SHA-256 mismatch: {got_hash} != {exp_hash}")
+    except zipfile.BadZipFile as error:
+        sys.exit(f"Invalid notice archive {archive}: {error}")
+    rel = str(archive.relative_to(staging))
+    notice_archives[rel] = {
+        "bytes": archive.stat().st_size,
+        "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+    }
+
 # Emit deterministic SHA-256 manifest for staged binary artifacts (outside io/ondeviceai/)
-binary_suffixes = (".aar", ".klib", ".jar")
+binary_suffixes = (".aar", ".klib", ".jar", ".zip")
 artifact_hashes = {}
 for p in sorted(group_dir.rglob("*")):
     if p.is_file() and p.name.endswith(binary_suffixes) and not p.name.endswith("-sources.jar"):
@@ -375,6 +436,8 @@ manifest = {
     "pomAndModuleCount": len(pom_and_module_files),
     "externalDependencies": {k: sorted(v) for k, v in sorted(observed_external_deps.items())},
     "realtimeSrAarNoticeAssetsVerified": sorted(required_aar_notices),
+    "noticeArchiveCount": len(notice_archives),
+    "noticeArchives": notice_archives,
     "binaryArtifacts": artifact_hashes,
 }
 manifest_path = staging / "staging-manifest.json"
@@ -383,8 +446,8 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
 total_files = sum(1 for p in group_dir.rglob("*") if p.is_file())
 print(
     f"STAGING_CLOSURE_OK: {len(artifacts)} artifact coordinates, "
-    f"{len(pom_and_module_files)} POM/module files, {total_files} total files, "
-    f"{len(observed_external_deps)} documented external deps, "
+    f"{len(pom_and_module_files)} POM/module files, {len(notice_archives)} notice archives, "
+    f"{total_files} total files, {len(observed_external_deps)} documented external deps, "
     f"{len(artifact_hashes)} binary hashes saved to {manifest_path.name} (version={version})"
 )
 PY
