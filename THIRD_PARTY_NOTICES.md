@@ -3,7 +3,7 @@
 This document records the project license, all third-party runtime dependencies, and all embedded third-party assets shipped by the **24-module / 60-coordinate zero-Swift-glue KMP SDK** (`io.ondeviceai:kmp-*` and its 12 Android backing modules).
 
 > **Project Own License**
-> Original project code and compiled forms are governed by [LICENSE](LICENSE) (`SPDX-License-Identifier: Apache-2.0`). Distributions must retain `LICENSE`, this `THIRD_PARTY_NOTICES.md`, and all applicable third-party licenses/notices below. Third-party dependencies and embedded shaders (including CuNNy LGPL-3.0-or-later) remain subject to their own licenses.
+> Original project code and compiled forms are governed by [LICENSE](LICENSE) (`SPDX-License-Identifier: Apache-2.0`). Distributions must retain `LICENSE`, this `THIRD_PARTY_NOTICES.md`, and all applicable third-party licenses/notices below. Every published Maven coordinate therefore attaches a `-notices.zip` artifact containing these files and the shader provenance bundle; its classifier and extension are declared in each POM as `odai.notices.classifier=notices` and `odai.notices.extension=zip`. Third-party dependencies and embedded shaders (including CuNNy LGPL-3.0-or-later) remain subject to their own licenses.
 
 ---
 
@@ -55,3 +55,4 @@ This document records the project license, all third-party runtime dependencies,
 2. The exact external Maven dependency allowlist in Section 2 across both staged `.pom` files and Gradle Module Metadata (`.module` `variants[].dependencies` and `dependencyConstraints`); any undocumented external dependency fails the release.
 3. Presence and byte-for-byte SHA-256 match of `assets/odai-sr/LICENSE`, `assets/odai-sr/GPL-3.0.txt`, `assets/odai-sr/SOURCE.md`, and shader files inside `kmp-realtime-sr-android-<version>.aar` (plus secondary LGPL-3.0-or-later `<license>` metadata on `kmp-realtime-sr` and `kmp-video-cunny` POMs).
 4. Presence of `THIRD_PARTY_NOTICES.md`, `LICENSE`, and all five notice files under `apple-cbridge/realtime-sr/notices/`.
+5. Presence of exactly one `<artifactId>-<version>-notices.zip` companion artifact in every one of the 60 staged Maven coordinates, declaration of `odai.notices.classifier` / `odai.notices.extension` in every POM, and byte-for-byte SHA-256 equality of the notice bundle members against the repository files (root `LICENSE`, `THIRD_PARTY_NOTICES.md`, Apple notices, and Android CuNNy/provenance assets).

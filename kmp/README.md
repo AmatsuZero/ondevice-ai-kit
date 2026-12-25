@@ -114,6 +114,8 @@ bash scripts/verify-kmp-sdk.sh
 bash scripts/publish-kmp-nexus.sh --version 0.5.0 --dry-run
 ```
 
+每个发布坐标同时附加 `<artifactId>-<version>-notices.zip`（`classifier=notices`、`extension=zip`，并在 POM 的 `odai.notices.*` 属性中声明），内含根 `LICENSE`、`THIRD_PARTY_NOTICES.md`、CuNNy 与 Apple CBridge 通知/来源文件以及 Android shader/provenance 资产；发布脚本会逐个坐标校验。
+
 ### 2. 内部 Nexus 上传（本地或 GitLab CI 手动任务）
 
 ```sh

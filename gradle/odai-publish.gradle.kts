@@ -1,6 +1,7 @@
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.jvm.tasks.Jar
+import org.gradle.api.tasks.bundling.Zip
 import org.gradle.plugins.signing.SigningExtension
 
 // 同一份源码服务两套发布目标：
@@ -77,6 +78,26 @@ afterEvaluate {
             // 每个 publication 独立输出目录与文件名，避免多个 sign 任务写同一 .asc 文件，
             // 触发 Gradle 9 的任务隐式依赖校验失败。
             val publicationName = name
+            val noticesTaskName = "odaiNoticesArchive${publicationName.replaceFirstChar { it.uppercaseChar() }}"
+            val noticesZip = tasks.findByName(noticesTaskName) ?: tasks.register(noticesTaskName, Zip::class.java) {
+                group = "publishing"
+                description = "Assembles the license and third-party notice bundle for $publicationName."
+                archiveBaseName.set("${project.name}-$publicationName")
+                archiveClassifier.set("notices")
+                archiveExtension.set("zip")
+                destinationDirectory.set(layout.buildDirectory.dir("odai-notices/$publicationName"))
+                isReproducibleFileOrder = true
+                isPreserveFileTimestamps = false
+                from(rootProject.file("LICENSE"))
+                from(rootProject.file("THIRD_PARTY_NOTICES.md"))
+                from(rootProject.file("native/apple-cbridge/realtime-sr/notices")) {
+                    into("apple-cbridge/realtime-sr/notices")
+                }
+                from(rootProject.file("kmp/realtime-sr/src/androidMain/assets/odai-sr")) {
+                    into("android-odai-sr")
+                }
+            }
+            artifact(noticesZip)
             val javadocTaskName = "odaiJavadocJar${publicationName.replaceFirstChar { it.uppercaseChar() }}"
             val javadocJar = tasks.findByName(javadocTaskName) ?: tasks.register(javadocTaskName, Jar::class.java) {
                 group = "publishing"
@@ -93,6 +114,10 @@ afterEvaluate {
             }
             artifact(javadocJar)
             pom {
+                properties = mapOf(
+                    "odai.notices.classifier" to "notices",
+                    "odai.notices.extension" to "zip",
+                )
                 if (!name.isPresent) name.set(project.name)
                 if (!description.isPresent) {
                     description.set("OnDevice AI Kit SDK module (${project.name})")

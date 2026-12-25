@@ -10,6 +10,6 @@ Android changes: GLES 3.1 compute, BT.709 luma extraction from RGB, packed RGBA1
 rtk proxy python3 tools/probes/generate_cunny_gles.py --source native/apple-cbridge/realtime-sr/notices/CuNNy.metal.txt --out kmp/realtime-sr/src/androidMain/assets/odai-sr
 ```
 
-Scope & compliance: packaged in `io.ondeviceai:kmp-realtime-sr-android` for internal UGreen organization distribution under `LICENSE` (`LicenseRef-OnDeviceAI-Internal`) and `THIRD_PARTY_NOTICES.md`. Internal copies must retain `LICENSE` (LGPL-3.0), `GPL-3.0.txt`, and this provenance file. External commercial distribution outside the authorized organization requires legal review under GNU LGPL-3.0-or-later.
+Scope & compliance: packaged in `io.ondeviceai:kmp-realtime-sr-android` for internal UGreen organization distribution. Project code is licensed under the repository root `LICENSE` (Apache-2.0); the CuNNy shader assets remain LGPL-3.0-or-later. Internal copies must retain the root `LICENSE`, `THIRD_PARTY_NOTICES.md`, the CuNNy license text in this asset directory (`LICENSE`, LGPL-3.0), `GPL-3.0.txt`, and this provenance file. External commercial distribution outside the authorized organization requires legal review under GNU LGPL-3.0-or-later.
 
 `spatial.comp` is a separate, single-pass 2× bilinear luma upscaler with a four-neighbor sharpen filter (gain 0.5, limited to the local range). It uses no CuNNy coefficients. Both backends return a luma texture; the player retains source chroma in its window pass.

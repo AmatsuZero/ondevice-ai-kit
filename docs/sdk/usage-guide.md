@@ -661,6 +661,8 @@ bash scripts/verify-kmp-sdk.sh
 bash scripts/publish-kmp-nexus.sh --version 0.5.0 --dry-run
 ```
 
+每个发布坐标同时附加 `-notices.zip` 规范伴随包（`classifier=notices`、`extension=zip`），包含根 `LICENSE`、`THIRD_PARTY_NOTICES.md` 以及 CuNNy/Apple CBridge 通知和 Android provenance 资产；消费者与再分发方必须保留这些文件。
+
 ### 6.3 视频后端查询迁移与发布
 
 从仍返回 `List<VideoBackendDescriptor>` 的版本升级时（例如 Android 快照 `0.4.0-20261223.105145-5`），`VideoSuperResolutionClient.listBackends()` 改为返回 `List<CapabilityBackendInfo>`。读取 `supportedScaleFactors` 或 `supportedAudioPolicies` 的调用改用 `listBackendDescriptors()`。仅查看可用性时可继续调用 `listBackends()`，直接读取 `CapabilityBackendInfo` 属性。客户端须随 SDK 更新重新编译。
