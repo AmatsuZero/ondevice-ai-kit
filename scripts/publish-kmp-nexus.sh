@@ -15,7 +15,7 @@ Usage:
   scripts/publish-kmp-nexus.sh --version <ver> --upload  [--skip-tests]
 
 Options:
-  --version <ver>   Unified release/snapshot version for all KMP + Android SDK modules (e.g. 0.5.0).
+  --version <ver>   Unified release/snapshot version for all KMP + Android SDK modules (e.g. 0.5.0-SNAPSHOT).
   --dry-run         Build Apple CBridges, run tests, stage full Maven repo to build/nexus-staging/<ver>,
                     verify POM/module dependency closure (zero -SNAPSHOT leaks for release versions),
                     and verify standalone zero-Swift consumer directly from the staged repository.

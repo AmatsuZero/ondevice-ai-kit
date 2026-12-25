@@ -1,6 +1,6 @@
 # OnDevice AI Kit — SDK 架构设计
 
-> 适用范围为当前仓库的零 Swift 胶水 KMP SDK（`io.ondeviceai:kmp-*`，本地候选版本 `0.5.0`）及底层 Android / Apple 原生实现。
+> 适用范围为当前仓库的零 Swift 胶水 KMP SDK（`io.ondeviceai:kmp-*`，本地候选版本 `0.5.0-SNAPSHOT`）及底层 Android / Apple 原生实现。
 
 ## 1. 设计目标与核心原则
 
