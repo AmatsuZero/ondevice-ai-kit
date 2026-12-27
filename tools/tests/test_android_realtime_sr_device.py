@@ -65,6 +65,21 @@ class ValidateDecodeTests(unittest.TestCase):
         term, run, events = realistic_raw()
         self.assertIsNone(probe.validate_decode(term, run, events, RUN_ID, 'original-egl'))
 
+    def test_sdk_timing_run_requires_requested_backend_and_pipeline(self):
+        term, run, events = realistic_raw()
+        term["case"] = "sdk-vulkan"
+        run.update(mode="VULKAN", pipeline="sdk", requested="realtime.sr.vulkan.x2",
+                   fixtureSha256=probe.KNOWN_540P_SHA)
+
+        def check(overrides):
+            return probe.validate_decode(term, {**run, **overrides}, events, RUN_ID,
+                                         "sdk-vulkan", probe.KNOWN_540P_SHA)
+
+        self.assertIsNone(check({}))
+        self.assertIsNotNone(check({"pipeline": "legacy"}))
+        self.assertIsNotNone(check({"mode": "SPATIAL"}))
+        self.assertIsNotNone(check({"requested": None}))
+
     def test_original_ready_requires_early_submit_readiness(self):
         term, run, events = realistic_raw()
         term['case'] = 'original-ready'

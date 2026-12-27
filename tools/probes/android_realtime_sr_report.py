@@ -13,6 +13,13 @@ _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _TIME_BASE = re.compile(r"(-?\d+)/(\d+)\Z")
 _STAGES = {"decodeRelease", "latch", "srStart", "srEnd", "swap", "display"}
 _NS_PER_SECOND = 1_000_000_000
+_ENHANCED_BACKEND_BY_MODE = {
+    "CUNNY": "CUNNY",
+    "AUTO": "CUNNY",
+    "SPATIAL": "SPATIAL",
+    "VULKAN": "VULKAN",
+    "ORIGINAL": None,
+}
 
 
 def _integer(value, name, minimum=None):
@@ -55,8 +62,8 @@ def _validate_run(run, fixture_sha):
         raise ValueError("run fixtureSha256 does not match index")
     generation = _integer(run.get("generation"), "generation", 0)
     loops = _integer(run.get("loops"), "loops", 1)
-    if run.get("mode") not in ("CUNNY", "ORIGINAL", "AUTO", "SPATIAL"):
-        raise ValueError("mode must be CUNNY, ORIGINAL, AUTO, or SPATIAL")
+    if run.get("mode") not in ("CUNNY", "ORIGINAL", "AUTO", "SPATIAL", "VULKAN"):
+        raise ValueError("mode must be CUNNY, ORIGINAL, AUTO, SPATIAL, or VULKAN")
     if not isinstance(run.get("displayTimingSupported"), bool):
         raise ValueError("displayTimingSupported must be boolean")
     if not isinstance(run.get("completed"), bool):
@@ -129,12 +136,10 @@ def assess(index, run, events):
                 raise ValueError("gpuTimingValid must be boolean")
         elif stage == "swap":
             backend = event.get("submittedBackend")
-            if backend not in ("ORIGINAL", "CUNNY", "SPATIAL"):
-                raise ValueError("invalid submittedBackend")
-            if backend == "SPATIAL" and run["mode"] != "SPATIAL":
-                raise ValueError("SPATIAL backend requires SPATIAL mode")
-            if run["mode"] == "SPATIAL" and backend == "CUNNY":
-                raise ValueError("SPATIAL mode cannot use CUNNY backend")
+            enhanced = _ENHANCED_BACKEND_BY_MODE[run["mode"]]
+            allowed = {"ORIGINAL"} if enhanced is None else {"ORIGINAL", enhanced}
+            if backend not in allowed:
+                raise ValueError("invalid submittedBackend for mode")
             if not isinstance(event.get("reason"), str):
                 raise ValueError("swap reason must be a string")
         elif stage == "display":
@@ -166,6 +171,8 @@ def assess(index, run, events):
     reason_counts = Counter()
     gpu_samples = []
     backend_samples = defaultdict(list)
+    submitted_by_backend = Counter()
+    presented_by_backend = Counter()
 
     for loop, ordinal in sorted(planned):
         key = (loop, ordinal)
@@ -176,6 +183,7 @@ def assess(index, run, events):
         backend = swap_event.get("submittedBackend") if swap_event else None
         if swap_event:
             reason_counts[swap_event["reason"]] += 1
+            submitted_by_backend[backend] += 1
 
         matching_display = None
         if (
@@ -202,7 +210,7 @@ def assess(index, run, events):
             classification = "unconfirmed"
         elif 30 * elapsed_ns > _NS_PER_SECOND or not in_window:
             classification = "late"
-        elif backend == "CUNNY" or (run["mode"] == "SPATIAL" and backend == "SPATIAL"):
+        elif backend is not None and backend == _ENHANCED_BACKEND_BY_MODE[run["mode"]]:
             classification = "onTimeSR"
         elif backend == "ORIGINAL":
             classification = "onTimeOriginal"
@@ -221,6 +229,7 @@ def assess(index, run, events):
             drift_ns = matching_display["displayNs"] - latch_event["targetNs"]
             drift.append(drift_ns)
             latch_to_display.append(matching_display["displayNs"] - latch_event["latchBeginNs"])
+            presented_by_backend[backend] += 1
         if (
             key in gpu_starts
             and gpu_event
@@ -281,6 +290,8 @@ def assess(index, run, events):
     return {
         "runId": run["runId"],
         "fixtureSha256": index["fixtureSha256"],
+        "submittedByBackend": dict(sorted(submitted_by_backend.items())),
+        "presentedByBackend": dict(sorted(presented_by_backend.items())),
         "counts": counts,
         "gates": {
             "gpu": gpu_gate,

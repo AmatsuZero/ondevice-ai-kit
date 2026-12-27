@@ -124,7 +124,7 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
         else -> backendId
     }
 
-    private class SdkFrameProcessor(context: Context) : ExternalFrameProcessor {
+    internal class SdkFrameProcessor(context: Context) : ExternalFrameProcessor {
         private val sdkContext = OnDeviceAIContext(context.applicationContext)
         private val client = FrameSRClient(
             backends = listOf(
