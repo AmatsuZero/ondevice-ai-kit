@@ -17,19 +17,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Cache sherpa AAR maven repo
-        id: sherpa-cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: /tmp/sherpa-aar/m2
-          key: sherpa-onnx-2.0.1-aar-a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7
-      - name: Prepare sherpa AAR maven repo
-        if: steps.sherpa-cache.outputs.cache-hit != 'true'
-        run: python3 tools/prepare_sherpa_asr.py --aar-only --output /tmp/sherpa-aar
       # 扫描阶段不注入任何 token；JDK/Android SDK 由 scripts/gradle-local.py 发现。
       - name: Resolve dependency inventory
-        env:
-          SHERPA_REPO: /tmp/sherpa-aar/m2
         run: |
           bash scripts/dependency-inventory.sh \
             --output build/dependency-inventory \

@@ -3,6 +3,7 @@
 ## 依赖清单与公开下载的 CI 路径（2026-12-27）
 
 - GitHub inventory 首次运行中 Gradle 成功，随后 Python 在 `build/dependency-inventory/gradle-graph.json` 读到 `FileNotFoundError`。Gradle daemon 的工作目录不保证是仓库根。wrapper 在调用 Gradle 前把输出目录转为绝对路径；init script 的相对路径以 root project 为准。用相对 `--output` 跑完整采集再验证导出文件，不能用曾通过的绝对路径测试证明 CI 默认路径有效。
+- GitLab inventory 直接运行 Sherpa `--aar-only` 下载成功后在旧版 Python 缺少 `hashlib.file_digest`，未进入 Gradle。清单只需生成 Maven POM；用 `--aar-metadata-only` 跑全量配置，并与用校验过的 AAR 仓库解析所得图逐字节比对。编译和测试仍走真实 AAR 路径。
 - OpenVoice 固定版本的 Hugging Face 下载实际跳转到 `us.aws.cdn.hf.co`。加固后首次合法下载被拒绝；将该精确域名加入 HTTPS 白名单后，两个 ONNX 和固定 NuGet nupkg 的源下载与摘要校验均通过。保留逐跳校验，不放开整个域名后缀。该测试不涉及模型运行、制品发布或设备。
 
 

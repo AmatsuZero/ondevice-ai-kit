@@ -11,8 +11,9 @@ same run and does not check out or execute repository code.
 - Gradle: released Android runtime classpaths for standalone SDK modules
   (including backends) and the default Android Demo. KMP and the shared Demo
   use their Android runtime classpaths. This includes resolved transitive
-  Maven dependencies and the Sherpa KMP module enabled by the staged,
-  size- and digest-checked release AAR. A module missing its expected
+  Maven dependencies and the Sherpa KMP module. The inventory stages only the
+  pinned Sherpa POM, the same Maven metadata used by the build fixture with
+  the validated AAR. The build and test jobs still require the actual AAR. A module missing its expected
   classpath or any unresolved non-constraint dependency fails the job.
 - SwiftPM: the pinned public Swift packages in
   `native/apple-mlx/Package.resolved`. The lock records package identities and

@@ -39,7 +39,7 @@ done
 if [[ -z "${SHERPA_REPO:-}" ]]; then
   sherpa_dir="$(mktemp -d)"
   trap 'rm -rf -- "$sherpa_dir"' EXIT
-  python3 tools/prepare_sherpa_asr.py --aar-only --output "$sherpa_dir"
+  python3 tools/prepare_sherpa_asr.py --aar-metadata-only --output "$sherpa_dir"
   export SHERPA_REPO="$sherpa_dir/m2"
 fi
 

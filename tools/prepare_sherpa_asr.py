@@ -35,14 +35,30 @@ def verified(path, size, digest):
     return hashlib.file_digest(path.open("rb"), "sha256").hexdigest() == digest
 
 
+def write_maven_metadata(out):
+    repo = out / "m2" / "com" / "k2fsa" / "sherpa" / "onnx" / "sherpa-onnx" / VERSION
+    repo.mkdir(parents=True, exist_ok=True)
+    (repo / "sherpa-onnx-2.0.1.pom").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
+        '<groupId>com.k2fsa.sherpa.onnx</groupId><artifactId>sherpa-onnx</artifactId>'
+        '<version>2.0.1</version><packaging>aar</packaging></project>\n')
+    return repo
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--aar-only", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--aar-only", action="store_true",
                         help="only prepare the AAR maven repo needed to compile backend-sherpa-asr unit tests; "
                              "skip model files, assets and license notices (CI needs only the AAR on the compile classpath)")
+    mode.add_argument("--aar-metadata-only", action="store_true",
+                      help="write only the pinned AAR's Maven POM for dependency inventory; cannot build with this repo")
     args = parser.parse_args()
     out = args.output.resolve()
+    if args.aar_metadata_only:
+        write_maven_metadata(out)
+        return
     downloads = out / "downloads"
     downloads.mkdir(parents=True, exist_ok=True)
 
@@ -60,14 +76,8 @@ def main():
             temporary.replace(path)
         print(f"Verified {name}", flush=True)
 
-    # 生成 m2 maven 仓库（AAR + pom）——两种模式都需要。
-    repo = out / "m2" / "com" / "k2fsa" / "sherpa" / "onnx" / "sherpa-onnx" / VERSION
-    repo.mkdir(parents=True, exist_ok=True)
+    repo = write_maven_metadata(out)
     shutil.copyfile(downloads / "sherpa-onnx-2.0.1.aar", repo / "sherpa-onnx-2.0.1.aar")
-    (repo / "sherpa-onnx-2.0.1.pom").write_text(
-        '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
-        '<groupId>com.k2fsa.sherpa.onnx</groupId><artifactId>sherpa-onnx</artifactId>'
-        '<version>2.0.1</version><packaging>aar</packaging></project>\n')
     if args.aar_only:
         print(json.dumps({"sherpaMavenRepo": str(out / "m2")}, indent=2))
         return
