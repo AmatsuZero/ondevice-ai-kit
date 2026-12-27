@@ -402,7 +402,7 @@ class IOSWalkieLink: NSObject, WalkieLinkPort {
         }
 
         let epoch = allocateEpoch()
-        let nwConn = NWConnection(to: target.endpoint, using: Self.makeWiFiTCPParameters())
+        let nwConn = NWConnection(to: target.endpoint, using: Self.makeWiFiTCPParameters(ipv4Only: true))
         let peerConn = PeerConnection(
             epoch: epoch,
             generation: generation,
@@ -725,10 +725,13 @@ class IOSWalkieLink: NSObject, WalkieLinkPort {
         return epoch
     }
 
-    private static func makeWiFiTCPParameters() -> NWParameters {
+    private static func makeWiFiTCPParameters(ipv4Only: Bool = false) -> NWParameters {
         let params = NWParameters.tcp
         params.requiredInterfaceType = .wifi
         params.includePeerToPeer = false
+        if ipv4Only, let ipOptions = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ipOptions.version = .v4
+        }
         if let tcpOptions = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             tcpOptions.noDelay = true
         }
