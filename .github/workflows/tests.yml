@@ -56,11 +56,13 @@ jobs:
         run: make lint-kotlin
 
   swift-lint:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Install pinned SwiftLint and check Swift sources
+      - name: Lint Swift sources
         run: |
-          lint_bin="$RUNNER_TEMP/odai-lint-bin"
-          bash tools/install-swiftlint.sh "$lint_bin"
-          make lint-swift SWIFTLINT="$lint_bin/swiftlint"
+          docker run --rm --network none \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" --workdir /workspace \
+            --entrypoint /bin/sh \
+            ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057 \
+            tools/lint-swift.sh

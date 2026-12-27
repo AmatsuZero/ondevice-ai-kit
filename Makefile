@@ -6,7 +6,6 @@
 PYTHON ?= python3
 GRADLE ?= ./gradlew
 SWIFTLINT ?= swiftlint
-SWIFTLINT_VERSION := 0.65.1
 RUFF_PACKAGE := $(shell cat config/lint/python-requirements.txt)
 RUFF ?= uvx --from $(RUFF_PACKAGE) ruff
 # sherpa-onnx AAR 不在公网 Maven 仓库；CI 预置到 m2 后通过 SHERPA_REPO 传入。本地未传则不追加该参数。
@@ -46,8 +45,7 @@ lint-python:
 	$(RUFF) check tools scripts
 
 lint-swift:
-	@test "$$($(SWIFTLINT) version)" = "$(SWIFTLINT_VERSION)" || { echo "Expected SwiftLint $(SWIFTLINT_VERSION)" >&2; exit 1; }
-	$(SWIFTLINT) lint --strict --quiet --config .swiftlint.yml
+	sh tools/lint-swift.sh "$(SWIFTLINT)"
 
 lint-kotlin:
 	$(GRADLE) -p gradle/lint spotlessCheck --no-daemon --console=plain
