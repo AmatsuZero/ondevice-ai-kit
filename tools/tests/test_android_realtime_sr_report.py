@@ -112,6 +112,24 @@ def base_events():
     return events
 
 
+class VulkanPresentationTests(unittest.TestCase):
+    def test_separates_submission_from_on_time_presentation(self):
+        events = [
+            latch(0), swap(0, "VULKAN"), display(0),
+            latch(1), swap(1, "ORIGINAL", "enhancement_not_ready"), display(1),
+            latch(2), swap(2, "VULKAN"), display(2, target_ns(2) + 90_000_000),
+            latch(3), swap(3, "VULKAN"),
+        ]
+        report = assess(make_index(4), make_run(mode="VULKAN"), events)
+        self.assertEqual(report["submittedByBackend"], {"ORIGINAL": 1, "VULKAN": 3})
+        self.assertEqual(report["presentedByBackend"], {"ORIGINAL": 1, "VULKAN": 2})
+        self.assertEqual(report["counts"]["onTimeSR"], 1)
+        self.assertEqual(report["counts"]["unconfirmed"], 1)
+        self.assertEqual(report["gates"]["gpu"], "unverified")
+        with self.assertRaisesRegex(ValueError, "invalid submittedBackend"):
+            assess(make_index(4), make_run(mode="VULKAN"), [swap(0, "SPATIAL")])
+
+
 def dropped_stage(events, stage, ordinals=None):
     """Drop `stage` events (optionally only for the given ordinals)."""
     out = []
