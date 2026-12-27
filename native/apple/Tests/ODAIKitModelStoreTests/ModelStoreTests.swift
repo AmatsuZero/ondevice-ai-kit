@@ -70,7 +70,8 @@ final class ModelStoreTests: XCTestCase {
     func testRejectsInvalidMetadataAndVersions() async throws {
         let (root, _, manifest) = try environment(); defer { try? FileManager.default.removeItem(at: root) }
         let store = try ModelStore(root: root.appendingPathComponent("store"), compatibility: .fixture)
-        let base = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as! [String: Any]
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest))
+        let base = try XCTUnwrap(json as? [String: Any])
         var invalid: [[String: Any]] = []
         for field in ["upstreamURL", "licenseURL"] {
             for url in ["http://models.example/info", "https://user:password@models.example/info", "file:///tmp/info"] {
@@ -78,7 +79,8 @@ final class ModelStoreTests: XCTestCase {
             }
         }
         for memory in [-1, 0] {
-            var item = base; var resources = item["resources"] as! [String: Any]
+            var item = base
+            var resources = try XCTUnwrap(item["resources"] as? [String: Any])
             resources["measuredMemoryBytes"] = memory
             resources["memoryMeasurementContext"] = memory < 0 ? "measured" : "   "
             item["resources"] = resources; invalid.append(item)

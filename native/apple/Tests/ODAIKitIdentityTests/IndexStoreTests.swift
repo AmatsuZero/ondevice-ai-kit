@@ -9,7 +9,7 @@ import CryptoKit
 
 final class IndexStoreTests: XCTestCase {
     func testImmutablePublishCASReadLeaseAndWholeLineageDelete() async throws {
-        let storeRoot = temporaryRoot(); let indexRoot = temporaryRoot()
+        let storeRoot = try temporaryRoot(); let indexRoot = try temporaryRoot()
         let keys = IndexTestKeys(); let identity = try IdentityStore(root: storeRoot, purpose: "identity",
             authorizationProvider: IndexTestAuthority(), keyProvider: keys, wallClock: IndexClock(), monotonicClock: IndexMono())
         let grant = try indexGrant(); let candidate = try await identity.createCandidate(grant)
@@ -52,7 +52,7 @@ final class IndexStoreTests: XCTestCase {
     }
 
     func testBaseRevisionCASConflictDoesNotConsumeSecondBuilderUntilPublish() async throws {
-        let storeRoot = temporaryRoot(); let indexRoot = temporaryRoot(); let keys = IndexTestKeys()
+        let storeRoot = try temporaryRoot(); let indexRoot = try temporaryRoot(); let keys = IndexTestKeys()
         let identity = try IdentityStore(root: storeRoot, purpose: "identity", authorizationProvider: IndexTestAuthority(), keyProvider: keys,
                                          wallClock: IndexClock(), monotonicClock: IndexMono())
         let grant = try indexGrant(); let candidate = try await identity.createCandidate(grant)
@@ -78,7 +78,7 @@ final class IndexStoreTests: XCTestCase {
     }
 
     func testBuildReceivesPinnedEmbeddingAndFailureDoesNotPublishRevision() async throws {
-        let storeRoot = temporaryRoot(); let indexRoot = temporaryRoot(); let keys = IndexTestKeys()
+        let storeRoot = try temporaryRoot(); let indexRoot = try temporaryRoot(); let keys = IndexTestKeys()
         let identity = try IdentityStore(root: storeRoot, purpose: "identity", authorizationProvider: IndexTestAuthority(), keyProvider: keys,
                                          wallClock: IndexClock(), monotonicClock: IndexMono())
         let grant = try indexGrant(); let candidate = try await identity.createCandidate(grant)
@@ -104,7 +104,7 @@ final class IndexStoreTests: XCTestCase {
     }
 
     func testDeleteRequiresIdentityStoreOwnershipBeforeTombstoning() async throws {
-        let storeRoot = temporaryRoot(); let indexRoot = temporaryRoot(); let keys = IndexTestKeys(); let authority = IndexTestAuthority()
+        let storeRoot = try temporaryRoot(); let indexRoot = try temporaryRoot(); let keys = IndexTestKeys(); let authority = IndexTestAuthority()
         let identity = try IdentityStore(root: storeRoot, purpose: "identity", authorizationProvider: authority, keyProvider: keys,
             wallClock: IndexClock(), monotonicClock: IndexMono())
         let grant = try indexGrant(); let candidate = try await identity.createCandidate(grant); let backend = try FixtureIdentityBackend.system()
@@ -771,15 +771,15 @@ final class IndexStoreTests: XCTestCase {
         let result = try await identity.enroll(IdentityProbe(fixtureID: "fixture", vector: [1, 2]), candidate: candidate, grant: grant,
             options: EnrollmentOptions(qualityFloor: 0.8, qualityPolicyId: "q", revision: "1"), backend: FixtureIdentityBackend.system())
         let template = try XCTUnwrap(result.templateRef)
-        let indexRoot = temporaryRoot()
+        let indexRoot = try temporaryRoot()
         let index = try await IndexStore.open(root: indexRoot, identityStore: identity, keyProvider: keys, monotonicClock: monotonicClock, buildIndex: buildIndex)
         return try IndexTestContext(index: index, indexRoot: indexRoot, identity: identity, keys: keys, authority: authority, grant: grant, template: template,
             policy: identificationPolicy(template), owner: OwnershipAuthorization(storeId: identity.storeId, evidenceRef: "owner"))
     }
 
-    private func temporaryRoot() -> URL {
+    private func temporaryRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         return root
     }

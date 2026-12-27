@@ -9,20 +9,21 @@ import ODAIKitCore
 @testable import ODAIKitVideo
 
 final class VideoProcessingClientTests: XCTestCase {
-    private var request: VideoProcessingRequest {
-        try! .init(inputFile: URL(fileURLWithPath: "/tmp/video-fixture.mp4"), scaleFactor: 4)
+    private func makeRequest() throws -> VideoProcessingRequest {
+        try .init(inputFile: URL(fileURLWithPath: "/tmp/video-fixture.mp4"), scaleFactor: 4)
     }
 
-    func testRegistrationRejectsDuplicateEmptyAndMissingDefault() {
-        let backend = VideoFixtureBackend()
+    func testRegistrationRejectsDuplicateEmptyAndMissingDefault() throws {
+        let backend = try VideoFixtureBackend()
         XCTAssertThrowsError(try VideoProcessingClient(defaultBackendId: "missing", backends: [backend]))
         XCTAssertThrowsError(try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend, backend]))
-        XCTAssertThrowsError(try VideoProcessingClient(defaultBackendId: "", backends: [VideoFixtureBackend(id: "")]))
+        let emptyId = try VideoFixtureBackend(id: "")
+        XCTAssertThrowsError(try VideoProcessingClient(defaultBackendId: "", backends: [emptyId]))
     }
 
     func testListIsSortedAndUnavailableRetainsSupportWithoutStarting() async throws {
-        let z = VideoFixtureBackend(id: "z", status: .requiresAssets)
-        let a = VideoFixtureBackend(id: "a")
+        let z = try VideoFixtureBackend(id: "z", status: .requiresAssets)
+        let a = try VideoFixtureBackend(id: "a")
         let client = try VideoProcessingClient(defaultBackendId: "a", backends: [z, a])
         let list = try await client.listBackends()
         XCTAssertEqual(list.map(\.backendId), ["a", "z"])
@@ -35,8 +36,9 @@ final class VideoProcessingClientTests: XCTestCase {
     }
 
     func testExplicitSelectionAndUnsupportedOptionsNeverFallback() async throws {
-        let ready = VideoFixtureBackend(id: "ready")
-        let absent = VideoFixtureBackend(id: "absent", status: .requiresAssets)
+        let request = try makeRequest()
+        let ready = try VideoFixtureBackend(id: "ready")
+        let absent = try VideoFixtureBackend(id: "absent", status: .requiresAssets)
         let client = try VideoProcessingClient(defaultBackendId: "ready", backends: [ready, absent])
         for (selection, expected) in [
             (VideoBackendSelection.explicit("missing"), VideoClientError.backendNotRegistered("missing")),
@@ -59,9 +61,9 @@ final class VideoProcessingClientTests: XCTestCase {
     }
 
     func testCancellationDrainsAndReleasesLateOutputBeforeReentry() async throws {
-        let backend = VideoFixtureBackend(blockProcess: true, blockDrain: true)
+        let backend = try VideoFixtureBackend(blockProcess: true, blockDrain: true)
         let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.process(request) }
         await backend.processGate.waitForEntry()
         operation.cancel()
@@ -82,9 +84,9 @@ final class VideoProcessingClientTests: XCTestCase {
     }
 
     func testLateOutputReleaseFailureIsNotSwallowed() async throws {
-        let backend = VideoFixtureBackend(blockProcess: true, cleanupFails: true)
+        let backend = try VideoFixtureBackend(blockProcess: true, cleanupFails: true)
         let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.process(request) }
         await backend.processGate.waitForEntry()
         operation.cancel()
@@ -95,9 +97,9 @@ final class VideoProcessingClientTests: XCTestCase {
     }
 
     func testCloseDuringAvailabilityRejectsLateStartAndJoinsConcurrentClose() async throws {
-        let backend = VideoFixtureBackend(blockAvailability: true)
+        let backend = try VideoFixtureBackend(blockAvailability: true)
         let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.process(request) }
         await backend.availabilityGate.waitForEntry()
         let closing = Task { await client.close() }
@@ -112,7 +114,7 @@ final class VideoProcessingClientTests: XCTestCase {
     }
 
     func testCloseJoinsOutstandingMetadataQueryBeforeBackendClose() async throws {
-        let backend = VideoFixtureBackend(blockAvailability: true)
+        let backend = try VideoFixtureBackend(blockAvailability: true)
         let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
         let query = Task { try await client.listBackends() }
         await backend.availabilityGate.waitForEntry()
@@ -129,19 +131,19 @@ final class VideoProcessingClientTests: XCTestCase {
     }
 
     func testOldProgressCannotReachNextOperation() async throws {
-        let backend = VideoFixtureBackend(blockProcess: true)
+        let backend = try VideoFixtureBackend(blockProcess: true)
         let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
         let received = VideoProgressRecorder()
-        let request = request
+        let request = try makeRequest()
         let first = Task { try await client.process(request, progress: { received.append($0.completedFrames) }) }
         await backend.processGate.waitForEntry()
-        await backend.emit(index: 0, frames: 1)
+        try await backend.emit(index: 0, frames: 1)
         for _ in 0..<1000 { if received.values == [1] { break }; await Task.yield() }
         XCTAssertEqual(received.values, [1])
         first.cancel(); await backend.processGate.open()
         _ = await first.result
         let second = try await client.process(request, progress: { received.append($0.completedFrames) })
-        await backend.emit(index: 0, frames: 99)
+        try await backend.emit(index: 0, frames: 99)
         await client.close()
         XCTAssertEqual(received.values, [1])
         try await second.output.release()
@@ -183,10 +185,13 @@ private enum VideoFixtureFailure: Error, Equatable { case cleanup }
 
 private actor VideoFixtureOutput: VideoOutputLease {
     nonisolated let file = URL(fileURLWithPath: "/tmp/video-output-fixture.mov")
-    nonisolated let info = try! VideoOutputInfo(width: 1280, height: 720, frameCount: 48, durationSeconds: 2, audioTrackCount: 0)
+    nonisolated let info: VideoOutputInfo
     var releases = 0
     let cleanupFails: Bool
-    init(cleanupFails: Bool = false) { self.cleanupFails = cleanupFails }
+    init(info: VideoOutputInfo, cleanupFails: Bool = false) {
+        self.info = info
+        self.cleanupFails = cleanupFails
+    }
     func release() throws {
         releases += 1
         if cleanupFails { throw VideoFixtureFailure.cleanup }
@@ -203,11 +208,12 @@ private actor VideoFixtureBackend: VideoSuperResolutionBackend {
     var starts = 0, closes = 0, queries = 0
     var callbacks: [(@Sendable (VideoProcessingProgress) -> Void)?] = []
     init(id: String = "fixture.video", status: CapabilityStatus = .available, blockAvailability: Bool = false,
-         blockProcess: Bool = false, blockDrain: Bool = false, cleanupFails: Bool = false) {
+         blockProcess: Bool = false, blockDrain: Bool = false, cleanupFails: Bool = false) throws {
         backendId = id; self.status = status
         availabilityGate = VideoBarrier(open: !blockAvailability)
         processGate = VideoBarrier(open: !blockProcess); drainGate = VideoBarrier(open: !blockDrain)
-        outputs = [VideoFixtureOutput(cleanupFails: cleanupFails), VideoFixtureOutput()]
+        let info = try VideoOutputInfo(width: 1280, height: 720, frameCount: 48, durationSeconds: 2, audioTrackCount: 0)
+        outputs = [VideoFixtureOutput(info: info, cleanupFails: cleanupFails), VideoFixtureOutput(info: info)]
     }
     func availability() async -> CapabilityAvailability {
         queries += 1
@@ -221,7 +227,7 @@ private actor VideoFixtureBackend: VideoSuperResolutionBackend {
         await processGate.wait()
         return outputs[index]
     }
-    func emit(index: Int, frames: Int) { callbacks[index]?(try! .init(completedFrames: frames)) }
+    func emit(index: Int, frames: Int) throws { callbacks[index]?(try .init(completedFrames: frames)) }
     func drain() async { await drainGate.wait() }
     func close() { closes += 1 }
 }

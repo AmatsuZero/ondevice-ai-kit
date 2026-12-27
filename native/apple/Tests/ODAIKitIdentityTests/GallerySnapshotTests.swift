@@ -42,17 +42,20 @@ final class GallerySnapshotTests: XCTestCase {
 
     func testStrictRecoveryRejectsDigestEpochMapUnknownFieldsAndDuplicateMembers() throws {
         let f = try SnapshotFixture(); let record = try f.record()
-        let mutations: [(inout [String: Any]) -> Void] = [
+        let mutations: [(inout [String: Any]) throws -> Void] = [
             { $0["contentDigest"] = String(repeating: "0", count: 64) },
             { $0["domainEpochs"] = ["operation-domain": 0] },
             { $0["unknown"] = "value" },
             { $0["version"] = true },
-            { let members = $0["members"] as! [String]; $0["members"] = members + [members[0]] },
+            { fields in
+                let members = try XCTUnwrap(fields["members"] as? [String])
+                fields["members"] = members + [try XCTUnwrap(members.first)]
+            },
             { $0["operationGrant"] = f.members[0].grant.canonicalJSON() }
         ]
         for mutate in mutations {
             var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(record.canonicalJSON().utf8)) as? [String: Any])
-            mutate(&fields)
+            try mutate(&fields)
             XCTAssertThrowsError(try GallerySnapshotRecord.restore(identityJSON(fields)))
         }
     }

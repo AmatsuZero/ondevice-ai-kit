@@ -153,7 +153,7 @@ extension FaceIdentificationTests {
 
     func testQualityRejectionSkipsEmbeddingAndKeepsAllDecisionFieldsNull() async throws {
         let f = try await engineFixture()
-        let backend = IdentificationTestBackend(base: f.base, quality: try IdentityQuality(faceCount: 1, score: 0.1))
+        let backend = try IdentificationTestBackend(base: f.base, quality: try IdentityQuality(faceCount: 1, score: 0.1))
         let engine = try f.engine(backend)
         let task = try await engine.identify(probe: f.probe, galleryRef: f.gallery, grant: f.query,
             options: IdentificationOptions(revision: "1"))
@@ -168,7 +168,7 @@ extension FaceIdentificationTests {
 
     func testMultiFaceAndUnsupportedIndexFailWithResolvedMetadataAndReleaseRun() async throws {
         let f = try await engineFixture(payload: Data([1]))
-        let backend = IdentificationTestBackend(base: f.base, quality: try IdentityQuality(faceCount: 2, score: 1))
+        let backend = try IdentificationTestBackend(base: f.base, quality: try IdentityQuality(faceCount: 2, score: 1))
         let engine = try f.engine(backend)
         let multi = try await engine.identify(probe: f.probe, galleryRef: f.gallery, grant: f.query,
             options: IdentificationOptions(revision: "1"))
@@ -208,7 +208,7 @@ extension FaceIdentificationTests {
 
     func testResolvedBindingFailureIncludesSafeBackendMetadata() async throws {
         let f = try await engineFixture()
-        let backend = IdentificationTestBackend(base: f.base, declaredId: "incompatible.fixture")
+        let backend = try IdentificationTestBackend(base: f.base, declaredId: "incompatible.fixture")
         let engine = try f.engine(backend)
         do {
             _ = try await engine.identify(probe: f.probe, galleryRef: f.gallery, grant: f.query,
@@ -240,7 +240,7 @@ extension FaceIdentificationTests {
     func testCancelAndOriginRevokeStopBackendAndChooseFinalGateWinner() async throws {
         for revoke in [false, true] {
             let f = try await engineFixture(exactIndex: true)
-            let backend = IdentificationTestBackend(base: f.base, blocks: true, encodedVector: [1, 0])
+            let backend = try IdentificationTestBackend(base: f.base, blocks: true, encodedVector: [1, 0])
             let engine = try f.engine(backend)
             let task = try await engine.identify(probe: IdentityProbe(encodedImage: Data([1]), revision: "encoded-cancel"), galleryRef: f.gallery, grant: f.query,
                 options: IdentificationOptions(revision: "1"))
@@ -255,7 +255,7 @@ extension FaceIdentificationTests {
     }
 
     func testFinalProviderCancellationSuppressesPublicationAndCloseIsIdempotent() async throws {
-        let f = try await engineFixture(); let backend = IdentificationTestBackend(base: f.base, blocks: true)
+        let f = try await engineFixture(); let backend = try IdentificationTestBackend(base: f.base, blocks: true)
         let engine = try f.engine(backend)
         let task = try await engine.identify(probe: f.probe, galleryRef: f.gallery, grant: f.query,
             options: IdentificationOptions(revision: "1"))
@@ -271,7 +271,7 @@ extension FaceIdentificationTests {
 
     func testMemberRevokeOrGalleryDeleteInvalidatesWholeRunningSnapshot() async throws {
         for delete in [false, true] {
-            let f = try await engineFixture(); let backend = IdentificationTestBackend(base: f.base, blocks: true)
+            let f = try await engineFixture(); let backend = try IdentificationTestBackend(base: f.base, blocks: true)
             let engine = try f.engine(backend)
             let task = try await engine.identify(probe: f.probe, galleryRef: f.gallery, grant: f.query,
                 options: IdentificationOptions(revision: "1"))
@@ -289,7 +289,7 @@ extension FaceIdentificationTests {
         let f = try await engineFixture()
         let stopped = expectation(description: "native stop entered")
         let permit = DispatchSemaphore(value: 0)
-        let backend = IdentificationTestBackend(base: f.base, blocks: true, onStop: {
+        let backend = try IdentificationTestBackend(base: f.base, blocks: true, onStop: {
             stopped.fulfill(); _ = permit.wait(timeout: .now() + 3)
         })
         let engine = try f.engine(backend)
@@ -312,7 +312,7 @@ extension FaceIdentificationTests {
     }
 
     func testCloseWaitsForAdmissionAndStopsTheAdmittedTaskBeforeBackendWork() async throws {
-        let f = try await engineFixture(); let backend = IdentificationTestBackend(base: f.base)
+        let f = try await engineFixture(); let backend = try IdentificationTestBackend(base: f.base)
         let engine = try f.engine(backend)
         let entered = expectation(description: "query admission")
         let release = DispatchSemaphore(value: 0)
@@ -340,7 +340,7 @@ extension FaceIdentificationTests {
 
     func testEncodedImageProbeUsesExactIndexAndSubjectMaxRanking() async throws {
         let f = try await engineFixture(exactIndex: true)
-        let backend = IdentificationTestBackend(base: f.base, encodedVector: [1, 0])
+        let backend = try IdentificationTestBackend(base: f.base, encodedVector: [1, 0])
         let engine = try f.engine(backend)
         let probe = try IdentityProbe(encodedImage: Data([0x01, 0x02]), revision: "synthetic-encoded")
         let task = try await engine.identify(probe: probe, galleryRef: f.gallery, grant: f.query,
@@ -455,9 +455,9 @@ private final class IdentificationTestBackend: IdentityBackend, @unchecked Senda
     private let encodedVector: [Float]?
     var didEmbed: Bool { lock.lock(); defer { lock.unlock() }; return embedded }
     var closeCount: Int { lock.lock(); defer { lock.unlock() }; return closes }
-    init(base: FixtureIdentityBackend, quality: IdentityQuality = try! IdentityQuality(faceCount: 1, score: 1), blocks: Bool = false,
-         onStop: (@Sendable () -> Void)? = nil, declaredId: String? = nil, encodedVector: [Float]? = nil) {
-        self.base = base; self.quality = quality; self.blocks = blocks; self.onStop = onStop; self.declaredId = declaredId; self.encodedVector = encodedVector
+    init(base: FixtureIdentityBackend, quality: IdentityQuality? = nil, blocks: Bool = false,
+         onStop: (@Sendable () -> Void)? = nil, declaredId: String? = nil, encodedVector: [Float]? = nil) throws {
+        self.base = base; self.quality = try quality ?? IdentityQuality(faceCount: 1, score: 1); self.blocks = blocks; self.onStop = onStop; self.declaredId = declaredId; self.encodedVector = encodedVector
     }
     var backendId: String { declaredId ?? base.backendId }; var backendVersion: String { base.backendVersion }
     var modelBinding: ModelBinding { base.modelBinding }; var embeddingSpace: EmbeddingSpaceId { base.embeddingSpace }

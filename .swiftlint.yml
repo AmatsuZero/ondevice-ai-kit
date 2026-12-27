@@ -21,4 +21,3 @@ only_rules:
   - unused_closure_parameter
   - unused_optional_binding
 check_for_updates: false
-baseline: config/lint/swift-baseline.json

@@ -14,7 +14,12 @@ func identityToken(_ value: String) throws {
     }
 }
 func identityJSON(_ fields: [String: Any]) -> String {
-    String(data: try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes]), encoding: .utf8)!
+    do {
+        let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
+    } catch {
+        preconditionFailure("Identity fields must be JSON-serializable")
+    }
 }
 func identityObject(_ json: String, keys: Set<String>) throws -> [String: Any] {
     guard json.utf8.count <= 65_536, let data = json.data(using: .utf8),

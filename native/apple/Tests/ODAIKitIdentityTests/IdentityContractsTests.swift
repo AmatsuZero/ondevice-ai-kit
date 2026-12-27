@@ -51,8 +51,10 @@ final class IdentityContractsTests: XCTestCase {
     }
     func testCanonicalFixtureAndStableErrorsMatchSharedFile() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json"))) as! [String: Any]
-        XCTAssertEqual(Set(IdentityErrorCode.allCases.map(\.rawValue)), Set(fixture["errorCodes"] as! [String]))
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json")))
+        let fixture = try XCTUnwrap(json as? [String: Any])
+        let errorCodes = try XCTUnwrap(fixture["errorCodes"] as? [String])
+        XCTAssertEqual(Set(IdentityErrorCode.allCases.map(\.rawValue)), Set(errorCodes))
         let candidate = try CandidateRef(id: "candidate-1", storeId: "store-1")
         XCTAssertEqual(candidate.canonicalJSON(), fixture["candidateJSON"] as? String)
         XCTAssertEqual(IdentityBackendSelection.default.canonicalJSON(), fixture["defaultSelectionJSON"] as? String)
@@ -126,23 +128,25 @@ final class IdentityContractsTests: XCTestCase {
     }
     func testCompleteWireFixturesAndAllErrorEnvelopes() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json"))) as! [String: Any]
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json")))
+        let fixture = try XCTUnwrap(json as? [String: Any])
         let space = try makeSpace(revision: "v1")
         let template = try TemplateRef(id: "template-1", embeddingSpaceId: space, authorizationEpoch: Int64.max, revision: "r1")
         XCTAssertEqual(template.canonicalJSON(), fixture["templateJSON"] as? String)
         XCTAssertEqual(try TemplateRef.decodeJSON(template.canonicalJSON()), template)
-        let grantJSON = fixture["grantJSON"] as! String
+        let grantJSON = try XCTUnwrap(fixture["grantJSON"] as? String)
         let grant = try AuthorizationGrant.decodeJSON(grantJSON)
         XCTAssertEqual(grant.canonicalJSON(), grantJSON)
         XCTAssertNoThrow(try grant.validate(scope: .verification, purpose: "auth", epoch: Int64.max, clock: Clock(nowMillis: 1000)))
-        XCTAssertEqual(try GalleryRef.decodeJSON(fixture["galleryJSON"] as! String).canonicalJSON(), fixture["galleryJSON"] as? String)
-        XCTAssertEqual(try IdentityBackendSelection.decodeJSON(fixture["explicitSelectionJSON"] as! String), .explicit("optional"))
+        let galleryJSON = try XCTUnwrap(fixture["galleryJSON"] as? String)
+        XCTAssertEqual(try GalleryRef.decodeJSON(galleryJSON).canonicalJSON(), galleryJSON)
+        XCTAssertEqual(try IdentityBackendSelection.decodeJSON(XCTUnwrap(fixture["explicitSelectionJSON"] as? String)), .explicit("optional"))
         XCTAssertThrowsError(try IdentityBackendSelection.decodeJSON(#"{"backendId":"optional","kind":"default"}"#))
-        let proofJSON = fixture["proofJSON"] as! String
+        let proofJSON = try XCTUnwrap(fixture["proofJSON"] as? String)
         let proof = try LivenessProof.decodeJSON(proofJSON)
         XCTAssertEqual(proof.canonicalJSON(), proofJSON)
         XCTAssertEqual(proof.authorizationEpoch, Int64.max)
-        let errors = fixture["errorJSON"] as! [String: String]
+        let errors = try XCTUnwrap(fixture["errorJSON"] as? [String: String])
         for code in IdentityErrorCode.allCases {
             let error = IdentityError(code)
             XCTAssertEqual(error.canonicalJSON(), errors[code.rawValue])

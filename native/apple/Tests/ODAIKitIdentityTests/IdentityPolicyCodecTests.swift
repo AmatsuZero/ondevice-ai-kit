@@ -10,7 +10,8 @@ import XCTest
 final class IdentityPolicyCodecTests: XCTestCase {
     private func fixture(_ key: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let f = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/identity-policies.json"))) as! [String: String]
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/identity-policies.json")))
+        let f = try XCTUnwrap(json as? [String: String])
         return try XCTUnwrap(f[key])
     }
     func testLivenessChallengePreservesAllIssuedFieldsAndRejectsCoercion() throws {

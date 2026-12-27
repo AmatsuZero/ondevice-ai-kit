@@ -47,7 +47,6 @@ lint-python:
 
 lint-swift:
 	@test "$$($(SWIFTLINT) version)" = "$(SWIFTLINT_VERSION)" || { echo "Expected SwiftLint $(SWIFTLINT_VERSION)" >&2; exit 1; }
-	@test -s config/lint/swift-baseline.json
 	$(SWIFTLINT) lint --strict --quiet --config .swiftlint.yml
 
 lint-kotlin:

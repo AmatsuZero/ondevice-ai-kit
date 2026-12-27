@@ -125,10 +125,13 @@ private actor FileOnlyMicrophoneFixture: SpeechRecognitionBackend {
 }
 
 final class SpeechMicrophoneClientTests: XCTestCase {
-    private let request = try! SpeechMicrophoneRecognitionRequest(locale: "en-US")
+    private func makeRequest() throws -> SpeechMicrophoneRecognitionRequest {
+        try SpeechMicrophoneRecognitionRequest(locale: "en-US")
+    }
     private let fixture = SpeechRecognitionResult(backendId: "test.mic", transcript: "fixture")
 
     func testExplicitMissingUnavailableAndFileOnlyNeverFallBack() async throws {
+        let request = try makeRequest()
         let fallback = ControlledMicrophoneBackend(tasks: [ControlledMicrophoneTask()])
         let denied = ControlledMicrophoneBackend("denied.mic", tasks: [], available: false)
         let file = FileOnlyMicrophoneFixture()
@@ -154,6 +157,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testResultWaitersShareTaskAndFinishIsIdempotent() async throws {
+        let request = try makeRequest()
         let native = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [native])
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
@@ -173,6 +177,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testCancellationOverridesLateSuccessAndWaitsForDrain() async throws {
+        let request = try makeRequest()
         let draining = expectation(description: "native drain entered")
         let native = ControlledMicrophoneTask(ignoresCancellation: true)
         let backend = ControlledMicrophoneBackend(tasks: [native], drainEntered: draining, holdDrain: true)
@@ -201,6 +206,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testCancelWhileFinishInputIsSuspendedWinsOverLateNativeSuccess() async throws {
+        let request = try makeRequest()
         let finishing = expectation(description: "native finish entered")
         let native = ControlledMicrophoneTask(ignoresCancellation: true, finishEntered: finishing)
         let backend = ControlledMicrophoneBackend(tasks: [native])
@@ -224,6 +230,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testCallerCancelledDuringNativeStartDisposesLateTask() async throws {
+        let request = try makeRequest()
         let starting = expectation(description: "native start entered")
         let native = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [native], startEntered: starting)
@@ -240,6 +247,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testCloseDuringAvailabilityNeverStartsMicrophone() async throws {
+        let request = try makeRequest()
         let checking = expectation(description: "availability entered")
         let backend = ControlledMicrophoneBackend(tasks: [], availabilityEntered: checking)
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
@@ -256,6 +264,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testCloseDuringNativeStartJoinsLateTaskBeforeClosingBackend() async throws {
+        let request = try makeRequest()
         let starting = expectation(description: "native start entered")
         let native = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [native], startEntered: starting)
@@ -276,6 +285,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testConcurrentCloseJoinsActiveTaskAndSharedDrain() async throws {
+        let request = try makeRequest()
         let draining = expectation(description: "drain entered")
         let cancelled = expectation(description: "native cancelled")
         let native = ControlledMicrophoneTask(cancelled: cancelled)
@@ -298,6 +308,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
     }
 
     func testCompletedOldHandleCannotFinishOrCancelNextTask() async throws {
+        let request = try makeRequest()
         let firstNative = ControlledMicrophoneTask()
         let secondNative = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [firstNative, secondNative])

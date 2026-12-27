@@ -9,7 +9,7 @@ import CryptoKit
 
 final class IdentityTemplatePayloadTests: XCTestCase {
     func testIndependentKeysRoundTripAndExactRemoval() throws {
-        let root = temporaryRoot(); let keys = PayloadKeys(); let store = UUID().uuidString.lowercased()
+        let root = try temporaryRoot(); let keys = PayloadKeys(); let store = UUID().uuidString.lowercased()
         let payload = try IdentityTemplatePayload(root: root, storeId: store, provider: keys)
         let first = UUID().uuidString.lowercased(); let second = UUID().uuidString.lowercased()
         let backend = try FixtureIdentityBackend.system()
@@ -28,7 +28,7 @@ final class IdentityTemplatePayloadTests: XCTestCase {
     }
 
     func testTamperSwapAndMissingKeyFailWithoutRecreation() throws {
-        let root = temporaryRoot(); let keys = PayloadKeys(); let store = UUID().uuidString.lowercased()
+        let root = try temporaryRoot(); let keys = PayloadKeys(); let store = UUID().uuidString.lowercased()
         let payload = try IdentityTemplatePayload(root: root, storeId: store, provider: keys)
         let first = UUID().uuidString.lowercased(); let second = UUID().uuidString.lowercased()
         let space = try FixtureIdentityBackend.system().embeddingSpace
@@ -48,7 +48,7 @@ final class IdentityTemplatePayloadTests: XCTestCase {
     }
 
     func testManagedNamesAndSymlinksAreRejected() throws {
-        let root = temporaryRoot(); let keys = PayloadKeys()
+        let root = try temporaryRoot(); let keys = PayloadKeys()
         let payload = try IdentityTemplatePayload(root: root, storeId: UUID().uuidString.lowercased(), provider: keys)
         let record = UUID().uuidString.lowercased(); let target = root.appendingPathComponent("unowned")
         try Data([1]).write(to: target)
@@ -59,7 +59,7 @@ final class IdentityTemplatePayloadTests: XCTestCase {
     }
 
     func testPayloadBindsCompleteEmbeddingSpaceAndRejectsDanglingSymlink() throws {
-        let root = temporaryRoot(); let keys = PayloadKeys(); let record = UUID().uuidString.lowercased()
+        let root = try temporaryRoot(); let keys = PayloadKeys(); let record = UUID().uuidString.lowercased()
         let payload = try IdentityTemplatePayload(root: root, storeId: "store", provider: keys)
         let space = try FixtureIdentityBackend.system().embeddingSpace
         try payload.write(recordId: record, embedding: IdentityEmbedding(embeddingSpace: space, values: [1, 0]))
@@ -70,9 +70,9 @@ final class IdentityTemplatePayloadTests: XCTestCase {
         XCTAssertThrowsError(try payload.remove(recordId: dangling))
     }
 
-    private func temporaryRoot() -> URL {
+    private func temporaryRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }; return root
     }
 }
