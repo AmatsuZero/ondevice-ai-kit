@@ -32,6 +32,7 @@ HUGGINGFACE_HOSTS = frozenset({
     "cdn-lfs-us-1.hf.co",
     "cdn-lfs-eu-1.hf.co",
     "cas-bridge.xethub.hf.co",
+    "us.aws.cdn.hf.co",
 })
 NUGET_HOSTS = frozenset({"api.nuget.org"})
 
