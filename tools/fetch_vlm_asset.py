@@ -13,9 +13,28 @@ from pathlib import Path
 from urllib.parse import quote
 
 try:
+    from checked_inputs import (
+        HUGGINGFACE_HOSTS,
+        InputTooLarge,
+        copy_capped,
+        https_opener,
+        open_checked,
+        strict_https_url,
+    )
     from validate_vlm_manifest import validate_manifest
 except ModuleNotFoundError:  # imported by the test loader from repository root
+    from tools.checked_inputs import (
+        HUGGINGFACE_HOSTS,
+        InputTooLarge,
+        copy_capped,
+        https_opener,
+        open_checked,
+        strict_https_url,
+    )
     from tools.validate_vlm_manifest import validate_manifest
+
+
+HF_OPENER = https_opener(HUGGINGFACE_HOSTS)
 
 
 @dataclass(frozen=True)
@@ -73,6 +92,7 @@ def download_candidate(manifest: dict, destination: Path, base_url: str = "https
     Existing ``.part`` files are resumed with HTTP Range requests. A file is
     renamed into place only after its expected size and SHA256 are verified.
     """
+    base_url = strict_https_url(base_url, HUGGINGFACE_HOSTS)
     if manifest.get("status") not in ("candidate", "verified"):
         raise ValueError("candidate or verified manifest required")
     destination.mkdir(parents=True, exist_ok=True)
@@ -94,20 +114,31 @@ def download_candidate(manifest: dict, destination: Path, base_url: str = "https
                 observed[item["path"]] = {"sha256": digest, "bytes": size}
                 continue
         offset = partial.stat().st_size if partial.exists() else 0
-        request = urllib.request.Request(url)
-        if offset:
-            request.add_header("Range", f"bytes={offset}-")
-        with urllib.request.urlopen(request, timeout=90) as response:
-            append = offset > 0 and response.status == 206
-            if append:
-                content_range = response.headers.get("Content-Range", "")
-                expected_range = f"bytes {offset}-{item['bytes'] - 1}/{item['bytes']}"
-                if content_range != expected_range:
-                    raise ValueError(f"unexpected Content-Range: {content_range!r}")
-            if not append:
-                offset = 0
-            with partial.open("ab" if append else "wb") as output:
-                shutil.copyfileobj(response, output, length=1024 * 1024)
+        if offset > item["bytes"]:
+            raise ValueError(f"partial download exceeds expected size: {relative}")
+        if offset < item["bytes"]:
+            request = urllib.request.Request(url)
+            if offset:
+                request.add_header("Range", f"bytes={offset}-")
+            with open_checked(HF_OPENER, url, HUGGINGFACE_HOSTS, timeout=90, request=request) as response:
+                append = offset > 0 and response.status == 206
+                if not append and response.status != 200:
+                    raise ValueError(f"unexpected download status: {response.status}")
+                if append:
+                    content_range = response.headers.get("Content-Range", "")
+                    expected_range = f"bytes {offset}-{item['bytes'] - 1}/{item['bytes']}"
+                    if content_range != expected_range:
+                        raise ValueError(f"unexpected Content-Range: {content_range!r}")
+                else:
+                    offset = 0
+                try:
+                    with partial.open("ab" if append else "wb") as output:
+                        written = copy_capped(response, output, item["bytes"] - offset)
+                except InputTooLarge:
+                    partial.unlink(missing_ok=True)
+                    raise
+                if written != item["bytes"] - offset:
+                    raise ValueError(f"truncated download: {relative}")
         digest, size = _hash_file(partial)
         if size != item["bytes"]:
             raise ValueError(f"size mismatch: {relative}")

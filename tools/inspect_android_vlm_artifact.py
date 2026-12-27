@@ -13,6 +13,21 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+try:
+    from checked_inputs import (
+        MAX_XML_BYTES,
+        checked_zip_members,
+        parse_xml_bytes,
+        read_zip_member,
+    )
+except ModuleNotFoundError:  # imported as tools.inspect_android_vlm_artifact
+    from tools.checked_inputs import (
+        MAX_XML_BYTES,
+        checked_zip_members,
+        parse_xml_bytes,
+        read_zip_member,
+    )
+
 
 def _safe_member(name):
     normalized = name.replace("\\", "/")
@@ -47,9 +62,11 @@ def _sdk_report(aapt2, manifest_bytes):
     # AARs published by Android Gradle tooling commonly carry a text XML
     # manifest.  Parse it directly rather than wrapping it for aapt2, whose
     # dump badging input expects binary AXML.
-    if manifest_bytes.lstrip().startswith(b"<"):
+    if not manifest_bytes.startswith(b"\x03\x00\x08\x00"):
+        # Binary AXML has an eight-byte RES_XML_TYPE header; all other
+        # inputs go through the bounded XML parser (which handles a UTF-8 BOM).
         try:
-            root = ET.fromstring(manifest_bytes)
+            root = parse_xml_bytes(manifest_bytes, max_bytes=MAX_XML_BYTES)
             uses_sdk = root.find("uses-sdk")
             if uses_sdk is not None:
                 minimum = uses_sdk.get(f"{ANDROID_NS}minSdkVersion")
@@ -150,7 +167,7 @@ def inspect(aar, aapt2=None):
     manifest_bytes = None
     try:
         with zipfile.ZipFile(path) as archive:
-            members = archive.infolist()
+            members = checked_zip_members(archive)
             names = [member.filename for member in members]
             unsafe = [member.filename for member in members if not _safe_member(member.filename) or _is_symlink(member)]
             result["path_safety"] = {"unsafe": bool(unsafe), "unsafe_paths": sorted(unsafe)}
@@ -159,7 +176,7 @@ def inspect(aar, aapt2=None):
                 "classes_jar": "classes.jar" in names,
             }
             if result["required"]["manifest"]:
-                manifest_bytes = archive.read("AndroidManifest.xml")
+                manifest_bytes = read_zip_member(archive, "AndroidManifest.xml", max_bytes=MAX_XML_BYTES)
             if not result["path_safety"]["unsafe"]:
                 for member in members:
                     name = member.filename.replace("\\", "/")
@@ -184,7 +201,7 @@ def inspect(aar, aapt2=None):
                 result["errors"].append("missing classes.jar")
             if result["path_safety"]["unsafe"]:
                 result["errors"].append("unsafe ZIP path(s)")
-    except (zipfile.BadZipFile, OSError) as exc:
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
         result["errors"].append(f"invalid AAR ZIP: {exc}")
         return result
     result["jni_abis"] = sorted(set(result["jni_abis"]))

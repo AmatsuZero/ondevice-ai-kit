@@ -66,11 +66,52 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(request.get_header("Range"), "bytes=3-")
             return Response(b"ture")
 
-        with patch.object(asset.urllib.request, "urlopen", side_effect=open_range):
-            observed = asset.download_candidate(manifest, destination, "https://example.invalid")
+        with patch.object(asset.HF_OPENER, "open", side_effect=open_range):
+            observed = asset.download_candidate(manifest, destination)
         self.assertEqual(observed["weight.bin"]["bytes"], 7)
         self.assertEqual((destination / "weight.bin").read_bytes(), b"fixture")
         self.assertFalse((destination / "weight.bin.part").exists())
+
+    def test_oversize_response_does_not_leave_a_completed_partial(self):
+        manifest = {"status": "candidate", "modelId": "test/model", "modelRevision": "a" * 40,
+                    "files": [{"path": "weight.bin", "bytes": 7}]}
+        destination = self.root / "staging"
+
+        class Response(BytesIO):
+            status = 200
+
+        with patch.object(asset.HF_OPENER, "open", return_value=Response(b"fixture+")):
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                asset.download_candidate(manifest, destination)
+        self.assertFalse((destination / "weight.bin.part").exists())
+        with patch.object(asset.HF_OPENER, "open", return_value=Response(b"fixture")) as download:
+            asset.download_candidate(manifest, destination)
+            download.assert_called_once()
+        self.assertEqual((destination / "weight.bin").read_bytes(), b"fixture")
+
+    def test_unapproved_host_fails_before_request(self):
+        with patch.object(asset.HF_OPENER, "open") as download:
+            with self.assertRaisesRegex(ValueError, "host is not allowed"):
+                asset.download_candidate(self.manifest, self.root / "staging", "https://example.invalid")
+            download.assert_not_called()
+
+    def test_eof_read_error_keeps_partial_incomplete(self):
+        manifest = {"status": "candidate", "modelId": "test/model", "modelRevision": "a" * 40,
+                    "files": [{"path": "weight.bin", "bytes": 7}]}
+        destination = self.root / "staging"
+
+        class Response(BytesIO):
+            status = 200
+            def read(self, size):
+                if self.tell() == 7:
+                    raise OSError("interrupted")
+                return super().read(size)
+
+        with patch.object(asset.HF_OPENER, "open", return_value=Response(b"fixture")):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                asset.download_candidate(manifest, destination)
+        self.assertFalse((destination / "weight.bin").exists())
+        self.assertLess((destination / "weight.bin.part").stat().st_size, 7)
 
     def test_candidate_download_rejects_wrong_resume_range(self):
         manifest = {"status": "candidate", "modelId": "test/model", "modelRevision": "a" * 40,
@@ -84,9 +125,9 @@ class AssetTests(unittest.TestCase):
             status = 206
             headers = {"Content-Range": "bytes 0-3/7"}
 
-        with patch.object(asset.urllib.request, "urlopen", return_value=Response(b"ture")):
+        with patch.object(asset.HF_OPENER, "open", return_value=Response(b"ture")):
             with self.assertRaisesRegex(ValueError, "Content-Range"):
-                asset.download_candidate(manifest, destination, "https://example.invalid")
+                asset.download_candidate(manifest, destination)
         self.assertEqual((destination / "weight.bin.part").read_bytes(), b"fix")
         self.assertFalse((destination / "weight.bin").exists())
 
@@ -97,8 +138,8 @@ class AssetTests(unittest.TestCase):
         destination = self.root / "staging"
         destination.mkdir()
         (destination / "weight.bin").write_bytes(b"fixture")
-        with patch.object(asset.urllib.request, "urlopen", side_effect=AssertionError("network called")):
-            observed = asset.download_candidate(manifest, destination, "https://example.invalid")
+        with patch.object(asset.HF_OPENER, "open", side_effect=AssertionError("network called")):
+            observed = asset.download_candidate(manifest, destination)
         self.assertEqual(observed["weight.bin"]["bytes"], 7)
 
     def test_verified_manifest_can_be_downloaded_to_staging(self):
@@ -110,8 +151,8 @@ class AssetTests(unittest.TestCase):
         class Response(BytesIO):
             status = 200
 
-        with patch.object(asset.urllib.request, "urlopen", return_value=Response(b"fixture")):
-            observed = asset.download_candidate(manifest, destination, "https://example.invalid")
+        with patch.object(asset.HF_OPENER, "open", return_value=Response(b"fixture")):
+            observed = asset.download_candidate(manifest, destination)
         self.assertEqual(observed["weight.bin"]["bytes"], 7)
         self.assertEqual((destination / "weight.bin").read_bytes(), b"fixture")
 
@@ -123,9 +164,9 @@ class AssetTests(unittest.TestCase):
         class Response(BytesIO):
             status = 200
 
-        with patch.object(asset.urllib.request, "urlopen", return_value=Response(b"fixture")):
+        with patch.object(asset.HF_OPENER, "open", return_value=Response(b"fixture")):
             with self.assertRaisesRegex(ValueError, "sha256"):
-                asset.download_candidate(manifest, destination, "https://example.invalid")
+                asset.download_candidate(manifest, destination)
         self.assertFalse((destination / "weight.bin").exists())
 
 

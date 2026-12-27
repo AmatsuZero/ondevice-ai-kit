@@ -111,9 +111,26 @@ class AndroidVlmArtifactTests(unittest.TestCase):
             self.assertFalse(report["required"]["manifest"])
             self.assertTrue(report["errors"])
 
+    def test_text_manifest_bom_and_dtd_policy(self):
+        with tempfile.TemporaryDirectory() as root:
+            entries = self.valid_entries()
+            xml = b'<manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-sdk android:minSdkVersion="24"/></manifest>'
+            entries["AndroidManifest.xml"] = b"\xef\xbb\xbf" + xml
+            aar = self.make_aar(root, entries)
+            report = json.loads(self.run_tool(aar, "--json").stdout)
+            self.assertEqual(report["sdk"]["min_sdk"], 24)
+
+            entries["AndroidManifest.xml"] = b"<!DOCTYPE manifest>" + xml
+            aar = self.make_aar(root, entries)
+            report = json.loads(self.run_tool(aar, "--json").stdout)
+            self.assertEqual(report["sdk"]["status"], "unavailable")
+            self.assertIn("DTD", report["sdk"]["error"])
+
     def test_aapt2_parses_sdk_versions(self):
         with tempfile.TemporaryDirectory() as root:
-            aar = self.make_aar(root, self.valid_entries())
+            entries = self.valid_entries()
+            entries["AndroidManifest.xml"] = bytes.fromhex("0300080008000000")
+            aar = self.make_aar(root, entries)
             aapt2 = Path(root) / "aapt2"
             aapt2.write_text("#!/bin/sh\necho \"package: name='x' minSdkVersion:'24' targetSdkVersion:'35'\"\n")
             aapt2.chmod(aapt2.stat().st_mode | stat.S_IXUSR)

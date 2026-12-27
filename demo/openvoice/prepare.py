@@ -6,8 +6,21 @@ import io
 from pathlib import Path
 import shutil
 import tempfile
-import urllib.request
+import sys
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tools"))
+from checked_inputs import (  # noqa: E402
+    HUGGINGFACE_HOSTS,
+    MAX_DOWNLOAD_BYTES,
+    NUGET_HOSTS,
+    copy_capped,
+    https_opener,
+    open_checked,
+)
+
+OPENVOICE_HOSTS = HUGGINGFACE_HOSTS | NUGET_HOSTS
+OPENVOICE_OPENER = https_opener(OPENVOICE_HOSTS)
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
@@ -23,8 +36,8 @@ def fetch(name, url, digest):
         return target
     with tempfile.TemporaryDirectory(dir=target.parent) as stage:
         temp = Path(stage) / name
-        with urllib.request.urlopen(url, timeout=120) as response, temp.open("wb") as output:
-            shutil.copyfileobj(response, output)
+        with open_checked(OPENVOICE_OPENER, url, OPENVOICE_HOSTS, timeout=120) as response, temp.open("wb") as output:
+            copy_capped(response, output, MAX_DOWNLOAD_BYTES)
         if hashlib.sha256(temp.read_bytes()).hexdigest() != digest:
             raise ValueError(f"SHA256 mismatch for {name}")
         temp.replace(target)

@@ -9,6 +9,9 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[6] / "tools"))
+from checked_inputs import parse_xml_file  # noqa: E402
+
 BUNDLE_ID = "io.ondeviceai.w6.unifiedvideo.fixtures"
 TEST_NAME = "testRealMovieAnswer"
 OBSERVATION_TYPE = "answer-label-confirmation-upper-bound"
@@ -90,7 +93,7 @@ def verify(capture_dir, ui_path):
     require(status == "0", "xctrace.exit-status must contain exactly 0")
 
     try:
-        root = ET.parse(capture_dir / "toc.xml").getroot()
+        root = parse_xml_file(capture_dir / "toc.xml")
     except (OSError, ET.ParseError) as e:
         raise ValueError(f"cannot parse toc.xml: {e}") from e
     require(root.tag == "trace-toc", "toc.xml root must be trace-toc")
