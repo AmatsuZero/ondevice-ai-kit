@@ -44,6 +44,7 @@ if [[ -z "${SHERPA_REPO:-}" ]]; then
 fi
 
 mkdir -p "$output"
+output="$(cd -- "$output" && pwd -P)"
 python3 scripts/gradle-local.py --no-daemon --console=plain ${gradle_args[@]+"${gradle_args[@]}"} \
   -I gradle/dependency-inventory.init.gradle \
   "-PsherpaMavenRepo=$SHERPA_REPO" \
