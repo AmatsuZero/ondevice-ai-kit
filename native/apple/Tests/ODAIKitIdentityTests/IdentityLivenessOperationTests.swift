@@ -162,10 +162,11 @@ private final class LivenessGateFixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let keys = LivenessGateKeys(); let authority = LivenessGateAuthority(); let clock = LivenessGateClock()
     let store: IdentityStore
-    var owner: OwnershipAuthorization { try! OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner") }
+    let owner: OwnershipAuthorization
     init() throws {
         store = try IdentityStore(root: root, purpose: "identity", authorizationProvider: authority, keyProvider: keys,
             wallClock: clock, monotonicClock: LivenessGateMono())
+        owner = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
     }
     deinit { try? FileManager.default.removeItem(at: root) }
     func reopen() throws -> IdentityStore {

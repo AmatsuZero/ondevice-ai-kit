@@ -20,12 +20,12 @@ final class MLXVLMVideoLifecycleTests: XCTestCase {
         await runtime.waitForStart()
         let received = await runtime.video
         XCTAssertEqual(received, req)
-        await runtime.emit(2); await runtime.emit(1); await runtime.emit(2); await runtime.emit(3)
+        try await runtime.emit(2); try await runtime.emit(1); try await runtime.emit(2); try await runtime.emit(3)
         await runtime.finish()
         let result = try await task.value
         XCTAssertEqual(result.text, "result"); XCTAssertEqual(result.model, SmolVLM2Model.identity)
         XCTAssertEqual(values.values, [2, 3])
-        await runtime.emit(4)
+        try await runtime.emit(4)
         XCTAssertEqual(values.values, [2, 3])
         await s.close(); try await f.store.remove(f.manifest.ref)
     }
@@ -56,7 +56,7 @@ final class MLXVLMVideoLifecycleTests: XCTestCase {
                 let s = MLXVLMGenerationSession(lease: f.lease, runtime: runtime, identity: SmolVLM2Model.identity)
                 let values = VideoSessionUpdates(), v = try video()
                 let task = Task { try await s.generateVideo(v, update: { values.append($0) }) }
-                await runtime.waitForStart(); task.cancel(); await runtime.emit(0)
+                await runtime.waitForStart(); task.cancel(); try await runtime.emit(0)
                 do { try await f.store.remove(f.manifest.ref); XCTFail("lease released during \(phase)") }
                 catch { XCTAssertEqual(error as? ModelStoreError, .inUse) }
                 do { _ = try await s.generate(try image(), update: nil); XCTFail("admitted before runtime join") }
@@ -150,7 +150,7 @@ private actor VideoSessionRuntime: MLXVLMRuntime {
         if fail { throw MLXVLMBackendError.runtimeFailure }; return output
     }
     func waitForStart() async { if exit == nil { await withCheckedContinuation { entered.append($0) } } }
-    func emit(_ sequence: Int) { callback?(try! .init(sequence: sequence, text: phase)) }
+    func emit(_ sequence: Int) throws { callback?(try .init(sequence: sequence, text: phase)) }
     func finish() { exit?.resume(); exit = nil }
     func setFailure(_ fail: Bool, output: String = "result") { self.fail = fail; self.output = output }
 }

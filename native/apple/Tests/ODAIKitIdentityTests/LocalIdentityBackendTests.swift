@@ -25,7 +25,7 @@ final class LocalIdentityBackendTests: XCTestCase {
         let f = try LocalModelFixture(); defer { f.cleanup() }
         try await f.install()
         for version in ["2.0.0", "0.9.0", "not-a-version"] {
-            f.runtime.version = version
+            f.runtime.embeddingSpace = try LeasedFixtureRuntime.makeSpace(version: version, revision: "v1")
             do { _ = try await LocalIdentityBackend.open(modelStore: f.store, modelRef: f.manifest.ref, runtime: f.runtime); XCTFail("incompatible runtime \(version)") }
             catch { XCTAssertEqual((error as? IdentityError)?.code, .embeddingSpaceMismatch) }
         }
@@ -53,7 +53,7 @@ final class LocalIdentityBackendTests: XCTestCase {
         do { _ = try await LocalIdentityBackend.open(modelStore: f.store, modelRef: f.manifest.ref, runtime: f.runtime); XCTFail("missing model") }
         catch { XCTAssertEqual((error as? IdentityError)?.code, .backendUnavailable) }
         try await f.install()
-        f.runtime.bindingRevision = "v2"
+        f.runtime.embeddingSpace = try LeasedFixtureRuntime.makeSpace(version: f.runtime.backendVersion, revision: "v2")
         do { _ = try await LocalIdentityBackend.open(modelStore: f.store, modelRef: f.manifest.ref, runtime: f.runtime); XCTFail("mismatch") }
         catch { XCTAssertEqual((error as? IdentityError)?.code, .embeddingSpaceMismatch) }
         try await f.store.remove(f.manifest.ref)
@@ -85,7 +85,8 @@ final class LocalIdentityBackendTests: XCTestCase {
         let f = try LocalModelFixture(); defer { f.cleanup() }
         try await f.install()
         let backend = try await LocalIdentityBackend.open(modelStore: f.store, modelRef: f.manifest.ref, runtime: f.runtime)
-        f.runtime.onEmbed = { f.runtime.bindingRevision = "v2" }
+        let driftedSpace = try LeasedFixtureRuntime.makeSpace(version: f.runtime.backendVersion, revision: "v2")
+        f.runtime.onEmbed = { f.runtime.embeddingSpace = driftedSpace }
         XCTAssertThrowsError(try backend.embed(IdentityProbe(fixtureID: "unit", vector: [1, 0]))) {
             XCTAssertEqual(($0 as? IdentityError)?.code, .embeddingSpaceMismatch)
         }
@@ -121,8 +122,9 @@ private final class LocalModelFixture {
     let source: URL
     let store: ModelStore
     let manifest: ModelManifest
-    let runtime = LeasedFixtureRuntime()
+    let runtime: LeasedFixtureRuntime
     init(preprocess: String = "fixture-p1") throws {
+        runtime = try LeasedFixtureRuntime()
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         source = root.appendingPathComponent("source")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
@@ -143,18 +145,24 @@ private final class LocalModelFixture {
 }
 
 private final class LeasedFixtureRuntime: IdentityBackend, @unchecked Sendable {
-    let backendId = "local.fixture"
-    var version = "1.0.0"
-    var backendVersion: String { version }
-    var bindingRevision = "v1"
+    private static let fixtureBackendId = "local.fixture"
+    let backendId = fixtureBackendId
+    var backendVersion: String { embeddingSpace.backendVersion }
     var onEmbed: (() -> Void)?
     var onClose: (() -> Void)?
     var closeCount = 0
-    var modelBinding: ModelBinding { try! .init(kind: .model, id: "synthetic", revision: bindingRevision) }
-    var embeddingSpace: EmbeddingSpaceId {
-        try! .init(supportedCapabilities: [.verification, .identification], backendId: backendId, backendVersion: backendVersion,
-                   modelBinding: modelBinding, featureFormatVersion: "1", dimension: 2, dtype: .float32, endianness: .little,
-                   normalization: "none", preprocessRevision: "fixture-p1", scoreMetric: "cosine", scoreDirection: .higherIsBetter)
+    var modelBinding: ModelBinding { embeddingSpace.modelBinding }
+    var embeddingSpace: EmbeddingSpaceId
+
+    init() throws {
+        embeddingSpace = try Self.makeSpace(version: "1.0.0", revision: "v1")
+    }
+
+    static func makeSpace(version: String, revision: String) throws -> EmbeddingSpaceId {
+        let binding = try ModelBinding(kind: .model, id: "synthetic", revision: revision)
+        return try .init(supportedCapabilities: [.verification, .identification], backendId: fixtureBackendId, backendVersion: version,
+                         modelBinding: binding, featureFormatVersion: "1", dimension: 2, dtype: .float32, endianness: .little,
+                         normalization: "none", preprocessRevision: "fixture-p1", scoreMetric: "cosine", scoreDirection: .higherIsBetter)
     }
     func availability() -> CapabilityAvailability { .init(status: .available, backendId: backendId) }
     func embed(_ probe: IdentityProbe) throws -> IdentityEmbedding {

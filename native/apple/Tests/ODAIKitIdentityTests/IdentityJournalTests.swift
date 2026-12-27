@@ -9,7 +9,7 @@ import CryptoKit
 
 final class IdentityJournalTests: XCTestCase {
     func testLiveCorruptionAndUnexpectedInsertionCannotBeOverwritten() throws {
-        let keys = JournalKeys(); let root = temporaryRoot()
+        let keys = JournalKeys(); let root = try temporaryRoot()
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try writer.commit(Data([1]))
         let file = root.appendingPathComponent("identity-journal-store.bin")
@@ -18,7 +18,7 @@ final class IdentityJournalTests: XCTestCase {
         XCTAssertThrowsError(try writer.commit(Data([2])))
         XCTAssertEqual(try Data(contentsOf: file), corrupt)
         try writer.close()
-        let blankRoot = temporaryRoot()
+        let blankRoot = try temporaryRoot()
         let blank = try IdentityJournal(root: blankRoot, recordID: "store", keyProvider: keys)
         let inserted = blankRoot.appendingPathComponent("identity-journal-store.bin")
         try Data([1, 2, 3]).write(to: inserted)
@@ -28,14 +28,14 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testRecordIDLengthIsRejectedBeforeWriterAcquisition() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         XCTAssertThrowsError(try IdentityJournal(root: root, recordID: String(repeating: "a", count: 65), keyProvider: keys))
         let boundary = try IdentityJournal(root: root, recordID: String(repeating: "a", count: 64), keyProvider: keys)
         try boundary.commit(Data([1])); try boundary.close()
     }
 
     func testOversizedJournalIsRejectedWithoutLoadingPayload() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let file = root.appendingPathComponent("identity-journal-store.bin")
         FileManager.default.createFile(atPath: file.path, contents: nil)
         let handle = try FileHandle(forWritingTo: file); try handle.truncate(atOffset: 16 * 1024 * 1024 + 1); try handle.close()
@@ -43,7 +43,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testOversizedCommitIsRejectedAndPreservesPriorRecord() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try writer.commit(Data([1]))
         XCTAssertThrowsError(try writer.commit(Data(repeating: 7, count: 16 * 1024 * 1024)))
@@ -53,7 +53,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testRecoveryRemovesAllAuthenticatedOrphansSharingAnUnpublishedKey() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try writer.commit(Data([1])); try writer.close()
         let dataFile = root.appendingPathComponent("identity-journal-store.bin")
@@ -66,7 +66,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testRecoveryRemovesOnlyAuthenticatedJournalTemporaryFiles() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try writer.commit(Data([1])); try writer.close()
         let dataFile = root.appendingPathComponent("identity-journal-store.bin")
@@ -80,7 +80,7 @@ final class IdentityJournalTests: XCTestCase {
         XCTAssertEqual(try reopened.read(), Data([1])); try reopened.close()
     }
     func testUnauthenticatedExistingRecordCannotBeOverwrittenWithoutReading() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try writer.commit(Data([1])); try writer.close()
         let file = root.appendingPathComponent("identity-journal-store.bin")
@@ -94,7 +94,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testMissingLiveKeyAndDeletedRecordCannotBeRecreatedByCommit() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try writer.commit(Data([1])); try keys.deleteKey(id: writer.keyID)
         XCTAssertThrowsError(try writer.commit(Data([2]))) {
@@ -102,7 +102,7 @@ final class IdentityJournalTests: XCTestCase {
         }
         XCTAssertThrowsError(try writer.commit(Data([3])))
         try writer.close()
-        let secondRoot = temporaryRoot()
+        let secondRoot = try temporaryRoot()
         let second = try IdentityJournal(root: secondRoot, recordID: "store", keyProvider: keys)
         try second.commit(Data([1]))
         try FileManager.default.removeItem(at: secondRoot.appendingPathComponent("identity-journal-store.bin"))
@@ -111,14 +111,14 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testRecordIdentifiersCannotEscapeRoot() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         XCTAssertThrowsError(try IdentityJournal(root: root, recordID: "../outside", keyProvider: keys))
         let journal = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try journal.close()
     }
 
     func testCopiedJournalIsRejectedAndFailedOpenReleasesWriter() throws {
-        let keys = JournalKeys(); let firstRoot = temporaryRoot(); let secondRoot = temporaryRoot()
+        let keys = JournalKeys(); let firstRoot = try temporaryRoot(); let secondRoot = try temporaryRoot()
         let first = try IdentityJournal(root: firstRoot, recordID: "store", keyProvider: keys)
         try first.commit(Data([8])); try first.close()
         let secondFile = secondRoot.appendingPathComponent("identity-journal-store.bin")
@@ -131,7 +131,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testFailedCommitRetiresWriterAndPreservesCommittedRecord() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let provider = FailingJournalKeys(base: keys)
         let writer = try IdentityJournal(root: root, recordID: "store", keyProvider: provider)
         try writer.commit(Data([1]))
@@ -149,7 +149,7 @@ final class IdentityJournalTests: XCTestCase {
         try reopened.close()
     }
     func testWriterExclusionCloseReopenAndRoundTrip() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let journal = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         XCTAssertNil(try journal.read())
         XCTAssertThrowsError(try IdentityJournal(root: root, recordID: "store", keyProvider: keys))
@@ -163,7 +163,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testCiphertextTamperAndMissingKeyFailClosed() throws {
-        let root = temporaryRoot(); let keys = JournalKeys()
+        let root = try temporaryRoot(); let keys = JournalKeys()
         let journal = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try journal.commit(Data("secret-record".utf8)); try journal.close()
         let file = root.appendingPathComponent("identity-journal-store.bin")
@@ -180,7 +180,7 @@ final class IdentityJournalTests: XCTestCase {
     }
 
     func testTruncatedHeaderAndContextAcrossRootsFailClosed() throws {
-        let keys = JournalKeys(); let firstRoot = temporaryRoot(); let secondRoot = temporaryRoot()
+        let keys = JournalKeys(); let firstRoot = try temporaryRoot(); let secondRoot = try temporaryRoot()
         let first = try IdentityJournal(root: firstRoot, recordID: "store", keyProvider: keys); try first.commit(Data([7])); try first.close()
         let file = firstRoot.appendingPathComponent("identity-journal-store.bin"); try Data([0x4f, 0x44, 0x4a, 0x31, 1, 0xff, 0xff]).write(to: file)
         XCTAssertThrowsError(try IdentityJournal(root: firstRoot, recordID: "store", keyProvider: keys))
@@ -188,7 +188,7 @@ final class IdentityJournalTests: XCTestCase {
         XCTAssertNotEqual(second.keyID, first.keyID); try second.close()
     }
 
-    private func temporaryRoot() -> URL { let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true); addTeardownBlock { try? FileManager.default.removeItem(at: url) }; return url }
+    private func temporaryRoot() throws -> URL { let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true); addTeardownBlock { try? FileManager.default.removeItem(at: url) }; return url }
 }
 
 private final class FailingJournalKeys: IdentityKeyProvider, @unchecked Sendable {

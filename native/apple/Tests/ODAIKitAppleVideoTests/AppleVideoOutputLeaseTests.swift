@@ -9,7 +9,9 @@ import XCTest
 import ODAIKitVideo
 
 final class AppleVideoOutputLeaseTests: XCTestCase {
-    private let info = try! VideoOutputInfo(width: 1280, height: 720, frameCount: 48, durationSeconds: 2, audioTrackCount: 0)
+    private func makeInfo() throws -> VideoOutputInfo {
+        try VideoOutputInfo(width: 1280, height: 720, frameCount: 48, durationSeconds: 2, audioTrackCount: 0)
+    }
 
     func testUniqueWorkspacesAndConcurrentReleasePreserveSiblingAndInput() async throws {
         let root = try rootDirectory()
@@ -21,7 +23,7 @@ final class AppleVideoOutputLeaseTests: XCTestCase {
         XCTAssertNotEqual(first.directory, second.directory)
         try Data([4]).write(to: first.file)
         try Data([5]).write(to: second.file)
-        let lease = AppleVideoOutputLease(workspace: first, info: info)
+        let lease = AppleVideoOutputLease(workspace: first, info: try makeInfo())
         XCTAssertEqual(lease.file, first.file)
         async let a: Void = lease.release()
         async let b: Void = lease.release()
@@ -37,7 +39,7 @@ final class AppleVideoOutputLeaseTests: XCTestCase {
         let root = try rootDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let workspace = try AppleVideoOutputWorkspace(root: root)
-        let lease = AppleVideoOutputLease(workspace: workspace, info: info)
+        let lease = AppleVideoOutputLease(workspace: workspace, info: try makeInfo())
         try workspace.remove()
         try await lease.release()
         try await lease.release()
@@ -51,7 +53,7 @@ final class AppleVideoOutputLeaseTests: XCTestCase {
         }
         let workspace = try AppleVideoOutputWorkspace(root: root)
         try Data([8]).write(to: workspace.file)
-        let lease = AppleVideoOutputLease(workspace: workspace, info: info)
+        let lease = AppleVideoOutputLease(workspace: workspace, info: try makeInfo())
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
         do { try await lease.release(); XCTFail("non-writable parent must not report successful release") }
         catch { /* The lease remains responsible for retrying cleanup. */ }

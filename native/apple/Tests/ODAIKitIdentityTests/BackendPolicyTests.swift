@@ -43,7 +43,8 @@ final class BackendPolicyTests: XCTestCase {
 extension BackendPolicyTests {
     func testBackendSpacesMatchSharedWireFixture() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json"))) as! [String: Any]
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/contracts/face-identity.json")))
+        let fixture = try XCTUnwrap(json as? [String: Any])
         let spaces = try XCTUnwrap(fixture["fixtureBackendSpaces"] as? [String: String])
         for backend in [try FixtureIdentityBackend.system(), try FixtureIdentityBackend.optionalUnavailable()] {
             XCTAssertEqual(backend.embeddingSpace.canonicalJSON(), spaces[backend.backendId])

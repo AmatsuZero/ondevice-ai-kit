@@ -10,7 +10,7 @@ Run from the repository root. CI invokes the same commands.
 
 Kotlin enforces a small ktlint rule set that passes on the existing tree. To review the remaining formatting debt, run `./gradlew -p gradle/lint spotlessCheck -PodaiLintFull=true --continue`. That report is outside the merge gate. The separate copyright checks used by documentation builds remain in place.
 
-SwiftLint uses `config/lint/swift-baseline.json` to record existing diagnostics. Do not regenerate it to make a new violation pass. When onboarding a branch or changing rules, generate the baseline from that platform's target branch using the pinned SwiftLint. Review the baseline because it contains source excerpts. Do not copy diagnostics from an internal branch into the public repository.
+SwiftLint checks the configured rules in strict mode without a baseline. Fix any reported violation before merging.
 
 SAST results are independent of lint results. On GitHub, verify an analysis for the relevant commit and language in Code Scanning. On GitLab, verify that the default branch's `semgrep-sast` job completed and uploaded `gl-sast-report.json` as a SAST report. Zero alerts can be a valid result.
 

@@ -9,8 +9,8 @@ import ODAIKitCore
 import ODAIKitMultimodal
 
 final class MultimodalGenerationClientTests: XCTestCase {
-    private var request: MultimodalRequest {
-        try! .init(imageFile: URL(fileURLWithPath: "/nonexistent/image.png"), prompt: " Describe. ", maxOutputTokens: 37)
+    private func makeRequest() throws -> MultimodalRequest {
+        try .init(imageFile: URL(fileURLWithPath: "/nonexistent/image.png"), prompt: " Describe. ", maxOutputTokens: 37)
     }
 
     func testRegistrationRejectsMissingDefaultDuplicateAndBlankIdentifiers() {
@@ -22,6 +22,7 @@ final class MultimodalGenerationClientTests: XCTestCase {
     }
 
     func testListSortedAndExplicitUnknownUnavailableNeverFallback() async throws {
+        let request = try makeRequest()
         let a = FixtureBackend(id: "a")
         let z = FixtureBackend(id: "z", available: false)
         let client = try MultimodalGenerationClient(defaultBackendId: "a", backends: [z, a])
@@ -41,13 +42,14 @@ final class MultimodalGenerationClientTests: XCTestCase {
     }
 
     func testSuccessRetainsSelectedBackendModelTextAndUnchangedRequestAfterClose() async throws {
+        let request = try makeRequest()
         let a = FixtureBackend(id: "a"), b = FixtureBackend(id: "b")
         let client = try MultimodalGenerationClient(defaultBackendId: "a", backends: [a, b])
         let result = try await client.generate(request, backend: .explicit("b"))
         let submitted = await b.requests
         XCTAssertEqual(submitted, [request])
         XCTAssertEqual(result.backendId, "b")
-        XCTAssertEqual(result.output, FixtureBackend.output)
+        XCTAssertEqual(result.output, try FixtureBackend.makeOutput())
         let drains = await b.drains, aStarts = await a.starts
         XCTAssertEqual(drains, 1); XCTAssertEqual(aStarts, 0)
         await client.close()
@@ -59,6 +61,7 @@ final class MultimodalGenerationClientTests: XCTestCase {
     }
 
     func testGenerationErrorStillDrainsAndAllowsReentry() async throws {
+        let request = try makeRequest()
         let backend = FixtureBackend(failure: .generation)
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
         for _ in 0..<2 {
@@ -73,7 +76,7 @@ final class MultimodalGenerationClientTests: XCTestCase {
     func testAvailabilityOccupiesSlotAndCancelledAdmissionCannotStartBackend() async throws {
         let backend = FixtureBackend(blockAvailability: true)
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.generate(request) }
         await backend.availabilityGate.waitForEntry()
         do { _ = try await client.generate(request); XCTFail("admission occupies slot") }
@@ -91,7 +94,7 @@ final class MultimodalGenerationClientTests: XCTestCase {
         for failure in [nil, FixtureFailure.generation] {
             let backend = FixtureBackend(blockGeneration: true, blockDrain: true, failure: failure)
             let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-            let request = request
+            let request = try makeRequest()
             let operation = Task { try await client.generate(request) }
             await backend.generationGates[0].waitForEntry()
             operation.cancel()
@@ -111,14 +114,14 @@ final class MultimodalGenerationClientTests: XCTestCase {
     func testDrainWaitsWithoutCancellingActiveGeneration() async throws {
         let backend = FixtureBackend(blockGeneration: true)
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.generate(request) }
         await backend.generationGates[0].waitForEntry()
         let draining = Task { await client.drain() }
         await backend.generationGates[0].open()
         let result = try await operation.value
         await draining.value
-        XCTAssertEqual(result.output, FixtureBackend.output)
+        XCTAssertEqual(result.output, try FixtureBackend.makeOutput())
         await client.close()
     }
 
@@ -128,7 +131,7 @@ final class MultimodalGenerationClientTests: XCTestCase {
         let received = SnapshotRecorder()
         let firstDelivered = expectation(description: "sequence 2 delivered")
         let secondDelivered = expectation(description: "new operation delivered")
-        let request = request
+        let request = try makeRequest()
         let first = Task {
             try await client.generate(request, update: {
                 received.append($0.sequence)
@@ -136,12 +139,12 @@ final class MultimodalGenerationClientTests: XCTestCase {
             })
         }
         await backend.generationGates[0].waitForEntry()
-        await backend.emit(index: 0, sequence: 2)
+        try await backend.emit(index: 0, sequence: 2)
         await fulfillment(of: [firstDelivered], timeout: 2)
-        await backend.emit(index: 0, sequence: 2)
-        await backend.emit(index: 0, sequence: 1)
+        try await backend.emit(index: 0, sequence: 2)
+        try await backend.emit(index: 0, sequence: 1)
         first.cancel()
-        await backend.emit(index: 0, sequence: 50)
+        try await backend.emit(index: 0, sequence: 50)
         await backend.generationGates[0].open()
         _ = await first.result
         let second = Task {
@@ -151,8 +154,8 @@ final class MultimodalGenerationClientTests: XCTestCase {
             })
         }
         await backend.generationGates[1].waitForEntry()
-        await backend.emit(index: 0, sequence: 99)
-        await backend.emit(index: 1, sequence: 3)
+        try await backend.emit(index: 0, sequence: 99)
+        try await backend.emit(index: 1, sequence: 3)
         await fulfillment(of: [secondDelivered], timeout: 2)
         await backend.generationGates[1].open()
         _ = try await second.value
@@ -165,14 +168,14 @@ final class MultimodalGenerationClientTests: XCTestCase {
         let other = FixtureBackend(id: "other")
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend, other])
         let received = SnapshotRecorder()
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.generate(request, update: { received.append($0.sequence) }) }
         await backend.generationGates[0].waitForEntry()
         let closing = Task { await client.close() }
         try await waitUntilClosed(client)
         let another = Task { await client.close() }
         closing.cancel()
-        await backend.emit(index: 0, sequence: 9)
+        try await backend.emit(index: 0, sequence: 9)
         await backend.generationGates[0].open()
         await backend.drainGate.waitForEntry()
         let before = await backend.closes
@@ -239,8 +242,10 @@ private enum FixtureFailure: Error, Equatable { case generation }
 
 private actor FixtureBackend: MultimodalGenerationBackend {
     nonisolated let backendId: String
-    nonisolated static let output = try! MultimodalTextOutput(
-        text: "A red square.", model: .init(modelId: "fixture", modelRevision: "r1", runtimeRevision: "runtime1"))
+    nonisolated static func makeOutput() throws -> MultimodalTextOutput {
+        try MultimodalTextOutput(
+        text: "A red square.",     model: .init(modelId: "fixture", modelRevision: "r1", runtimeRevision: "runtime1"))
+    }
     let available: Bool
     let failure: FixtureFailure?
     let availabilityGate: Barrier, drainGate: Barrier
@@ -268,9 +273,9 @@ private actor FixtureBackend: MultimodalGenerationBackend {
         starts += 1; requests.append(request); callbacks.append(update)
         await generationGates[index].wait() // Deliberately ignores cancellation.
         if let failure { throw failure }
-        return Self.output
+        return try Self.makeOutput()
     }
-    func emit(index: Int, sequence: Int) { callbacks[index]?(try! .init(sequence: sequence, text: "snapshot")) }
+    func emit(index: Int, sequence: Int) throws { callbacks[index]?(try .init(sequence: sequence, text: "snapshot")) }
     func drain() async { drains += 1; await drainGate.wait() }
     func close() { closes += 1 }
 }

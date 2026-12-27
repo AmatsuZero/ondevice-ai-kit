@@ -125,7 +125,9 @@ private actor FileOnlyMicrophoneFixture: SpeechRecognitionBackend {
 }
 
 final class SpeechMicrophoneClientTests: XCTestCase {
-    private let request = try! SpeechMicrophoneRecognitionRequest(locale: "en-US")
+    private func makeRequest() throws -> SpeechMicrophoneRecognitionRequest {
+        try SpeechMicrophoneRecognitionRequest(locale: "en-US")
+    }
     private let fixture = SpeechRecognitionResult(backendId: "test.mic", transcript: "fixture")
 
     func testExplicitMissingUnavailableAndFileOnlyNeverFallBack() async throws {
@@ -135,7 +137,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let client = try SpeechRecognitionClient(defaultBackendId: fallback.backendId, backends: [fallback, denied, file])
         for id in ["missing", denied.backendId, file.backendId] {
             do {
-                _ = try await client.startMicrophone(request, backend: .explicit(id))
+                _ = try await client.startMicrophone(makeRequest(), backend: .explicit(id))
                 XCTFail("Unsupported explicit admission must fail")
             } catch {
                 if id == "missing" {
@@ -157,7 +159,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let native = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [native])
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let task = try await client.startMicrophone(request)
+        let task = try await client.startMicrophone(makeRequest())
         let first = Task { try await task.result() }
         let second = Task { try await task.result() }
         first.cancel() // A result waiter does not own the ongoing capture.
@@ -177,7 +179,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let native = ControlledMicrophoneTask(ignoresCancellation: true)
         let backend = ControlledMicrophoneBackend(tasks: [native], drainEntered: draining, holdDrain: true)
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let task = try await client.startMicrophone(request)
+        let task = try await client.startMicrophone(makeRequest())
         await task.cancel(); await task.cancel(); await task.finishInput()
         await native.complete(.success(fixture))
         await fulfillment(of: [draining], timeout: 1)
@@ -205,7 +207,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let native = ControlledMicrophoneTask(ignoresCancellation: true, finishEntered: finishing)
         let backend = ControlledMicrophoneBackend(tasks: [native])
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let task = try await client.startMicrophone(request)
+        let task = try await client.startMicrophone(makeRequest())
 
         let finish = Task { await task.finishInput() }
         await fulfillment(of: [finishing], timeout: 1)
@@ -228,7 +230,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let native = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [native], startEntered: starting)
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let start = Task { try await client.startMicrophone(request) }
+        let start = Task { try await client.startMicrophone(makeRequest()) }
         await fulfillment(of: [starting], timeout: 1)
         start.cancel()
         await backend.releaseStart()
@@ -243,7 +245,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let checking = expectation(description: "availability entered")
         let backend = ControlledMicrophoneBackend(tasks: [], availabilityEntered: checking)
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let start = Task { try await client.startMicrophone(request) }
+        let start = Task { try await client.startMicrophone(makeRequest()) }
         await fulfillment(of: [checking], timeout: 1)
         let close = Task { await client.close() }
         await assertClosedAdmission(client)
@@ -260,7 +262,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let native = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [native], startEntered: starting)
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let start = Task { try await client.startMicrophone(request) }
+        let start = Task { try await client.startMicrophone(makeRequest()) }
         await fulfillment(of: [starting], timeout: 1)
         let close = Task { await client.close() }
         await assertClosedAdmission(client)
@@ -281,7 +283,7 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let native = ControlledMicrophoneTask(cancelled: cancelled)
         let backend = ControlledMicrophoneBackend(tasks: [native], drainEntered: draining, holdDrain: true)
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        _ = try await client.startMicrophone(request)
+        _ = try await client.startMicrophone(makeRequest())
         let first = Task { await client.close() }
         await fulfillment(of: [cancelled, draining], timeout: 1)
         let returned = expectation(description: "concurrent close must wait")
@@ -302,10 +304,10 @@ final class SpeechMicrophoneClientTests: XCTestCase {
         let secondNative = ControlledMicrophoneTask()
         let backend = ControlledMicrophoneBackend(tasks: [firstNative, secondNative])
         let client = try SpeechRecognitionClient(defaultBackendId: backend.backendId, backends: [backend])
-        let first = try await client.startMicrophone(request)
+        let first = try await client.startMicrophone(makeRequest())
         await firstNative.complete(.success(fixture))
         _ = try await first.result()
-        let second = try await client.startMicrophone(request)
+        let second = try await client.startMicrophone(makeRequest())
         await first.finishInput(); await first.cancel()
         let finishCalls = await secondNative.finishCalls
         let cancelCalls = await secondNative.cancelCalls

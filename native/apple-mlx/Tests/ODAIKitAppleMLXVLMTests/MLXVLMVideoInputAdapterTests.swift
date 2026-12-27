@@ -95,7 +95,8 @@ final class MLXVLMVideoInputAdapterTests: XCTestCase {
     func testRejectsConfigurationDriftAndPromptMediaInjection() async throws {
         let snapshot = try await MLXVLMVideoSnapshot.load(videoFixture("video-sdr"))
         defer { snapshot.close() }
-        let original = try JSONSerialization.jsonObject(with: Data(contentsOf: videoConfigurationURL())) as! [String: Any]
+        let configuration = try JSONSerialization.jsonObject(with: Data(contentsOf: videoConfigurationURL()))
+        let original = try XCTUnwrap(configuration as? [String: Any])
         let changes: [[String: Any]] = [
             ["image_mean": [0.5]], ["image_std": [0.0, 0.5, 0.5]],
             ["size": ["longest_edge": 1024]], ["max_image_size": ["longest_edge": 384]],
@@ -178,9 +179,9 @@ struct VideoAdapterByteTokenizer: MLXLMCommon.Tokenizer {
     func applyChatTemplate(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
                            additionalContext: [String: any Sendable]?) throws -> [Int] {
         if cancelInTemplate { withUnsafeCurrentTask { $0?.cancel() } }
-        let rendered = messages.map { message in
-            let role = message["role"] as! String
-            let content = message["content"] as! [[String: any Sendable]]
+        let rendered = try messages.map { message in
+            let role = try XCTUnwrap(message["role"] as? String)
+            let content = try XCTUnwrap(message["content"] as? [[String: any Sendable]])
             return role.capitalized + ": " + content.compactMap { $0["text"] as? String }.joined() + "<end_of_utterance>\n"
         }.joined()
         return encode(text: "<|im_start|>" + rendered + "Assistant:", addSpecialTokens: false)

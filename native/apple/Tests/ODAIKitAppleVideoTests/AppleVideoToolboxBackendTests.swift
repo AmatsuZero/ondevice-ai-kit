@@ -10,11 +10,12 @@ import ODAIKitVideo
 @testable import ODAIKitAppleVideo
 
 final class AppleVideoToolboxBackendTests: XCTestCase {
-    private var request: VideoProcessingRequest {
-        try! .init(inputFile: URL(fileURLWithPath: "/tmp/video-fixture.mp4"), scaleFactor: 4, audioPolicy: .discard)
+    private func makeRequest() throws -> VideoProcessingRequest {
+        try .init(inputFile: URL(fileURLWithPath: "/tmp/video-fixture.mp4"), scaleFactor: 4, audioPolicy: .discard)
     }
 
     func testUnavailableMetadataAndUnsupportedOptionsStartNothing() async throws {
+        let request = try makeRequest()
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let engine = ControlledVideoEngine(status: .requiresAssets)
         let backend = AppleVideoToolboxBackend(root: root, engine: engine)
@@ -34,6 +35,7 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
     }
 
     func testDefaultPreserveIsAdvertisedAndDeliveredByClient() async throws {
+        let request = try makeRequest()
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let engine = ControlledVideoEngine()
         let backend = AppleVideoToolboxBackend(root: root, engine: engine)
@@ -55,7 +57,7 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
         let engine = ControlledVideoEngine(block: true)
         let backend = AppleVideoToolboxBackend(root: root, engine: engine)
         let client = try VideoProcessingClient(defaultBackendId: backend.backendId, backends: [backend])
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await client.process(request) }
         await engine.gate.waitForEntry()
         operation.cancel()
@@ -77,7 +79,7 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let engine = ControlledVideoEngine(block: true)
         let backend = AppleVideoToolboxBackend(root: root, engine: engine)
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await backend.process(request, progress: nil) }
         await engine.gate.waitForEntry()
         let closing = Task { await backend.close() }
@@ -99,6 +101,7 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
     }
 
     func testUnsupportedInputMapsToInvalidInputWithReasonAndCleansWorkspace() async throws {
+        let request = try makeRequest()
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let backend = AppleVideoToolboxBackend(
             root: root,
@@ -115,6 +118,7 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
     }
 
     func testProcessingFailureCleansWorkspaceAndPreservesInput() async throws {
+        let request = try makeRequest()
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let input = root.appendingPathComponent("keep.mp4")
         try Data([1, 3, 5]).write(to: input)
@@ -130,7 +134,7 @@ final class AppleVideoToolboxBackendTests: XCTestCase {
         let root = try makeRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let engine = ControlledVideoEngine(block: true, fail: true)
         let backend = AppleVideoToolboxBackend(root: root, engine: engine)
-        let request = request
+        let request = try makeRequest()
         let operation = Task { try await backend.process(request, progress: nil) }
         await engine.gate.waitForEntry()
         operation.cancel()

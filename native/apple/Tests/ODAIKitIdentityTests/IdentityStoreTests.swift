@@ -10,7 +10,7 @@ import ODAIKitCore
 
 final class IdentityStoreTests: XCTestCase {
     func testCandidateCreationPersistsStoreAndUsesTrustedAuthorization() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let candidate = try await store.createCandidate(grant())
         let id = store.storeId
@@ -27,7 +27,7 @@ final class IdentityStoreTests: XCTestCase {
     }
 
     func testCandidateCreationRejectsProviderEpochMismatchAndLeavesStateUnchanged() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let before = store.storeId
         provider.epoch = 1
@@ -61,7 +61,7 @@ final class IdentityStoreTests: XCTestCase {
     }
 
     func testFailedCommitRetiresStoreWithoutPublishingCandidateOrGrant() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let committed = try await store.createCandidate(grant())
         keys.rejectAccess = true
@@ -79,7 +79,7 @@ final class IdentityStoreTests: XCTestCase {
     }
 
     func testEncryptedMetadataAndWrongPurposeReopenFailClosed() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         _ = try await store.createCandidate(grant())
         try await store.close()
@@ -94,7 +94,7 @@ final class IdentityStoreTests: XCTestCase {
     }
 
     func testPublicationRechecksAuthorizationAfterAdmission() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let clock = MovingClock()
+        let root = try temporaryRoot(); let keys = StoreKeys(); let clock = MovingClock()
         let provider = StoreAuthority(epoch: 0)
         let store = try IdentityStore(root: root, purpose: "login", authorizationProvider: provider,
                                       keyProvider: keys, wallClock: clock, monotonicClock: FixedMono())
@@ -108,7 +108,7 @@ final class IdentityStoreTests: XCTestCase {
     }
 
     func testRecoveredDomainEpochRemainsAuthoritativeAcrossNewGrantIDs() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 4)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 4)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         _ = try await store.createCandidate(grant(epoch: 4))
         try await store.close()
@@ -120,7 +120,7 @@ final class IdentityStoreTests: XCTestCase {
     }
 
     func testConcurrentCandidateAdmissionsRemainRecoverable() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let authorization = try grant()
         let refs = try await withThrowingTaskGroup(of: CandidateRef.self) { group in
@@ -147,9 +147,9 @@ final class IdentityStoreTests: XCTestCase {
         try AuthorizationGrant(grantId: id, revocationDomainId: domain, scope: [.enrollment], purpose: purpose,
                                issuedAtMillis: 0, expiresAtMillis: 200, authorizationEpoch: epoch, evidenceRef: "audit")
     }
-    private func temporaryRoot() -> URL {
+    private func temporaryRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         return root
     }
@@ -189,7 +189,7 @@ private final class MovingClock: IdentityWallClock, @unchecked Sendable { var no
 
 extension IdentityStoreTests {
     func testEnrollmentRejectsBackendSpaceDriftAndMultipleFacesWithoutFallback() async throws {
-        let root = temporaryRoot(); let store = try makeStore(root: root, keys: StoreKeys(), provider: StoreAuthority(epoch: 0))
+        let root = try temporaryRoot(); let store = try makeStore(root: root, keys: StoreKeys(), provider: StoreAuthority(epoch: 0))
         let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
         let probe = try IdentityProbe(fixtureID: "p", vector: [1, 0])
         for (backend, expected) in [(try EnrollmentVariantBackend(mode: .multiple), IdentityErrorCode.multipleFaces),
@@ -205,7 +205,7 @@ extension IdentityStoreTests {
     }
 
     func testHigherEpochInvalidatesOldTemplateWithoutResurrectingAfterRestart() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
         let result = try await store.enroll(IdentityProbe(fixtureID: "p", vector: [1, 0]), candidate: candidate, grant: authorization,
@@ -236,7 +236,7 @@ extension IdentityStoreTests {
             ([id: valid.merging(["extra": true]) { _, v in v }], [])
         ]
         for (templates, stages) in cases {
-            let root = temporaryRoot(); let keys = StoreKeys()
+            let root = try temporaryRoot(); let keys = StoreKeys()
             let journal = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
             try journal.commit(Data(identityJSON(["version": 3, "storeId": "store", "authorization": auth.canonicalJSON(), "candidates": ["c1": "g1"], "revocations": [:], "templates": templates, "stages": stages]).utf8)); try journal.close()
             XCTAssertThrowsError(try makeStore(root: root, keys: keys, provider: provider)) { XCTAssertEqual(($0 as? IdentityError)?.code, .invalidInput) }
@@ -245,7 +245,7 @@ extension IdentityStoreTests {
 
     func testRecoveryRemovesOnlyManifestOwnedStagesAfterKeyOrPublicationFailure() async throws {
         for failedPublication in [false, true] {
-            let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+            let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
             let store = try makeStore(root: root, keys: keys, provider: provider)
             let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
             let backend = try FixtureIdentityBackend.system()
@@ -300,7 +300,7 @@ extension IdentityStoreTests {
     }
 
     func testEnrollmentPersistsIndependentTemplateAndImmutableMembership() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
         let backend = try FixtureIdentityBackend.system()
@@ -326,7 +326,7 @@ extension IdentityStoreTests {
     }
 
     func testInsufficientQualityDoesNotWriteTemplateOrInvokeEmbedding() async throws {
-        let root = temporaryRoot(); let store = try makeStore(root: root, keys: StoreKeys(), provider: StoreAuthority(epoch: 0))
+        let root = try temporaryRoot(); let store = try makeStore(root: root, keys: StoreKeys(), provider: StoreAuthority(epoch: 0))
         let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
         let backend = try EnrollmentBackend(quality: IdentityQuality(faceCount: 1, score: 0.1))
         let result = try await store.enroll(IdentityProbe(fixtureID: "p", vector: [1, 0]), candidate: candidate,
@@ -339,7 +339,7 @@ extension IdentityStoreTests {
 
     func testRevokeWhileBackendBlockedSuppressesSuccessQualityAndBackendError() async throws {
         for mode in 0..<3 {
-            let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+            let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
             let store = try makeStore(root: root, keys: keys, provider: provider)
             let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
             let started = expectation(description: "backend running")
@@ -359,7 +359,7 @@ extension IdentityStoreTests {
 
     func testCancellationAndCloseDrainBlockedEnrollment() async throws {
         for closing in [false, true] {
-            let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+            let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
             let store = try makeStore(root: root, keys: keys, provider: provider)
             let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
             let started = expectation(description: "backend running")
@@ -432,7 +432,7 @@ private final class EnrollmentBackend: IdentityBackend, @unchecked Sendable {
 
 extension IdentityStoreTests {
     func testRevokePersistsTombstonesAndReturnsIdempotentReceipt() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let candidate = try await store.createCandidate(grant())
         let ownership = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
@@ -454,7 +454,7 @@ extension IdentityStoreTests {
     }
 
     func testRevokeAdvancesDomainEpochAndNewAuthorizedEpochCreatesNewCandidate() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         _ = try await store.createCandidate(grant())
         let ownership = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
@@ -469,7 +469,7 @@ extension IdentityStoreTests {
     }
 
     func testRevokeRequiresIndependentOwnershipAndDoesNotChangeStateOnDenial() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let candidate = try await store.createCandidate(grant())
         do { _ = try await store.revokeGrant("g1", ownership: OwnershipAuthorization(storeId: "wrong", evidenceRef: "owner")); XCTFail("wrong owner accepted") }
@@ -484,7 +484,7 @@ extension IdentityStoreTests {
     }
 
     func testRevokeTargetsEveryOldGrantInItsDomainAndPreservesOtherDomains() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let first = try await store.createCandidate(grant())
         let second = try await store.createCandidate(grant(id: "g2"))
@@ -522,7 +522,7 @@ extension IdentityStoreTests {
     }
 
     func testFailedRevokeCommitRetiresStoreAndDoesNotPublishTombstone() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let candidate = try await store.createCandidate(grant())
         let ownership = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
@@ -544,7 +544,7 @@ extension IdentityStoreTests {
     }
 
     func testUnknownGrantAndClosedStoreRejectRevocation() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let ownership = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
         do { _ = try await store.revokeGrant("unknown", ownership: ownership); XCTFail("unknown grant accepted") }
@@ -562,7 +562,7 @@ extension IdentityStoreTests {
     }
 
     func testVersionOneCandidateStoreMigratesOnNextCommit() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let auth = try IdentityAuthorizationState(purpose: "login").admitting(grant(), scope: .enrollment, provider: provider, nowMillis: 100)
         let journal = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
         try journal.commit(Data(identityJSON(["version": 1, "storeId": "legacy", "authorization": try auth.canonicalJSON(),
@@ -596,7 +596,7 @@ extension IdentityStoreTests {
             ["r": changing(["extra": true])], ["r": valid, "duplicate": valid]
         ]
         for records in invalidRecords {
-            let root = temporaryRoot(); let keys = StoreKeys()
+            let root = try temporaryRoot(); let keys = StoreKeys()
             let journal = try IdentityJournal(root: root, recordID: "store", keyProvider: keys)
             try journal.commit(Data(identityJSON(["version": 2, "storeId": "store", "authorization": try auth.canonicalJSON(),
                                                   "candidates": ["c1": "g1", "c2": "g2"], "revocations": records]).utf8))
@@ -608,7 +608,7 @@ extension IdentityStoreTests {
     }
 
     func testConcurrentRevocationsReturnOnePersistentReceipt() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         _ = try await store.createCandidate(grant())
         let ownership = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
@@ -632,7 +632,7 @@ extension IdentityStoreTests {
     }
 
     func testRevocationStopsMatchingOperationAndSuppressesFinish() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let authorization = try grant()
         let candidate = try await store.createCandidate(authorization)
@@ -649,7 +649,7 @@ extension IdentityStoreTests {
     }
 
     func testOperationFromOtherDomainSurvivesRevocation() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let same = try grant(); let other = try grant(id: "other", domain: "tenant.other")
         let sameRef = try await store.createCandidate(same); let otherRef = try await store.createCandidate(other)
@@ -672,7 +672,7 @@ extension IdentityStoreTests {
     }
 
     func testCloseStopsAndDrainsOperationBeforeReleasingWriter() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0)
         let store = try makeStore(root: root, keys: keys, provider: provider)
         let authorization = try grant(); let candidate = try await store.createCandidate(authorization)
         let ticket = try await store.beginOperation(candidate, grant: authorization, scope: .enrollment)
@@ -720,7 +720,7 @@ extension IdentityStoreTests {
     }
 
     func testOperationRechecksExpiryAndPersistsNewGrantDeclaration() async throws {
-        let root = temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0); let clock = MovingClock()
+        let root = try temporaryRoot(); let keys = StoreKeys(); let provider = StoreAuthority(epoch: 0); let clock = MovingClock()
         let store = try IdentityStore(root: root, purpose: "login", authorizationProvider: provider,
                                       keyProvider: keys, wallClock: clock, monotonicClock: FixedMono())
         let ref = try await store.createCandidate(grant())

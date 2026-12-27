@@ -15,9 +15,9 @@ final class MLXVLMLifecycleTests: XCTestCase {
         await runtime.waitForStart()
         let actual = await runtime.request
         XCTAssertEqual(actual, request)
-        await runtime.emit(sequence: 0, text: "a")
-        await runtime.emit(sequence: 1, text: "ab")
-        await runtime.emit(sequence: 0, text: "stale")
+        try await runtime.emit(sequence: 0, text: "a")
+        try await runtime.emit(sequence: 1, text: "ab")
+        try await runtime.emit(sequence: 0, text: "stale")
         await runtime.finish()
         let result = try await task.value
         XCTAssertEqual(result.text, "ab")
@@ -36,7 +36,7 @@ final class MLXVLMLifecycleTests: XCTestCase {
         let task = Task.detached { try await s.generate(req, update: { updates.append($0) }) }
         await runtime.waitForStart()
         task.cancel()
-        await runtime.emit(sequence: 0, text: "late")
+        try await runtime.emit(sequence: 0, text: "late")
         do { try await f.store.remove(f.manifest.ref); XCTFail("released before runtime exit") }
         catch { XCTAssertEqual(error as? ModelStoreError, .inUse) }
         do { _ = try await s.generate(try request(), update: nil); XCTFail("overlap admitted") }
@@ -142,6 +142,6 @@ private actor ControlledRuntime: MLXVLMRuntime {
         if fail { throw MLXVLMBackendError.runtimeFailure }
         return "ab"
     }
-    func emit(sequence: Int, text: String) { callback?(try! .init(sequence: sequence, text: text)) }
+    func emit(sequence: Int, text: String) throws { callback?(try .init(sequence: sequence, text: text)) }
     func finish() { finishContinuation?.resume(); finishContinuation = nil }
 }

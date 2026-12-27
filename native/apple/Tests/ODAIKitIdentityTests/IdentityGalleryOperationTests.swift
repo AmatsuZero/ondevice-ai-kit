@@ -203,13 +203,14 @@ final class IdentityGalleryOperationTests: XCTestCase {
 private final class GalleryGateFixture {
     let root: URL; let keys = GalleryGateKeys(); let backend: FixtureIdentityBackend
     let store: IdentityStore; let operationGrant: AuthorizationGrant
-    var owner: OwnershipAuthorization { try! OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner") }
+    let owner: OwnershipAuthorization
     init(clock: any IdentityWallClock = GalleryGateClock(), authority: GalleryGateAuthority = GalleryGateAuthority()) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         backend = try FixtureIdentityBackend.system()
         operationGrant = try Self.grant("operation", domain: "operation", scope: [.identification])
         store = try IdentityStore(root: root, purpose: "identity", authorizationProvider: authority, keyProvider: keys,
                                   wallClock: clock, monotonicClock: GalleryGateMono())
+        owner = try OwnershipAuthorization(storeId: store.storeId, evidenceRef: "owner")
     }
     deinit { try? FileManager.default.removeItem(at: root) }
     func reopen() throws -> IdentityStore {

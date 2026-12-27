@@ -10,7 +10,9 @@ import ODAIKitCore
 
 @MainActor
 final class AppleSpeechMicrophoneTests: XCTestCase {
-    private let request = try! SpeechMicrophoneRecognitionRequest(locale: "en-US")
+    private func makeRequest() throws -> SpeechMicrophoneRecognitionRequest {
+        try SpeechMicrophoneRecognitionRequest(locale: "en-US")
+    }
 
     func testBackendCanBeUsedThroughPublicMicrophoneClientContract() async throws {
         let fixture = try makeBackend()
@@ -24,7 +26,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         var backend: AppleSpeechRecognizerBackend? = try AppleSpeechRecognizerBackend(
             locale: "en-US", bridge: MicrophoneFileBridge(), microphoneBridge: microphone,
             audioSessionProvider: MicrophoneSessionProvider(leases: [MicrophoneSessionLease()]), clock: clock)
-        let task = try await backend!.startMicrophone(request)
+        let task = try await backend!.startMicrophone(makeRequest())
         await task.finishInput()
         microphone.emit(.final(text: "retained", segments: []))
         microphone.complete()
@@ -43,7 +45,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
             XCTFail("locale mismatch")
         } catch { XCTAssertEqual(error as? KitError, .invalidInput("locale does not match backend")) }
         fixture.microphone.isRecordingAuthorized = false
-        do { _ = try await fixture.backend.startMicrophone(request); XCTFail("record permission denied") }
+        do { _ = try await fixture.backend.startMicrophone(makeRequest()); XCTFail("record permission denied") }
         catch {
             XCTAssertEqual(error as? SpeechClientError,
                            .backendUnavailable(capability: .asr, backendId: fixture.backend.backendId,
@@ -62,7 +64,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         let provider = MicrophoneSessionProvider(leases: [lease], holdAcquire: true)
         let backend = try AppleSpeechRecognizerBackend(locale: "en-US", bridge: MicrophoneFileBridge(),
             microphoneBridge: microphone, audioSessionProvider: provider)
-        let start = Task { try await backend.startMicrophone(request) }
+        let start = Task { try await backend.startMicrophone(makeRequest()) }
         await provider.waitUntilAcquireEntered()
         microphone.isRecordingAuthorized = false
         await provider.releaseAcquire()
@@ -87,11 +89,11 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         let fixture = try makeBackend()
         let failure = SpeechRecognitionError.platform(domain: "fixture.acquire", code: 4)
         await fixture.provider.setAcquireError(failure)
-        do { _ = try await fixture.backend.startMicrophone(request); XCTFail("acquire must fail") }
+        do { _ = try await fixture.backend.startMicrophone(makeRequest()); XCTFail("acquire must fail") }
         catch { XCTAssertEqual(error as? SpeechRecognitionError, failure) }
         XCTAssertEqual(fixture.microphone.startCount, 0)
         await fixture.provider.setAcquireError(nil)
-        let retry = try await fixture.backend.startMicrophone(request)
+        let retry = try await fixture.backend.startMicrophone(makeRequest())
         await retry.cancel()
         fixture.microphone.complete()
         fixture.microphone.emit(.cancelled)
@@ -106,7 +108,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
             let provider = MicrophoneSessionProvider(leases: [lease], holdAcquire: true)
             let backend = try AppleSpeechRecognizerBackend(locale: "en-US", bridge: MicrophoneFileBridge(),
                 microphoneBridge: microphone, audioSessionProvider: provider)
-            let start = Task { try await backend.startMicrophone(request) }
+            let start = Task { try await backend.startMicrophone(makeRequest()) }
             await provider.waitUntilAcquireEntered()
             if denied { microphone.isRecordingAuthorized = false }
             else { microphone.startError = SpeechRecognitionError.platform(domain: "fixture.start", code: 9) }
@@ -124,7 +126,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         for closing in [false, true] {
             let fixture = try makeBackend(lease: MicrophoneSessionLease(releaseError: cleanup))
             fixture.microphone.holdStart = true
-            let start = Task { try await fixture.backend.startMicrophone(request) }
+            let start = Task { try await fixture.backend.startMicrophone(makeRequest()) }
             await waitUntil { fixture.microphone.startCount == 1 }
             let close: Task<Void, Never>?
             if closing {
@@ -146,7 +148,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testNaturalFinalStopsCaptureWithoutExplicitFinish() async throws {
         let fixture = try makeBackend()
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         fixture.microphone.emit(.final(text: "natural", segments: []))
         fixture.microphone.complete()
         await fixture.clock.advance(by: 0.02)
@@ -168,7 +170,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
             audioSessionProvider: provider)
         XCTAssertEqual(backend.supportedInputs, [.audioFile, .microphone])
         microphone.startError = SpeechRecognitionError.platform(domain: "fixture.start", code: 3)
-        do { _ = try await backend.startMicrophone(request); XCTFail("start must fail") }
+        do { _ = try await backend.startMicrophone(makeRequest()); XCTFail("start must fail") }
         catch { XCTAssertEqual(error as? SpeechRecognitionError, .platform(domain: "fixture.start", code: 3)) }
         let releases = await lease.count()
         XCTAssertEqual(releases, 1)
@@ -177,7 +179,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testFinishStopsDeliveryEndsAudioOnceAndPublishesFinalAfterCleanup() async throws {
         let fixture = try makeBackend()
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         XCTAssertEqual(fixture.microphone.requiresOnDevice, true)
         await task.finishInput()
         await task.finishInput()
@@ -197,7 +199,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
     func testFinishWaitsForInFlightBufferBarrierBeforeLeaseRelease() async throws {
         let fixture = try makeBackend()
         fixture.microphone.holdStop = true
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         let finishing = Task { await task.finishInput() }
         await waitUntil { fixture.microphone.stopEntered }
         fixture.microphone.emit(.final(text: "fixture", segments: []))
@@ -216,7 +218,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
     func testCloseDuringSuspendedFinishWaitsForCaptureAndSessionRelease() async throws {
         let fixture = try makeBackend()
         fixture.microphone.holdStop = true
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         let finishing = Task { await task.finishInput() }
         await waitUntil { fixture.microphone.stopEntered }
 
@@ -252,7 +254,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testCancelOverridesLateFinalAndIsIdempotent() async throws {
         let fixture = try makeBackend()
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         await task.cancel()
         await task.cancel()
         await task.finishInput()
@@ -274,7 +276,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
             ("kAFAssistantErrorDomain", 1101, .platform(domain: "kAFAssistantErrorDomain", code: 1101))
         ] {
             let fixture = try makeBackend()
-            let task = try await fixture.backend.startMicrophone(request)
+            let task = try await fixture.backend.startMicrophone(makeRequest())
             await task.finishInput()
             fixture.microphone.emit(.failed(domain: domain, code: code))
             fixture.microphone.complete()
@@ -289,7 +291,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testExplicitCancelRemainsCancelledWhenPlatformReportsNoSpeech() async throws {
         let fixture = try makeBackend()
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         await task.cancel()
         fixture.microphone.emit(.failed(domain: "kAFAssistantErrorDomain", code: 1110))
         fixture.microphone.complete()
@@ -299,7 +301,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testPartialOnlyAfterFinishReturnsNoResult() async throws {
         let fixture = try makeBackend()
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         await task.finishInput()
         fixture.microphone.emit(.partial(text: "partial", segments: []))
         fixture.microphone.emit(.finished)
@@ -311,7 +313,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testTimeoutAndCaptureInvalidationDiscardLateFinal() async throws {
         let timeoutFixture = try makeBackend(timeout: 1)
-        let timedTask = try await timeoutFixture.backend.startMicrophone(request)
+        let timedTask = try await timeoutFixture.backend.startMicrophone(makeRequest())
         let timedResult = Task { try await timedTask.result() }
         await timeoutFixture.clock.waitForSleep(seconds: 1)
         await timeoutFixture.clock.advance(by: 1)
@@ -324,7 +326,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
         for code in [10, 20, 30] {
             let fixture = try makeBackend()
-            let task = try await fixture.backend.startMicrophone(request)
+            let task = try await fixture.backend.startMicrophone(makeRequest())
             fixture.microphone.emit(.captureInvalidated(domain: "fixture.capture", code: code))
             await waitUntil { fixture.microphone.cancelCount == 1 }
             fixture.microphone.emit(.final(text: "late", segments: []))
@@ -339,7 +341,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testCompletedNativeTaskIsNotCancelledWhenInvalidationArrivesBeforeFinal() async throws {
         let fixture = try makeBackend()
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         fixture.microphone.emit(.captureInvalidated(domain: "fixture.capture", code: 10))
         fixture.microphone.emit(.final(text: "late", segments: []))
         fixture.microphone.complete()
@@ -352,7 +354,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
 
     func testFileAndMicrophoneShareOneSlotAndOldCallbackCannotPolluteReentry() async throws {
         let fixture = try makeBackend()
-        let first = try await fixture.backend.startMicrophone(request)
+        let first = try await fixture.backend.startMicrophone(makeRequest())
         let file = try SpeechRecognitionRequest(locale: "en-US", audioFile: makeTemporaryFile())
         do { _ = try await fixture.backend.recognize(file); XCTFail("file must see busy microphone") }
         catch { XCTAssertEqual(error as? KitError, .busy) }
@@ -364,7 +366,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         _ = try await first.result()
 
         await fixture.provider.append(MicrophoneSessionLease())
-        let second = try await fixture.backend.startMicrophone(request)
+        let second = try await fixture.backend.startMicrophone(makeRequest())
         oldCallback?(.failed(domain: "old", code: 1))
         await second.finishInput()
         fixture.microphone.emit(.final(text: "second", segments: []))
@@ -382,7 +384,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         let backend = try AppleSpeechRecognizerBackend(
             locale: "en-US", bridge: fileBridge, microphoneBridge: microphone,
             audioSessionProvider: provider)
-        let start = Task { try await backend.startMicrophone(request) }
+        let start = Task { try await backend.startMicrophone(makeRequest()) }
         await provider.waitUntilAcquireEntered()
         let close = Task { await backend.close() }
         XCTAssertEqual(microphone.startCount, 0)
@@ -399,7 +401,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         for closing in [false, true] {
             let fixture = try makeBackend()
             fixture.microphone.holdStart = true
-            let start = Task { try await fixture.backend.startMicrophone(request) }
+            let start = Task { try await fixture.backend.startMicrophone(makeRequest()) }
             await waitUntil { fixture.microphone.startCount == 1 }
             var closeReturned = false
             let close: Task<Void, Never>?
@@ -435,7 +437,7 @@ final class AppleSpeechMicrophoneTests: XCTestCase {
         let cleanupError = SpeechRecognitionError.platform(domain: "fixture.session", code: 9)
         let lease = MicrophoneSessionLease(releaseError: cleanupError)
         let fixture = try makeBackend(lease: lease)
-        let task = try await fixture.backend.startMicrophone(request)
+        let task = try await fixture.backend.startMicrophone(makeRequest())
         await task.finishInput()
         fixture.microphone.emit(.final(text: "must not escape", segments: []))
         fixture.microphone.complete()

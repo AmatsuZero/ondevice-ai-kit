@@ -11,11 +11,17 @@ public enum OpenCvIdentityModel {
     public static let detector = "face_detection_yunet_2023mar.onnx"
     public static let recognizer = "face_recognition_sface_2021dec.onnx"
     public static let ref = ModelRef(modelId: "opencv-yunet-sface", revision: "zoo-47534e27-v1")
-    public static let embeddingSpace = try! EmbeddingSpaceId(
-        supportedCapabilities: [.verification, .identification], backendId: backendID, backendVersion: version,
-        modelBinding: ModelBinding(kind: .model, id: ref.modelId, revision: ref.revision),
-        featureFormatVersion: "1", dimension: 128, dtype: .float32, endianness: .little,
-        normalization: "l2", preprocessRevision: preprocess, scoreMetric: "cosine", scoreDirection: .higherIsBetter)
+    public static let embeddingSpace: EmbeddingSpaceId = {
+        do {
+            return try EmbeddingSpaceId(
+                supportedCapabilities: [.verification, .identification], backendId: backendID, backendVersion: version,
+                modelBinding: ModelBinding(kind: .model, id: ref.modelId, revision: ref.revision),
+                featureFormatVersion: "1", dimension: 128, dtype: .float32, endianness: .little,
+                normalization: "l2", preprocessRevision: preprocess, scoreMetric: "cosine", scoreDirection: .higherIsBetter)
+        } catch {
+            fatalError("Invalid pinned OpenCV embedding space: \(error)")
+        }
+    }()
 
     public static func manifest() throws -> ModelManifest {
         func asset(_ folder: String, _ name: String, _ bytes: Int64, _ hash: String) -> ModelFile {

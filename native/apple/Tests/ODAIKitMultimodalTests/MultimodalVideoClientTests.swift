@@ -9,14 +9,15 @@ import ODAIKitCore
 import ODAIKitMultimodal
 
 final class MultimodalVideoClientTests: XCTestCase {
-    private var video: MultimodalVideoRequest {
-        try! .init(videoFile: URL(fileURLWithPath: "/nonexistent/video.mp4"), prompt: "What changes?", maxOutputTokens: 37)
+    private func makeVideo() throws -> MultimodalVideoRequest {
+        try .init(videoFile: URL(fileURLWithPath: "/nonexistent/video.mp4"), prompt: "What changes?", maxOutputTokens: 37)
     }
-    private var image: MultimodalRequest {
-        try! .init(imageFile: URL(fileURLWithPath: "/nonexistent/image.png"), prompt: "Describe.")
+    private func makeImage() throws -> MultimodalRequest {
+        try .init(imageFile: URL(fileURLWithPath: "/nonexistent/image.png"), prompt: "Describe.")
     }
 
     func testVideoRequestValidatesValuesWithoutReadingFileOrChangingImageSemantics() throws {
+        let image = try makeImage()
         let url = URL(fileURLWithPath: "/nonexistent/video.mp4")
         let request = try MultimodalVideoRequest(videoFile: url, prompt: " Video ")
         XCTAssertEqual(request.videoFile, url)
@@ -29,13 +30,14 @@ final class MultimodalVideoClientTests: XCTestCase {
     }
 
     func testVideoExplicitSelectionUnknownUnavailableAndLegacyNeverFallback() async throws {
+        let video = try makeVideo()
         let a = VideoFixtureBackend(id: "a"), b = VideoFixtureBackend(id: "b")
         let unavailable = VideoFixtureBackend(id: "unavailable", available: false)
         let legacy = LegacyImageFixtureBackend()
         let client = try MultimodalGenerationClient(defaultBackendId: "a", backends: [a, b, unavailable, legacy])
         let selected = try await client.generate(video, backend: .explicit("b"))
         XCTAssertEqual(selected.backendId, "b")
-        XCTAssertEqual(selected.output, VideoFixtureBackend.output)
+        XCTAssertEqual(selected.output, try VideoFixtureBackend.makeOutput())
         let submitted = await b.videos, drains = await b.drains
         XCTAssertEqual(submitted, [video]); XCTAssertEqual(drains, 1)
         for (selection, expected) in [
@@ -60,7 +62,7 @@ final class MultimodalVideoClientTests: XCTestCase {
         for videoFirst in [true, false] {
             let backend = VideoFixtureBackend(blockGeneration: true)
             let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-            let video = video, image = image
+            let video = try makeVideo(), image = try makeImage()
             let first = Task {
                 if videoFirst { return try await client.generate(video) }
                 return try await client.generate(image)
@@ -77,9 +79,10 @@ final class MultimodalVideoClientTests: XCTestCase {
     }
 
     func testCancelledVideoAdmissionHoldsSlotAndNeverStartsBackend() async throws {
+        let image = try makeImage()
         let backend = VideoFixtureBackend(blockAvailability: true)
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-        let video = video
+        let video = try makeVideo()
         let operation = Task { try await client.generate(video) }
         await backend.availabilityGate.waitForEntry()
         do { _ = try await client.generate(image); XCTFail("admission must occupy shared slot") }
@@ -94,10 +97,11 @@ final class MultimodalVideoClientTests: XCTestCase {
     }
 
     func testVideoCancellationWinsLateSuccessOrErrorAndJoinsDrainBeforeImageReentry() async throws {
+        let image = try makeImage()
         for fail in [true, false] {
             let backend = VideoFixtureBackend(blockGeneration: true, blockDrain: true, fail: fail)
             let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-            let video = video
+            let video = try makeVideo()
             let operation = Task { try await client.generate(video) }
             await backend.generationGates[0].waitForEntry()
             operation.cancel()
@@ -110,7 +114,7 @@ final class MultimodalVideoClientTests: XCTestCase {
             catch { XCTAssertTrue(error is CancellationError) }
             await backend.setFailure(false)
             let result = try await client.generate(image)
-            XCTAssertEqual(result.output, VideoFixtureBackend.output)
+            XCTAssertEqual(result.output, try VideoFixtureBackend.makeOutput())
             let drains = await backend.drains
             XCTAssertEqual(drains, 2)
             await client.close()
@@ -118,6 +122,7 @@ final class MultimodalVideoClientTests: XCTestCase {
     }
 
     func testVideoErrorsDrainAndAllowAnotherVideo() async throws {
+        let video = try makeVideo()
         let backend = VideoFixtureBackend(fail: true)
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
         for _ in 0..<2 {
@@ -134,18 +139,18 @@ final class MultimodalVideoClientTests: XCTestCase {
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
         let received = VideoUpdateRecorder()
         let firstUpdate = expectation(description: "video sequence2"), secondUpdate = expectation(description: "image sequence3")
-        let video = video, image = image
+        let video = try makeVideo(), image = try makeImage()
         let first = Task { try await client.generate(video, update: {
             received.append($0.sequence)
             if $0.sequence == 2 { firstUpdate.fulfill() }
         }) }
         await backend.generationGates[0].waitForEntry()
-        await backend.emit(index: 0, sequence: 2)
+        try await backend.emit(index: 0, sequence: 2)
         await fulfillment(of: [firstUpdate], timeout: 2)
-        await backend.emit(index: 0, sequence: 2)
-        await backend.emit(index: 0, sequence: 1)
+        try await backend.emit(index: 0, sequence: 2)
+        try await backend.emit(index: 0, sequence: 1)
         first.cancel()
-        await backend.emit(index: 0, sequence: 50)
+        try await backend.emit(index: 0, sequence: 50)
         await backend.generationGates[0].open()
         _ = await first.result
         let second = Task { try await client.generate(image, update: {
@@ -153,8 +158,8 @@ final class MultimodalVideoClientTests: XCTestCase {
             if $0.sequence == 3 { secondUpdate.fulfill() }
         }) }
         await backend.generationGates[1].waitForEntry()
-        await backend.emit(index: 0, sequence: 99)
-        await backend.emit(index: 1, sequence: 3)
+        try await backend.emit(index: 0, sequence: 99)
+        try await backend.emit(index: 1, sequence: 3)
         await fulfillment(of: [secondUpdate], timeout: 2)
         await backend.generationGates[1].open()
         _ = try await second.value
@@ -165,7 +170,7 @@ final class MultimodalVideoClientTests: XCTestCase {
     func testCloseJoinsVideoDrainAndMetadataQueryThenClosesExactlyOnce() async throws {
         let backend = VideoFixtureBackend(blockGeneration: true, blockDrain: true)
         let client = try MultimodalGenerationClient(defaultBackendId: backend.backendId, backends: [backend])
-        let video = video
+        let video = try makeVideo()
         let operation = Task { try await client.generate(video) }
         await backend.generationGates[0].waitForEntry()
         await backend.availabilityGate.shut()
@@ -223,8 +228,10 @@ private enum VideoFixtureFailure: Error { case generation }
 
 private actor VideoFixtureBackend: MultimodalVideoGenerationBackend {
     nonisolated let backendId: String
-    nonisolated static let output = try! MultimodalTextOutput(text: "A moving square.",
-        model: .init(modelId: "fixture", modelRevision: "r1", runtimeRevision: "runtime1"))
+    nonisolated static func makeOutput() throws -> MultimodalTextOutput {
+        try MultimodalTextOutput(text: "A moving square.",
+            model: .init(modelId: "fixture", modelRevision: "r1", runtimeRevision: "runtime1"))
+    }
     let available: Bool
     let availabilityGate: VideoGate, drainGate: VideoGate
     let generationGates: [VideoGate]
@@ -254,10 +261,10 @@ private actor VideoFixtureBackend: MultimodalVideoGenerationBackend {
         let index = starts; starts += 1; callbacks.append(update)
         await generationGates[min(index, 1)].wait()
         if fail { throw VideoFixtureFailure.generation }
-        return Self.output
+        return try Self.makeOutput()
     }
     func setFailure(_ fail: Bool) { self.fail = fail }
-    func emit(index: Int, sequence: Int) { callbacks[index]?(try! .init(sequence: sequence, text: "update")) }
+    func emit(index: Int, sequence: Int) throws { callbacks[index]?(try .init(sequence: sequence, text: "update")) }
     func drain() async { drains += 1; await drainGate.wait() }
     func close() async { closes += 1 }
 }
@@ -269,7 +276,7 @@ private actor LegacyImageFixtureBackend: MultimodalGenerationBackend {
         queries += 1; return .init(status: .available, backendId: backendId)
     }
     func generate(_ request: MultimodalRequest, update: (@Sendable (MultimodalTextUpdate) -> Void)?) async throws -> MultimodalTextOutput {
-        starts += 1; return VideoFixtureBackend.output
+        starts += 1; return try VideoFixtureBackend.makeOutput()
     }
     func drain() async {}
     func close() async {}
