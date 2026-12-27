@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,3 +25,55 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: /language:python
+
+  kotlin:
+    name: Analyze Kotlin SDKs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+      - name: Compile the default KMP Android variants and Android Core
+        run: |
+          ./gradlew \
+            :kmp:kmp-core:compileAndroidMain \
+            :kmp:kmp-video:compileAndroidMain \
+            :kmp:kmp-video-litert:compileAndroidMain \
+            :kmp:kmp-video-cunny:compileAndroidMain \
+            :kmp:kmp-realtime-sr:compileAndroidMain \
+            :kmp:kmp-face:compileAndroidMain \
+            :kmp:kmp-face-mlkit:compileAndroidMain \
+            :kmp:kmp-speech:compileAndroidMain \
+            :kmp:kmp-speech-system:compileAndroidMain \
+            :kmp:kmp-voice-effects:compileAndroidMain \
+            :kmp:kmp-multimodal:compileAndroidMain \
+            :kmp:kmp-identity:compileAndroidMain \
+            :android:sdk-core:compileDebugKotlin \
+            --no-daemon --no-build-cache --rerun-tasks \
+            -Pkotlin.compiler.execution.strategy=in-process --console=plain
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:java-kotlin
+
+  swift:
+    name: Analyze Swift SDKs
+    runs-on: macos-26
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: swift
+          build-mode: manual
+      - name: Compile the Apple SDK Swift package
+        run: swift build --package-path native/apple --scratch-path "$RUNNER_TEMP/codeql-swift-build"
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:swift
