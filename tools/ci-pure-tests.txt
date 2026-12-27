@@ -34,6 +34,7 @@ test_mlxvlm_video_report
 test_multimodal_active_report
 test_multimodal_background_report
 test_multimodal_lifecycle_report
+test_natural_video_fixture.NaturalVideoDownloadTests
 test_nexus_get_receipts_boundaries
 test_nexus_notice_materials
 test_nexus_notice_materials_boundaries
@@ -48,6 +49,7 @@ test_prepare_noisy_fixture
 test_public_mirror_check
 test_publish_central_bundle
 test_run_android_identity_restart
+test_prepare_sherpa_asr
 test_speech_error_metrics
 test_verify_w6_choice_prefix
 test_vlm_asset
