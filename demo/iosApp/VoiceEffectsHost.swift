@@ -125,6 +125,26 @@ final class VoiceEffectsHost: UIViewController, @preconcurrency VoiceEffectsDemo
                 )
                 self.model = model
                 model.onTerminal = recordSink
+                if let bundled = Bundle.main.url(forResource: "original", withExtension: "wav", subdirectory: "OpenVoice") {
+                    let inputsDir = root.appendingPathComponent("inputs", isDirectory: true)
+                    let copyURL = inputsDir.appendingPathComponent("example-\(UUID().uuidString).wav")
+                    let copied = await Task.detached {
+                        do {
+                            try FileManager.default.createDirectory(at: inputsDir, withIntermediateDirectories: true)
+                            try FileManager.default.copyItem(at: bundled, to: copyURL)
+                            return true
+                        } catch {
+                            return false
+                        }
+                    }.value
+                    if copied {
+                        if closed {
+                            try? FileManager.default.removeItem(at: copyURL)
+                            return
+                        }
+                        model.setExample(reference: inputs.register(copyURL))
+                    }
+                }
                 preparationState = .ready
                 let child = embedded
                     ? VoiceEffectsViewControllerKt.voiceEffectsEmbeddedViewController(model: model, actions: self)

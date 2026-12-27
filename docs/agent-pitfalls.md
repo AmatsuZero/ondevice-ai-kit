@@ -1,3 +1,7 @@
+## CMP iOS 对讲 UI 回归：先核对文件变声的输入（2026-12-27）
+
+`testWalkieModePreservesFileOutputAndRemembersVoices` 先转换内置 WAV，再进入对讲页。公开分支首次运行停在 `voice-output`：`voice-input` 显示「请选择音频」，转换按钮禁用，App 包内已含 `OpenVoice/original.wav`。同步 GitLab 提交 `238f9abe` 在 `VoiceEffectsHost.swift` 的样例预载修复后，样例预载与对讲切换两项模拟器测试均通过。首轮失败尚未执行对讲页的检查。
+
 ## GitLab Pages：`make docs` 绕过发布脚本的 Android SDK 自动探测 — 2026-12-24
 
 ## 依赖清单与公开下载的 CI 路径（2026-12-27）
