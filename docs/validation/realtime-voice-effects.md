@@ -1,5 +1,7 @@
 # 本机实时变声 Demo · 2026-11-27
 
+**2026-12-27 状态**：下文保留 11 月 27 日原始验收。12 月 22 日 `e8b3bb4f` 重构移除了本机实时耳返的界面入口，双端 DSP 和 `RealtimeVoiceSession` 仍在。12 月 25 日 GitLab MR !20 恢复了 CMP 的同网对讲入口并完成双机回归，适用范围见 [对讲机验证](wifi-walkie-talkie.md)。公开 KMP [`VoiceEffectsClient`](../sdk/api-reference.md) 提供一次性文件处理。
+
 普通 iOS / Android Demo 的「探索 → 离线变声」默认打开文件模式。切到「实时变声」，选择大叔、少女或播音员，按住按钮监听，松手停止。首次同意麦克风后需要重新按住。实时不保存录音；现有文件 A/B/C、升降调、导入、录音和导出保留。预览构建的包名是 `io.ondeviceai.demo.livepreview`，可与普通 Demo 共存。
 
 | 检查 | 本轮结果 | 能说明什么 |
