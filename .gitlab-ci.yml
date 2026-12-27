@@ -121,3 +121,40 @@ publish-kmp-nexus:
     - bash scripts/publish-kmp-nexus.sh --version "${ODAI_SDK_VERSION}" --upload
   after_script:
     - bash tools/probe/ios-native-cleanup.sh || echo "cleanup failed (non-fatal)"
+
+# 自动触发：仅解析已发布依赖配置生成 CycloneDX SBOM，不跑发布/签名/设备任务。
+# 使用 scripts/gradle-local.py 发现实际 JDK/Android SDK；只准备固定版本 AAR 的 Maven 元数据。
+dependency-inventory:
+  stage: test
+  tags:
+    - macos
+    - xcode-cas-consumer-9
+  resource_group: macos-shared
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  variables:
+    GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.ci-gradle"
+  cache:
+    key:
+      files:
+        - gradle/wrapper/gradle-wrapper.properties
+        - gradle/libs.versions.toml
+      prefix: ios-native-tests-v1
+    paths:
+      - .ci-gradle/caches/
+      - .ci-gradle/wrapper/
+      - .ci-konan/
+  script:
+    - bash scripts/dependency-inventory.sh --output build/dependency-inventory
+  artifacts:
+    reports:
+      cyclonedx:
+        - build/dependency-inventory/cyclonedx/*.json
+    paths:
+      - build/dependency-inventory/gradle-graph.json
+      - build/dependency-inventory/cyclonedx/*.json
+      - build/dependency-inventory/inventory-summary.json
+    expire_in: 30 days
+  after_script:
+    - bash tools/probe/ios-native-cleanup.sh || echo "cleanup failed (non-fatal)"

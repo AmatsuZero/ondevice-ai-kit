@@ -1,0 +1,129 @@
+// gradle/dependency-inventory.init.gradle
+// Usage: gradle -I gradle/dependency-inventory.init.gradle \
+//   -PodaiDependencyInventoryJson=<path> odaiDependencyInventory
+// Requires a real Android SDK (configured by scripts/gradle-local.py). Only
+// dependency metadata is resolved; no native build tasks are executed.
+import groovy.json.JsonOutput
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import org.gradle.api.Project
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
+private static String purlEncode(String value) {
+    StringBuilder out = new StringBuilder()
+    for (byte raw : value.getBytes(StandardCharsets.UTF_8)) {
+        int c = raw & 0xFF
+        boolean safe = (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) ||
+                (c >= 0x30 && c <= 0x39) || c == 0x2D || c == 0x2E || c == 0x5F || c == 0x7E
+        if (safe) out.append((char) c)
+        else out.append(String.format(Locale.ROOT, "%%%02X", c))
+    }
+    return out.toString()
+}
+
+private static String mavenPurl(ModuleComponentIdentifier id) {
+    String version = id.version ? "@" + purlEncode(id.version) : ""
+    return "pkg:maven/" + purlEncode(id.group) + "/" + purlEncode(id.module) + version
+}
+
+private static String describeUnresolved(UnresolvedDependencyResult dep) {
+    String what = dep.attempted?.displayName ?: dep.requested?.displayName ?: "unknown"
+    return what + ": " + (dep.failure?.message ?: "unresolved")
+}
+
+private static Map resolveGraph(def configuration) {
+    def result = configuration.incoming.resolutionResult
+    def rootComponent = result.rootComponent.get()
+    def rootVariant = result.rootVariant.get()
+    Map<String, Map> packages = new TreeMap<>()
+    Set<List> visited = new HashSet<>()
+    Set<String> unresolved = new TreeSet<>()
+    def queue = new ArrayDeque()
+    queue.addLast([rootComponent, rootVariant, true])
+    visited.add([rootComponent.id, rootVariant])
+    while (!queue.isEmpty()) {
+        def (component, variant, fromRoot) = queue.pollFirst()
+        Set<String> immediate = new TreeSet<>()
+        for (def dep : component.getDependenciesForVariant(variant)) {
+            if (dep instanceof UnresolvedDependencyResult) {
+                if (!dep.isConstraint()) unresolved.add(describeUnresolved(dep))
+                continue
+            }
+            if (!(dep instanceof ResolvedDependencyResult) || dep.isConstraint()) continue
+            def selectedVariant = dep.resolvedVariant
+            if (selectedVariant == null) {
+                unresolved.add("Missing resolvedVariant for " + dep.requested?.displayName)
+                continue
+            }
+            def selected = dep.selected
+            def owner = selected.id
+            def key = [owner, selectedVariant]
+            if (owner instanceof ModuleComponentIdentifier) {
+                String purl = mavenPurl(owner)
+                immediate.add(purl)
+                Map entry = packages.get(purl)
+                if (entry == null) {
+                    entry = [direct: fromRoot, immediateDependencies: new TreeSet<String>()]
+                    packages.put(purl, entry)
+                } else if (fromRoot) {
+                    entry.direct = true
+                }
+            }
+            if (visited.add(key)) queue.addLast([selected, selectedVariant, false])
+        }
+        def ownerId = component.id
+        if (ownerId instanceof ModuleComponentIdentifier) {
+            Map entry = packages.get(mavenPurl(ownerId))
+            if (entry != null) entry.immediateDependencies.addAll(immediate)
+        }
+    }
+    packages.each { String purl, Map entry ->
+        entry.immediateDependencies = new ArrayList<>(entry.immediateDependencies).findAll { packages.containsKey(it) }
+    }
+    return [status: unresolved.isEmpty() ? "resolved" : "unresolved",
+            unresolved: new ArrayList<>(unresolved), packages: packages]
+}
+
+gradle.projectsEvaluated {
+    Path rootDir = gradle.rootProject.projectDir.toPath().toAbsolutePath().normalize()
+    String outputPath = gradle.rootProject.findProperty("odaiDependencyInventoryJson") as String
+            ?: System.getenv("ODAI_DEPENDENCY_INVENTORY_JSON")
+            ?: rootDir.resolve("build/dependency-inventory/gradle-graph.json").toString()
+    final Map<String, Map> graphs = new TreeMap<>()
+    final List<String> failures = new ArrayList<>()
+    gradle.rootProject.tasks.register("odaiDependencyInventory") {
+        group = "verification"
+        description = "Write deterministic resolved dependency graph JSON for SBOM/dependency submission"
+        doLast {
+            gradle.rootProject.allprojects.each { Project project ->
+                String path = project.path
+                if (!(path.startsWith(":kmp:") || path.startsWith(":android:") || path in [":demo:androidApp", ":demo:shared"])) return
+                String relativeBuildFile = rootDir.relativize(project.buildFile.toPath().toAbsolutePath().normalize())
+                        .toString().replace('\\', '/')
+                String name = path.startsWith(":kmp:") || path == ":demo:shared"
+                        ? "androidRuntimeClasspath" : "releaseRuntimeClasspath"
+                String key = relativeBuildFile + "#" + name
+                def config = project.configurations.findByName(name)
+                if (config == null || !config.canBeResolved) {
+                    failures.add(key + " (missing resolvable configuration)")
+                    return
+                }
+                Map graph = resolveGraph(config)
+                graph.projectPath = path
+                graph.configuration = name
+                graphs.put(key, graph)
+                if (graph.status != "resolved") failures.add(key + ": " + graph.unresolved.join("; "))
+            }
+            if (!failures.isEmpty()) throw new GradleException("Dependency inventory did not resolve: " + failures.join(", "))
+            Map document = [schemaVersion: 1, generator: "gradle/dependency-inventory.init.gradle",
+                            gradleVersion: gradle.gradleVersion, graphs: graphs]
+            Path out = rootDir.resolve(outputPath).normalize()
+            Files.createDirectories(out.parent)
+            Files.write(out, JsonOutput.prettyPrint(JsonOutput.toJson(document)).getBytes(StandardCharsets.UTF_8))
+            if (!failures.isEmpty()) throw new GradleException("Dependency inventory did not resolve: " + failures.join(", "))
+        }
+    }
+}

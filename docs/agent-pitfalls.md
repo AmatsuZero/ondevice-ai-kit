@@ -1,5 +1,12 @@
 ## GitLab Pages：`make docs` 绕过发布脚本的 Android SDK 自动探测 — 2026-12-24
 
+## 依赖清单与公开下载的 CI 路径（2026-12-27）
+
+- GitHub inventory 首次运行中 Gradle 成功，随后 Python 在 `build/dependency-inventory/gradle-graph.json` 读到 `FileNotFoundError`。Gradle daemon 的工作目录不保证是仓库根。wrapper 在调用 Gradle 前把输出目录转为绝对路径；init script 的相对路径以 root project 为准。用相对 `--output` 跑完整采集再验证导出文件，不能用曾通过的绝对路径测试证明 CI 默认路径有效。
+- GitLab inventory 直接运行 Sherpa `--aar-only` 下载成功后在旧版 Python 缺少 `hashlib.file_digest`，未进入 Gradle。清单只需生成 Maven POM；用 `--aar-metadata-only` 跑全量配置，并与用校验过的 AAR 仓库解析所得图逐字节比对。编译和测试仍走真实 AAR 路径。
+- OpenVoice 固定版本的 Hugging Face 下载实际跳转到 `us.aws.cdn.hf.co`。加固后首次合法下载被拒绝；将该精确域名加入 HTTPS 白名单后，两个 ONNX 和固定 NuGet nupkg 的源下载与摘要校验均通过。保留逐跳校验，不放开整个域名后缀。该测试不涉及模型运行、制品发布或设备。
+
+
 症状：GitLab `main` pipeline 的 `pages` 作业在 `make docs` 配置 `:demo:androidApp` 时失败：`SDK location not found. Define a valid SDK location with an ANDROID_HOME environment variable`。确认 `publish-kmp-nexus` 能自动找到 Android SDK，而 `pages` 直接调用 `scripts/gradle-local.py`；该入口此前只补全 JDK 与代理，没有像发布脚本一样设置 Android SDK 环境。恢复：`gradle-local.py` 在 `ANDROID_HOME` 与 `ANDROID_SDK_ROOT` 均未设置时，按发布脚本相同候选路径选择含 `platforms` 的 SDK 并同时写入两个变量；修复后重新触发 GitLab Pages。边界：只补全本地执行环境，不修改 Gradle 构建、Runner 配置或 SDK 契约。证据：GitLab job `43013` trace 与 `scripts/gradle-local.py`。
 
 ## CMP Android 多模态共享 picker 的暂存文件生命周期 — 2026-12-24
