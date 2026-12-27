@@ -1,6 +1,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstddef>
@@ -27,6 +28,17 @@ static bool readFile(const char* path, char** out, size_t* n) {
     if (got != (size_t)len) { free(buf); return false; }
     buf[len] = '\0';
     *out = buf; if (n != nullptr) *n = (size_t)len;
+    return true;
+}
+
+static bool parseDim(const char* text, int* out) {
+    if (!text || !*text) return false;
+    errno = 0;
+    char* end = nullptr;
+    long value = strtol(text, &end, 10);
+    if (errno != 0 || end == text || *end != '\0') return false;
+    if (value < 1 || value > 4096) return false;
+    *out = (int)value;
     return true;
 }
 
@@ -144,8 +156,7 @@ int main(int argc, char** argv) {
         if (strcmp(argv[6], "spatial") != 0) { fprintf(stderr, "invalid mode: %s\n", argv[6]); return 1; }
         spatial = true;
     }
-    W = atoi(argv[2]); H = atoi(argv[3]);
-    if (W <= 0 || H <= 0 || W > 4096 || H > 4096) {
+    if (!parseDim(argv[2], &W) || !parseDim(argv[3], &H)) {
         fprintf(stderr, "W/H out of range (1..4096)\n"); return 1;
     }
     const size_t inN = (size_t)W * (size_t)H;

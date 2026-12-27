@@ -5,7 +5,30 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import urllib.request
+
+try:
+    from checked_inputs import (
+        GITHUB_HOSTS,
+        HUGGINGFACE_HOSTS,
+        MAX_LICENSE_BYTES,
+        copy_capped,
+        https_opener,
+        open_checked,
+        read_bounded,
+    )
+except ModuleNotFoundError:  # imported as tools.prepare_sherpa_asr
+    from tools.checked_inputs import (
+        GITHUB_HOSTS,
+        HUGGINGFACE_HOSTS,
+        MAX_LICENSE_BYTES,
+        copy_capped,
+        https_opener,
+        open_checked,
+        read_bounded,
+    )
+
+ASR_HOSTS = GITHUB_HOSTS | HUGGINGFACE_HOSTS
+ASR_OPENER = https_opener(ASR_HOSTS)
 
 VERSION = "2.0.1"
 REVISION = "65176e2deb88badc814a94058666cadccc29b61c"
@@ -53,8 +76,8 @@ def main():
         if not verified(path, size, digest):
             temporary = path.with_suffix(path.suffix + ".part")
             print(f"Downloading {name} ({size} bytes)", flush=True)
-            with urllib.request.urlopen(url, timeout=60) as response, temporary.open("wb") as target:
-                shutil.copyfileobj(response, target)
+            with open_checked(ASR_OPENER, url, ASR_HOSTS, timeout=60) as response, temporary.open("wb") as target:
+                copy_capped(response, target, size)
             if not verified(temporary, size, digest):
                 raise ValueError(f"artifact digest/size mismatch: {name}")
             temporary.replace(path)
@@ -84,7 +107,8 @@ def main():
         "SILERO-LICENSE.txt": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/LICENSE",
     }
     for name, url in notices.items():
-        data = urllib.request.urlopen(url, timeout=30).read()
+        with open_checked(ASR_OPENER, url, ASR_HOSTS, timeout=30) as response:
+            data = read_bounded(response, MAX_LICENSE_BYTES)
         if b"Permission is hereby granted" not in data and b"Apache License" not in data:
             raise ValueError(f"unrecognized license response: {name}")
         (assets / name).write_bytes(data)

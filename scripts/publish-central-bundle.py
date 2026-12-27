@@ -24,8 +24,20 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from central_artifact_check import validate_staging  # noqa: E402
 from central_pom_check import validate_pom  # noqa: E402
+from checked_inputs import (  # noqa: E402
+    CENTRAL_HOSTS,
+    MAX_API_RESPONSE_BYTES,
+    InputTooLarge,
+    UnsafeRedirectError,
+    https_opener,
+    open_checked,
+    parse_xml_file,
+    read_bounded,
+    strict_https_url,
+)
 
 API_BASE = "https://central.sonatype.com/api/v1/publisher"
+CENTRAL_OPENER = https_opener(CENTRAL_HOSTS, allow_redirects=False)
 EXPECTED_GROUP = "io.github.amatsuzero"
 PUBLISHING_TYPES = ("USER_MANAGED", "AUTOMATIC")
 STATUS_RETRIES = 3
@@ -80,7 +92,7 @@ def check_staging(staging: Path, expected_group: str = EXPECTED_GROUP) -> list[s
     for file in sorted(staging.rglob("*.pom")):
         failures.extend(f"{file.relative_to(staging)}: {item}" for item in validate_pom(file))
         try:
-            root = ET.parse(file).getroot()
+            root = parse_xml_file(file)
         except ET.ParseError:
             continue
         group = (root.findtext("{*}groupId") or "").strip()
@@ -118,27 +130,34 @@ def summarize_error(body: bytes, status: int) -> str:
 
 
 def api_request(endpoint: str, token: str, body: bytes | None = None, content_type: str | None = None) -> bytes:
+    url = strict_https_url(API_BASE + endpoint, CENTRAL_HOSTS)
     headers = {"Authorization": f"Bearer {token}"}
     if content_type:
         headers["Content-Type"] = content_type
     if body is not None:
         headers["Content-Length"] = str(len(body))
     request = urllib.request.Request(
-        API_BASE + endpoint,
+        url,
         data=body,
         headers=headers,
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            return response.read()
+        with open_checked(CENTRAL_OPENER, url, CENTRAL_HOSTS, timeout=180, request=request) as response:
+            return read_bounded(response, MAX_API_RESPONSE_BYTES)
+    except UnsafeRedirectError as error:
+        raise PublishError(f"Central API refused redirect: {error}") from None
     except urllib.error.HTTPError as error:
         try:
-            detail = summarize_error(error.read(), error.code)
+            detail = summarize_error(read_bounded(error, MAX_API_RESPONSE_BYTES), error.code)
+        except InputTooLarge:
+            detail = "error response exceeds size limit"
         finally:
             error.close()
         hint = " (check ODAI_CENTRAL_USERNAME / ODAI_CENTRAL_PASSWORD)" if error.code == 401 else ""
         raise PublishError(f"Central API HTTP {error.code}{hint}: {detail}") from None
+    except InputTooLarge as error:
+        raise PublishError(f"Central API response too large: {error}") from None
     except (urllib.error.URLError, TimeoutError) as error:
         raise PublishError(f"Central API connection failed: {type(error).__name__}") from None
 

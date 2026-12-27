@@ -6,6 +6,11 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+try:
+    from checked_inputs import parse_xml_file
+except ModuleNotFoundError:  # imported as tools.central_pom_check
+    from tools.checked_inputs import parse_xml_file
+
 
 def text_at(root: ET.Element, path: str) -> str:
     element = root.find(path)
@@ -14,7 +19,7 @@ def text_at(root: ET.Element, path: str) -> str:
 
 def validate_pom(path: Path) -> list[str]:
     try:
-        root = ET.parse(path).getroot()
+        root = parse_xml_file(path)
     except ET.ParseError as error:
         return [f"invalid XML: {error}"]
     missing: list[str] = []

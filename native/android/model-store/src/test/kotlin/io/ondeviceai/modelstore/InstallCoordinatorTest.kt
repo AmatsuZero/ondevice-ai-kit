@@ -87,6 +87,25 @@ class InstallCoordinatorTest {
         assertFails {policy.validate("http://models.example/file")};assertFails {policy.validate("https://foreign.example/file")}
         policy.validate("https://models.example/file")
     }
+    @Test fun policyRejectsDnsLabelLookalikes() {
+        val policy=HTTPSDownloadPolicy(setOf("models.example"))
+        val lookalikes=listOf("https://models.example.attacker.test/file","https://sub.models.example/file",
+            "https://evilmodels.example/file","https://models.example.com/file","https://models.example./file",
+            "https://models.example@evil.example/file","https://models.example:443@evil.example/file")
+        for(value in lookalikes) assertFailsWith<IllegalArgumentException>("lookalike host must be rejected: $value") {policy.validate(value)}
+    }
+    @Test fun policyRejectsUserInfoAndDisallowedPorts() {
+        val policy=HTTPSDownloadPolicy(setOf("models.example"))
+        val rejected=listOf("https://user@models.example/file","https://@models.example/file",
+            "https://models.example:0/file","https://models.example:80/file",
+            "https://models.example:4430/file","https://models.example:8443/file")
+        for(value in rejected) assertFailsWith<IllegalArgumentException>("URL must be rejected: $value") {policy.validate(value)}
+    }
+    @Test fun policyAllowsExactAllowlistHttpsAnd443() {
+        val policy=HTTPSDownloadPolicy(setOf("MODELS.example"))
+        policy.validate("https://models.example/file");policy.validate("https://MODELS.EXAMPLE/file")
+        policy.validate("https://models.example:443/file");policy.validate("https://MODELS.EXAMPLE:443/file")
+    }
     @Test fun freezesCallerFileListBeforeSuspendingDownload()=runBlocking<Unit> {
         val root=Files.createTempDirectory("odai-snapshot-test").toFile()
         try {

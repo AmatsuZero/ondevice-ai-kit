@@ -19,13 +19,17 @@ class HTTPSDownloadPolicy(allowedHosts:Set<String>) {
         require(url.scheme=="https" && url.host?.lowercase() in hosts && url.userInfo==null && (url.port==-1 || url.port==443)){"untrusted URL"}
     }
 }
-class HTTPSModelDownloader(allowedHosts:Set<String>):ModelDownloadTransport {
+class HTTPSModelDownloader internal constructor(
+    allowedHosts: Set<String>,
+    private val openConnection: (URL) -> HttpsURLConnection,
+): ModelDownloadTransport {
+    constructor(allowedHosts: Set<String>): this(allowedHosts, { it.openConnection() as HttpsURLConnection })
     private val policy=HTTPSDownloadPolicy(allowedHosts)
     override suspend fun download(file:ModelFile,destination:File,progress:(Long)->Unit)=withContext(Dispatchers.IO) {
         var current=file.url;var redirects=0
         while(true) {
             ensureActive();policy.validate(current)
-            val connection=URL(current).openConnection() as HttpsURLConnection
+            val connection=openConnection(URL(current))
             connection.instanceFollowRedirects=false;connection.connectTimeout=15000;connection.readTimeout=15000
             try {
                 val status=connection.responseCode

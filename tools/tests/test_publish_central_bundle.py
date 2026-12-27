@@ -146,13 +146,22 @@ class PublishCentralBundleTests(unittest.TestCase):
             self.assertTrue(body.endswith(b"\r\n--boundary123--\r\n"))
 
     def test_api_error_is_sanitized_and_upload_is_not_retried(self):
-        with mock.patch.object(bundle_publisher.urllib.request, "urlopen",
+        with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open",
                                side_effect=http_error(401, b'{"message": "nope"}')) as urlopen:
             with self.assertRaises(bundle_publisher.PublishError) as ctx:
                 bundle_publisher.api_request("/upload?publishingType=USER_MANAGED", "secret-token", b"body")
         self.assertIn("HTTP 401", str(ctx.exception))
         self.assertNotIn("secret-token", str(ctx.exception))
         self.assertEqual(1, urlopen.call_count)
+
+    def test_limits_success_and_error_response_bodies(self):
+        with mock.patch.object(bundle_publisher, "MAX_API_RESPONSE_BYTES", 4):
+            with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", return_value=FakeResponse(b"12345")):
+                with self.assertRaisesRegex(bundle_publisher.PublishError, "response too large"):
+                    bundle_publisher.api_request("/status", "test-token")
+            with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", side_effect=http_error(500, b"12345")):
+                with self.assertRaisesRegex(bundle_publisher.PublishError, "HTTP 500.*exceeds size limit"):
+                    bundle_publisher.api_request("/status", "test-token")
 
     def test_parse_deployment_id(self):
         self.assertEqual(DEPLOYMENT_ID, bundle_publisher.parse_deployment_id(f'  "{DEPLOYMENT_ID}"\n'.encode()))
@@ -170,7 +179,7 @@ class PublishCentralBundleTests(unittest.TestCase):
             bundle = Path(directory) / "bundle.zip"
             write(bundle, b"zip-bytes")
             record_path = Path(directory) / "deployment.json"
-            with mock.patch.object(bundle_publisher.urllib.request, "urlopen", side_effect=responses) as urlopen, \
+            with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", side_effect=responses) as urlopen, \
                     mock.patch.object(bundle_publisher.time, "sleep"):
                 deployment_id = bundle_publisher.upload_bundle(bundle, "token", "USER_MANAGED", "release")
                 bundle_publisher.save_deployment(record_path, deployment_id, "USER_MANAGED")
@@ -189,7 +198,7 @@ class PublishCentralBundleTests(unittest.TestCase):
             FakeResponse(json.dumps({"deploymentId": DEPLOYMENT_ID, "deploymentState": "PUBLISHING"}).encode()),
             FakeResponse(json.dumps({"deploymentId": DEPLOYMENT_ID, "deploymentState": "PUBLISHED"}).encode()),
         ]
-        with mock.patch.object(bundle_publisher.urllib.request, "urlopen", side_effect=responses), \
+        with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", side_effect=responses), \
                 mock.patch.object(bundle_publisher.time, "sleep"):
             self.assertEqual(0, bundle_publisher.poll_deployment(DEPLOYMENT_ID, "token", "AUTOMATIC", 0, 60))
 
@@ -199,14 +208,14 @@ class PublishCentralBundleTests(unittest.TestCase):
             "deploymentState": "FAILED",
             "errors": "No public key",
         }).encode())
-        with mock.patch.object(bundle_publisher.urllib.request, "urlopen", return_value=failed), \
+        with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", return_value=failed), \
                 mock.patch.object(bundle_publisher.time, "sleep"):
             with self.assertRaises(bundle_publisher.PublishError) as ctx:
                 bundle_publisher.poll_deployment(DEPLOYMENT_ID, "token", "USER_MANAGED", 0, 60)
         self.assertIn("No public key", str(ctx.exception))
 
         pending = FakeResponse(json.dumps({"deploymentId": DEPLOYMENT_ID, "deploymentState": "PENDING"}).encode())
-        with mock.patch.object(bundle_publisher.urllib.request, "urlopen", return_value=pending), \
+        with mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", return_value=pending), \
                 mock.patch.object(bundle_publisher.time, "monotonic", side_effect=[0, 61]), \
                 mock.patch.object(bundle_publisher.time, "sleep"):
             with self.assertRaises(bundle_publisher.PublishError) as ctx:
@@ -219,7 +228,7 @@ class PublishCentralBundleTests(unittest.TestCase):
             staging = self.make_staging(root)
             bundle_out = root / "bundle.zip"
             with mock.patch.dict("os.environ", {"ODAI_CENTRAL_USERNAME": "", "ODAI_CENTRAL_PASSWORD": ""}), \
-                    mock.patch.object(bundle_publisher.urllib.request, "urlopen") as urlopen:
+                    mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open") as urlopen:
                 exit_code = bundle_publisher.main([str(staging), "--bundle-out", str(bundle_out), "--dry-run"])
             self.assertEqual(0, exit_code)
             self.assertTrue(bundle_out.is_file())
@@ -235,7 +244,7 @@ class PublishCentralBundleTests(unittest.TestCase):
                 "deploymentState": "VALIDATED",
             }).encode())
             with mock.patch.dict("os.environ", {"ODAI_CENTRAL_USERNAME": "user", "ODAI_CENTRAL_PASSWORD": "pass"}), \
-                    mock.patch.object(bundle_publisher.urllib.request, "urlopen", return_value=status) as urlopen, \
+                    mock.patch.object(bundle_publisher.CENTRAL_OPENER, "open", return_value=status) as urlopen, \
                     mock.patch.object(bundle_publisher, "save_deployment"):
                 exit_code = bundle_publisher.main([
                     str(staging), "--bundle-out", str(bundle_out),
