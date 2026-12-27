@@ -5,6 +5,10 @@
 
 PYTHON ?= python3
 GRADLE ?= ./gradlew
+SWIFTLINT ?= swiftlint
+SWIFTLINT_VERSION := 0.65.1
+RUFF_PACKAGE := $(shell cat config/lint/python-requirements.txt)
+RUFF ?= uvx --from $(RUFF_PACKAGE) ruff
 # sherpa-onnx AAR 不在公网 Maven 仓库；CI 预置到 m2 后通过 SHERPA_REPO 传入。本地未传则不追加该参数。
 SHERPA_REPO ?=
 SHERPA_GRADLE_ARG = $(if $(SHERPA_REPO),-PsherpaMavenRepo=$(SHERPA_REPO),)
@@ -14,12 +18,15 @@ CENTRAL_STAGING_DIR ?= build/public-maven-staging
 KOTLIN_TASKS = $(shell sed 's|^|:android|; s|$$|:testDebugUnitTest|' tools/ci-kotlin-modules.txt | tr '\n' ' ')
 export PYTHONPATH := .:tools:tools/tests
 
-.PHONY: help test-offline test-kotlin check-copyright check-public-mirror check-central-artifacts docs
+.PHONY: help test-offline test-kotlin lint-python lint-swift lint-kotlin check-copyright check-public-mirror check-central-artifacts docs
 
 help:
 	@echo "目标："
 	@echo "  test-offline     跑离线纯 Python 测试子集（tools/ci-pure-tests.txt）"
 	@echo "  test-kotlin      跑 Android JVM 单测（tools/ci-kotlin-modules.txt，需 JDK+Android SDK 36；sherpa 需 SHERPA_REPO）"
+	@echo "  lint-python      检查 tools/ 与 scripts/ 的 Python 源码"
+	@echo "  lint-swift       检查 Apple SDK 与 iOS Demo 的 Swift 源码"
+	@echo "  lint-kotlin      检查 SDK、Demo 与构建脚本的 Kotlin 源码"
 	@echo "  check-copyright  校验全部 SDK 源码版权头（Kotlin / Swift / C / H）"
 	@echo "  check-public-mirror 检查公开镜像中的内部域名与私网 IPv4"
 	@echo "  check-central-artifacts 校验 staged Maven Central 产物完整性与 .asc 签名（CENTRAL_STAGING_DIR 可覆盖）"
@@ -33,6 +40,18 @@ test-offline:
 # backend-sherpa-asr 需要 sherpa-onnx AAR（不在公共仓库），CI 通过 SHERPA_REPO 指向预置的 m2。
 test-kotlin:
 	$(GRADLE) $(KOTLIN_TASKS) $(SHERPA_GRADLE_ARG) --no-daemon --console=plain
+
+lint-python:
+	@test "$$($(RUFF) --version)" = "ruff $(patsubst ruff==%,%,$(RUFF_PACKAGE))" || { echo "Expected $(RUFF_PACKAGE)" >&2; exit 1; }
+	$(RUFF) check tools scripts
+
+lint-swift:
+	@test "$$($(SWIFTLINT) version)" = "$(SWIFTLINT_VERSION)" || { echo "Expected SwiftLint $(SWIFTLINT_VERSION)" >&2; exit 1; }
+	@test -s config/lint/swift-baseline.json
+	$(SWIFTLINT) lint --strict --quiet --config .swiftlint.yml
+
+lint-kotlin:
+	$(GRADLE) -p gradle/lint spotlessCheck --no-daemon --console=plain
 
 check-copyright:
 	$(PYTHON) scripts/copyright_headers.py

@@ -22,6 +22,8 @@ jobs:
         run: make test-offline PYTHON="uv run python"
       - name: Check SDK copyright headers
         run: make check-copyright PYTHON="uv run python"
+      - name: Lint Python tools and scripts
+        run: make lint-python
 
   kotlin-tests:
     runs-on: ubuntu-latest
@@ -45,3 +47,20 @@ jobs:
         run: ./gradlew spotlessCheck --no-daemon --console=plain
       - name: Run Android JVM unit tests
         run: make test-kotlin SHERPA_REPO=/tmp/sherpa-aar/m2
+
+  kotlin-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Lint Kotlin sources and Gradle scripts
+        run: make lint-kotlin
+
+  swift-lint:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install pinned SwiftLint and check Swift sources
+        run: |
+          lint_bin="$RUNNER_TEMP/odai-lint-bin"
+          bash tools/install-swiftlint.sh "$lint_bin"
+          make lint-swift SWIFTLINT="$lint_bin/swiftlint"
