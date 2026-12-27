@@ -11,9 +11,18 @@ import urllib.request
 from pathlib import Path
 import sys
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).parents[1]))
 sys.path.insert(0, str(Path(__file__).parent))
 from video_sr_quality import stream_metadata
 from video_sr_validate import decoded_sha256, validate
+if __package__:
+    from tools.checked_inputs import copy_capped, https_opener, open_checked
+else:  # direct script execution
+    from checked_inputs import copy_capped, https_opener, open_checked
+
+ALLOWED_HOSTS = frozenset({"upload.wikimedia.org"})
+OPENER = https_opener(ALLOWED_HOSTS)
 
 
 def file_identity(path: Path) -> dict:
@@ -52,13 +61,9 @@ def download_source(manifest: dict, destination: Path) -> dict:
             request = urllib.request.Request(manifest["url"], headers={
                 "User-Agent": "ondevice-ai-kit/P7 (public-domain validation fixture)",
             })
-            with urllib.request.urlopen(request, timeout=60) as response:
-                total = 0
-                while chunk := response.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > manifest["bytes"]:
-                        raise ValueError("source exceeds pinned byte count")
-                    output.write(chunk)
+            with open_checked(OPENER, manifest["url"], ALLOWED_HOSTS,
+                              timeout=60, request=request) as response:
+                copy_capped(response, output, manifest["bytes"])
         identity = file_identity(temporary)
         if not matches_manifest(identity, manifest):
             raise ValueError("source size or hash mismatch")

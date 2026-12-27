@@ -45,17 +45,18 @@ INPUTS = {
     "tiny-decoder.int8.onnx": (f"{MODEL_BASE}/tiny-decoder.int8.onnx", 89855401,
         "d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925"),
     "tiny-tokens.txt": (f"{MODEL_BASE}/tiny-tokens.txt", 816730,
-        "git:a4edf0b719c10d28cd83f8c294449f99ff5d5dc0"),
+        "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"),
 }
 
 
 def verified(path, size, digest):
     if not path.is_file() or path.stat().st_size != size:
         return False
-    if digest.startswith("git:"):
-        actual = hashlib.sha1(f"blob {size}\0".encode() + path.read_bytes()).hexdigest()
-        return actual == digest.removeprefix("git:")
-    return hashlib.file_digest(path.open("rb"), "sha256").hexdigest() == digest
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            hasher.update(chunk)
+    return hasher.hexdigest() == digest
 
 
 def write_maven_metadata(out):
