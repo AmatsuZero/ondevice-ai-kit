@@ -6,3 +6,12 @@ requires-python = ">=3.12"
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+target-version = "py312"
+force-exclude = true
+extend-exclude = ["**/build", "**/generated", "**/vendor"]
+
+[tool.ruff.lint]
+# Start with syntax/undefined-name checks that pass on the existing sources.
+select = ["E9", "F63", "F7", "F82"]

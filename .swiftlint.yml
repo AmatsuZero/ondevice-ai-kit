@@ -1,0 +1,24 @@
+included:
+  - native/apple
+  - native/apple-cbridge
+  - native/apple-mlx
+  - native/apple-opencv
+  - demo/iosApp
+excluded:
+  - "**/.build"
+  - "**/build"
+  - "**/Generated"
+  - "**/generated"
+  - "**/Packages"
+  - "**/Pods"
+  - "**/Vendor"
+  - "**/vendor"
+only_rules:
+  - duplicate_imports
+  - force_cast
+  - force_try
+  - trailing_whitespace
+  - unused_closure_parameter
+  - unused_optional_binding
+check_for_updates: false
+baseline: config/lint/swift-baseline.json
