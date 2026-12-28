@@ -22,6 +22,8 @@ Device Hub 能更新镜像，宿主光标移到「解压缩」仍未看到 iOS �
 
 ## HuggingSnap 真机对照：照片定位与发送按钮更新（2026-12-28）
 
+官方包主界面出现、草稿成功清空，都不能证明模型已就绪。12 月 29 日，I02 已清空草稿，但界面随后返回 `NSURLErrorDomain Code=-1001`，失败 URL 是 Hugging Face 的 `/api/models/HuggingFaceTB/smolvlm-app-config`。Mac 同接口直连也超时；恢复只转发模型域名的临时 PAC 后，验证原站 TLS 与 HTTP 200，设备接着出答。单独记录网络失败，核对旧错误确实被新输出替换，再计入有效答复。证据见 [单图验收](validation/ios-cmp-smolvlm2-image-20261228.md#官方-huggingsnap-的-i02-重复提交)的复测记录。
+
 Files 的「保存图像」动作返回后，Photo picker 默认照片页没有匹配到 `chelsea.png`（最佳缩略图距离约 31，阈值 22）；切到「精选集 → 最近保存」后同一原图的距离为 3.73，并按最终选中画面核对。不要降低阈值、替换冻结图或猜照片。自动化截图中如果没有可核实的选图器控件，先退出并保留当前题号，不在界面不明时选择照片。
 
 输入后无障碍发送按钮曾返回归一化位置 `y=0.9215`，实际被软键盘覆盖；点按给草稿追加了换行，XCTest 动作返回但没有送出请求。恢复使用同一已核验照片与草稿，去掉多余后缀，等输入栏位置更新到 `y=0.5931`，再次校对完整英文并以草稿清空、随后出现答案为证。另一次输入曾多出尾字母 `v`，在精确文本断言处停下，未提交。若已清空草稿而未保存原答，应优先取回现有输出，不重提该题。证据：`artifacts/single-image-acceptance-20261228/{huggingsnap-pair-i03-recent.log,huggingsnap-pair-i03-send.log,huggingsnap-pair-i05-i12-activate.log}`。

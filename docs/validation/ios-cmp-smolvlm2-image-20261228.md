@@ -309,9 +309,26 @@ B 有局部帮助，但完整正确减少，明确错答和额外无依据断言
 
 不右转时，` bowl` 从第 2 降至第 10，筛选前的概率为 0.053%，筛选后仅保留 ` sau`。这是这条编码路径中第一处被排除的位置。I05 的官方回答两种方向都能走通。原本在右转时实际抽到的 seed 101 答案，移除右转后 I02 仍可行，I05 有两处落在集合外。实验能辨别这两张图上的部分输入差异，表明方向会影响措辞和概率。两种朝向都可能报一杯或两杯，不能据此把杯数差异归给旋转，也不能据此认定官方包的实际像素。
 
-公开工程 `88aafba` 的构建设置为 1.0（3），设备回读官方包为 1.2（5）。仅凭版本号不能定位推理代码是否有差别。本次另冻结了在官方包保留原图、原题重复 6 次的检查。三次均在用例启动前报 `Timed out while enabling automation mode.`（`XCTest.XCTFuture Code=1000`）。USB 连接正常、查询 `passcodeRequired=false`。第三次 `official-repeat/r1c-diagnostics/` 记录测试守护进程已返回 `Got authorization response from test daemon: Success`，随后等待启用 UI 自动化 60 秒超时。未确认手机是否显示额外授权页。**自动化提交 0/6 次**，没有新的选图或提问回执，不能据此估计官方包重复答对率。
+### 官方 HuggingSnap 的 I02 重复提交
 
-原首答与复查分开保留。设备允许 XCTest 后，使用 `official-repeat/r1c.log` 首行命令改用新的结果路径，从 `testAskFrozenI02` 重新选图，核实选中照片和首次新答后才在同一图片上用 `testResumeVerifiedI02Draft` 续问。每次保存精确草稿、清空和新答变更证据，不能把上一条仍在界面的文字重复计入。
+公开工程 `88aafba` 的构建设置为 1.0（3），设备回读的 App Store 官方包为 1.2（5）。版本号不能说明具体推理差异。复测在同一台 iPhone 上使用原 `coffee.png`、原英文问题和预先固定的三个要点：一杯、杯在碟上、勺在杯右下方的碟上。原首答保留，不并入复测统计。
+
+12 月 28 日三次尝试均在用例启动前报 `Timed out while enabling automation mode.`（`XCTest.XCTFuture Code=1000`）；第三次记录测试守护进程返回 `Got authorization response from test daemon: Success` 后等待启用 UI 自动化 60 秒超时（`r1c-diagnostics/`）。12 月 29 日，USB XCTest 已进入用例；原进程与重新启动的官方 App 各尝试一次，都在选图和发送前报 `Picker remote view not visible for I02`（`repeat-01.log`、`repeat-01b.log`）。用户随后从「最近保存」手动选中同一张照片，截图核对了杯、碟和勺，余下六次保留同一已选照片。
+
+| 提交 | 杯数 | 杯的支撑物 | 勺子位置与额外断言 |
+| --- | --- | --- | --- |
+| 1 | — | — | 草稿清空后 App 显示配置接口超时，无模型可见答复 |
+| 2 | 两杯，错 | 桌面及另一杯，错 | 错称勺放在杯上，并称一杯套在另一杯内 |
+| 3 | 两杯，错 | 两杯均在木面上，错 | 错称勺位于杯中央、放在木面上，并虚构左右各一杯 |
+| 4 | 一杯，对 | 红碗，错 | 只说靠近杯，漏右下方及在碟上 |
+| 5 | 两杯，错 | 木桌，错 | 错称勺放在杯上 |
+| 6 | 一红一白共两杯，错 | 木面，错 | 错称勺在两杯之间、放在红杯上 |
+
+第 1 次保留 `NSURLErrorDomain Code=-1001`、`The request timed out.` 和失败 URL `https://huggingface.co/api/models/HuggingFaceTB/smolvlm-app-config`。Mac 直连同接口也超时；经与首轮相同的 Hugging Face 域名限定 HTTPS 透传，接口返回 HTTP 200、原站 TLS 校验通过，非允许域名的 CONNECT 返回 403。iPhone 请求 PAC 成功，代理观察到来自 iPhone 的 Hub CONNECT。同一进程、同一已选图随后完成第 2–6 次，未替换第 1 次；完成后读回 Wi-Fi「配置代理、关闭」，并确认 Mac 两个临时监听均已停止。
+
+**六次实际提交、五条有效原答：一杯 1/5、两杯 4/5，三个要点全对 0/5。** 同一会话内都出现过一杯和两杯，官方首答的正确杯数没有稳定复现。实际答复与公开对照中一杯、两杯都可生成的结果一致；官方包生效的配置修订、权重摘要、输入张量和随机状态仍未回读，不能把跨 App 差异归给单一设置，也不能从这张图估算整体准确率。保留现行 CMP 64-token 方案和 12 图原首答。
+
+复测原始附件与日志在下述证据目录：`repeat-selected.{log,xcresult}`、`repeat-selected-proxy.{log,xcresult}`。后者测试体通过（124.757 秒，0 失败）。`verify-repeat.py` 核对冻结图 SHA-256、逐次精确草稿、清空、新答和 XCTest 附件；六条结果逐条匹配（含第 1 次网络错误），汇总在 `repeat-verified-results.json`。本地续跑入口为 `testRepeatSelectedFrozenI02SixTimes`，要求先保留已核对的选中照片；本轮从第 2 次续接用 `testResumeSelectedFrozenI02AtSecondSubmission`。测试工具与签名构建日志 `repeat-runner-build.log`、`repeat-resume-build.log` 均在忽略目录。
 
 本节证据位于忽略目录 `artifacts/single-image-acceptance-20261228/official-repeat/`。冻结输入和检查范围见 `frozen.json`、`protocol.txt`、`ProbeApp/replay.json` 和 `proof-inputs.json`。原始逐步数据见 `right.json` 与 `upright/results.json`，各自的 `-verified.json` 保存逐题统计。四个分歧位置的独立计算见 `prefix-calculation.json`，设备的条件概率与计算一致。诊断源码分别为 `Probe-right.swift` 和 `upright/Probe.swift`，本地工程当前对应后者。签名构建均通过。正常独立包已恢复并成功启动，14 个文件名及大小复核一致，见 `restore-launch.json`、`restored-files.json`。仅清理本轮可重建的两个编译缓存，保留两份签名诊断包和全部原始记录。
 
