@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Android 播放时超分 | `kmp-realtime-sr` 已提供 GLES Spatial、Vulkan Spatial 和 GLES CuNNy，CMP 已接入。TECNO KM9 确认 GLES Spatial 与 Vulkan 上屏。 | 补 Android 同片同机的按时增强率、长时播放和画质证据。KM9 的 CuNNy 540p/30 会超时回退原画。 |
 | 文件变声 | 双端 `kmp-voice-effects` 的 `VoiceEffectsClient` 已提供原声、升调、降调的文件处理。 | 根据独立接入需求补充预设。 |
-| 本机实时变声与同网对讲 | 双端 DSP 耳返已有实现，OpenVoice 流式音色已有对讲机双机记录。12 月 25 日 GitLab MR !20 恢复对讲机入口，GitHub 主分支在盘点时尚缺该补丁。 | 同步对讲修复、恢复本机耳返入口。公开 `VoiceEffectsClient` 仍为文件接口，跨 App 流式 PCM 可按调用需求独立设计。 |
+| 本机实时变声与同网对讲 | CMP 提供文件变声、本机实时耳返和同网对讲入口。双端 DSP 耳返已有实现，OpenVoice 流式音色已有对讲机双机记录。 | 公开 `VoiceEffectsClient` 仍为文件接口；根据跨 App 接入需求确定流式 PCM 的公开接口和验收范围。 |
 
 证据：[Android 实际上屏与回退](validation/cmp-frame-sr-20261223.md) · [实时变声](validation/realtime-voice-effects.md) · [同网对讲](validation/wifi-walkie-talkie.md)。
 
