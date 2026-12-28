@@ -1,0 +1,882 @@
+diff --git a/demo/androidApp/src/main/cpp/egl_timing.cpp b/demo/androidApp/src/main/cpp/egl_timing.cpp
+index faac847739f12d1c12e259958a79c254de9ca88a..1655aeb28fa1eef17a976db5d2f7d8bb22e7befc 100644
+--- a/demo/androidApp/src/main/cpp/egl_timing.cpp
++++ b/demo/androidApp/src/main/cpp/egl_timing.cpp
+@@ -212,0 +213,51 @@ Java_io_ondeviceai_realtimesr_EglTiming_displayNs(JNIEnv*, jobject, jlong id) {
++JNIEXPORT jlongArray JNICALL
++Java_io_ondeviceai_realtimesr_EglTiming_extraTimestampsNs(JNIEnv* env, jobject, jlong id) {
++    if (!gFrameTimestampsReady || gGetFrameTimestamps == nullptr ||
++        gGetFrameTimestampSupported == nullptr) return nullptr;
++    if (id < 0) return nullptr;
++    EGLDisplay display = EGL_NO_DISPLAY;
++    EGLSurface surface = EGL_NO_SURFACE;
++    if (!currentDrawSurface(&display, &surface)) return nullptr;
++
++    const EGLint names[3] = {
++        EGL_RENDERING_COMPLETE_TIME_ANDROID,
++        EGL_COMPOSITION_LATCH_TIME_ANDROID,
++        EGL_FIRST_COMPOSITION_START_TIME_ANDROID,
++    };
++    EGLint supportedNames[3] = {0, 0, 0};
++    EGLint count = 0;
++    for (EGLint i = 0; i < 3; ++i) {
++        if (gGetFrameTimestampSupported(display, surface, names[i])) {
++            supportedNames[count++] = names[i];
++        }
++    }
++    if (count == 0) return nullptr;
++
++    EGLnsecsANDROID values[3] = {0, 0, 0};
++    if (!gGetFrameTimestamps(display, surface, static_cast<EGLuint64KHR>(id),
++                             count, supportedNames, values)) return nullptr;
++
++    EGLnsecsANDROID results[3] = {0, 0, 0};
++    for (EGLint j = 0; j < count; ++j) {
++        const EGLnsecsANDROID value = values[j];
++        if (value == 0 || value == EGL_TIMESTAMP_PENDING_ANDROID ||
++            value == EGL_TIMESTAMP_INVALID_ANDROID) continue;
++        for (EGLint i = 0; i < 3; ++i) {
++            if (supportedNames[j] == names[i]) {
++                results[i] = value;
++                break;
++            }
++        }
++    }
++
++    jlongArray out = env->NewLongArray(3);
++    if (out == nullptr) return nullptr;
++    const jlong data[3] = {
++        static_cast<jlong>(results[0]),
++        static_cast<jlong>(results[1]),
++        static_cast<jlong>(results[2]),
++    };
++    env->SetLongArrayRegion(out, 0, 3, data);
++    return out;
++}
++
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+index 8a6904bd414a6d64d0af301573fbc879bbcc9fe7..2acf3c1e098f6cc0654b6ed8b957472f6ab3676b 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+@@ -29,0 +30,2 @@ import io.ondeviceai.realtimesr.ExternalInputLease
++import io.ondeviceai.realtimesr.AudioClockShadow
++import io.ondeviceai.realtimesr.FrameId
+@@ -31,0 +34 @@ import io.ondeviceai.realtimesr.RealtimePlaybackSession
++import java.io.File
+@@ -34,0 +38,2 @@ import kotlinx.coroutines.runBlocking
++import org.json.JSONArray
++import org.json.JSONObject
+@@ -46,0 +52,17 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++    private var trace: TimingTrace? = if (BuildConfig.DEBUG &&
++        BuildConfig.APPLICATION_ID == "io.ondeviceai.demo.cmpreleaselead20261228" &&
++        context is android.app.Activity
++    ) {
++        val intent = context.intent
++        val runId = intent?.getStringExtra("odaiTimingRun")
++        val releaseLeadNs = when (intent?.getStringExtra("odaiReleaseLead")) {
++            "baseline" -> 33_333_333L
++            "short" -> 20_000_000L
++            else -> null
++        }
++        if (runId != null && runId.matches(Regex("[0-9a-f]{32}")) && releaseLeadNs != null &&
++            intent.getStringExtra("odaiVideoClock") == "smooth" &&
++            intent.getStringExtra("odaiTimingEarly") == "true"
++        ) TimingTrace(context, runId, true, "smooth", releaseLeadNs, { surfaceView.holder.surfaceFrame })
++        else null
++    } else null
+@@ -50 +72,11 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
+-    )
++        useEarlySubmit = { trace?.early == true },
++        onFrameOffered = { ptsUs, targetNs, frameId -> trace?.record(frameId, "decodeRelease", ptsUs = ptsUs, targetNs = targetNs) },
++        onRunEnded = { trace?.finishDelayed() },
++        onRunError = { detail -> trace?.fail(detail) },
++        onSrEvent = { frameId, stage, fields ->
++            if (stage in setOf("latch", "swap", "display") && !(stage == "swap" && fields["pausedPreview"] == true))
++                trace?.record(frameId, stage, fields)
++        },
++    ).also { session ->
++        trace?.let { session.audioClockShadow = AudioClockShadow(context.filesDir, it.runId, it.clockMode, it.releaseLeadNs) }
++    }
+@@ -93,0 +126,2 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++        // This dedicated A/B fixture exercises only the stable original route.
++        if (trace != null && backendId != null) return false
+@@ -117,2 +151,2 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
+-    fun leave() { active = false; pickerEpoch++; inputName = null; session.leave() }
+-    fun close() { active = false; pickerEpoch++; session.close() }
++    fun leave() { active = false; pickerEpoch++; inputName = null; trace?.close(); trace = null; session.leave() }
++    fun close() { active = false; pickerEpoch++; trace?.close(); trace = null; session.close() }
+@@ -126,0 +161,43 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++    private class TimingTrace(
++        private val context: Context, val runId: String, val early: Boolean, val clockMode: String,
++        val releaseLeadNs: Long,
++        private val surfaceFrame: () -> android.graphics.Rect,
++    ) {
++        private val events = JSONArray()
++        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
++        private var error: String? = null
++        private var closed = false
++        private var finalized = false
++        private var scheduled = false
++        fun record(frameId: FrameId, stage: String, fields: Map<String, Any?>? = null,
++                   ptsUs: Long = 0, targetNs: Long = 0) {
++            if (closed || finalized || error != null) return
++            if (events.length() >= 4500) { error = "overflow"; return }
++            val row = JSONObject().put("runId", runId).put("generation", frameId.generation)
++                .put("loop", frameId.loop).put("sourceOrdinal", frameId.sourceOrdinal).put("stage", stage)
++            if (stage == "decodeRelease") row.put("ptsUs", ptsUs).put("targetNs", targetNs)
++            fields?.forEach { (key, value) -> row.put(key, value) }
++            events.put(row)
++        }
++        fun finishDelayed() {
++            if (closed || finalized || scheduled) return
++            scheduled = true
++            handler.postDelayed({ finish() }, 750L)
++        }
++        fun fail(detail: String) { if (!closed && !finalized) { error = detail; finish() } }
++        fun close() { closed = true }
++        private fun finish() {
++            if (closed || finalized) return
++            finalized = true
++            val frame = surfaceFrame()
++            val root = JSONObject().put("runId", runId).put("early", early).put("clockMode", clockMode).put("releaseLeadNs", releaseLeadNs)
++                .put("surfaceWidth", frame.width()).put("surfaceHeight", frame.height())
++                .put("status", if (error == null) "completed" else "error")
++            error?.let { root.put("error", it) }
++            root.put("events", events)
++            val tmp = File(context.filesDir, "cmp-stage-$runId.json.tmp")
++            tmp.writeText(root.toString())
++            if (!tmp.renameTo(File(context.filesDir, "cmp-stage-$runId.json"))) tmp.delete()
++        }
++    }
++
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/AudioClockShadow.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/AudioClockShadow.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b093e18486a64939a06afcccb5cf3a5b9ab61fd
+--- /dev/null
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/AudioClockShadow.kt
+@@ -0,0 +1,279 @@
++package io.ondeviceai.realtimesr
++
++import android.media.AudioTimestamp
++import android.media.AudioTrack
++import java.io.File
++import java.security.MessageDigest
++import java.util.Locale
++
++/**
++ * 仅用于隔离 DEBUG 运行的诊断探针；所有方法必须在专用 codec worker 上调用。
++ * 只记录证据，不参与播放决策，不读取原始音频，也不额外读取播放头位置。
++ * 单个实例只覆盖一次连续运行，finish/invalidate 后不复用。
++ */
++internal class AudioClockShadow(
++    private val filesDir: File,
++    private val runId: String,
++    internal val clockMode: String,
++    internal val releaseLeadNs: Long,
++) {
++    companion object {
++        private const val MAX_OBSERVATIONS = 20_000
++        private const val MAX_VIDEO = 1_500
++        private const val MAX_TIMESTAMPS = 30
++        private const val WARMUP_LIMIT_NS = 3_000_000_000L
++        private const val WARMUP_INTERVAL_NS = 250_000_000L
++        private const val STABLE_INTERVAL_NS = 10_000_000_000L
++        private const val UNSIGNED_MASK = 0xFFFF_FFFFL
++        private val HEX = "0123456789abcdef".toCharArray()
++    }
++
++    // 一次性分配的定长原始类型存储，绝不扩容。
++    private val obsHead = LongArray(MAX_OBSERVATIONS)
++    private val obsAtNs = LongArray(MAX_OBSERVATIONS)
++    private var obsCount = 0
++
++    private val vidPtsUs = LongArray(MAX_VIDEO)
++    private val vidTargetNs = LongArray(MAX_VIDEO)
++    private val vidObsIndex = IntArray(MAX_VIDEO)
++    private val vidLeadNs = LongArray(MAX_VIDEO)
++    private val vidCheckNs = LongArray(MAX_VIDEO)
++    private val vidObservedMediaUs = LongArray(MAX_VIDEO)
++    private val vidObservedMediaUsValid = BooleanArray(MAX_VIDEO)
++    private var vidCount = 0
++
++    private val tsCallStartNs = LongArray(MAX_TIMESTAMPS)
++    private val tsCallEndNs = LongArray(MAX_TIMESTAMPS)
++    private val tsFramePosition = LongArray(MAX_TIMESTAMPS)
++    private val tsNanoTime = LongArray(MAX_TIMESTAMPS)
++    private val tsValid = BooleanArray(MAX_TIMESTAMPS)
++    private var tsCount = 0
++
++    private val timestamp = AudioTimestamp()
++
++    private var sampleRate = 0
++    private var mediaAnchorUs = 0L
++    private var captureStartNs = 0L
++    private var lastPollNs = 0L
++    private var hasPolled = false
++    private var warmupDone = false
++    private var lastValidFrame = -1L
++    private var lastValidNano = Long.MIN_VALUE
++    private var overflow = false
++    private var invalidated = false
++
++    fun start(mediaAnchorUs: Long, head: Int, atNs: Long, rate: Int) {
++        this.mediaAnchorUs = mediaAnchorUs
++        this.sampleRate = rate
++        this.captureStartNs = System.nanoTime()
++        // 索引 0：紧接原始 PlaybackClock.observe 首包 PCM 之后、首次 write 之前记录。
++        addObservation(head, atNs)
++    }
++
++    fun observe(track: AudioTrack, head: Int, atNs: Long) {
++        if (invalidated) return
++        addObservation(head, atNs)
++
++        val now = System.nanoTime()
++        if (!warmupDone && now - captureStartNs >= WARMUP_LIMIT_NS) {
++            warmupDone = true
++        }
++        val interval = if (warmupDone) STABLE_INTERVAL_NS else WARMUP_INTERVAL_NS
++        if (hasPolled && now - lastPollNs < interval) return
++
++        hasPolled = true
++        lastPollNs = now
++        val callStartNs = now
++        val ok = try {
++            track.getTimestamp(timestamp)
++        } catch (_: Throwable) {
++            // 探针不能把异常传给播放链路；此时视为 false 且不读取 timestamp。
++            false
++        }
++        val callEndNs = System.nanoTime()
++
++        // 仅当 getTimestamp 返回 true 才读取 AudioTimestamp 字段。
++        val frame = if (ok) (timestamp.framePosition and UNSIGNED_MASK) else 0L
++        val nano = if (ok) timestamp.nanoTime else 0L
++        if (ok) {
++            if (lastValidFrame < 0L) {
++                lastValidFrame = frame
++                lastValidNano = nano
++            } else if (frame > lastValidFrame && nano > lastValidNano) {
++                // 得到有效的递增对，提前结束预热，转入 10s 节奏。
++                warmupDone = true
++                lastValidFrame = frame
++                lastValidNano = nano
++            }
++        }
++        addTimestamp(callStartNs, callEndNs, ok, frame, nano)
++    }
++
++    fun video(
++        ptsUs: Long, targetNs: Long, observedMediaUs: Long?,
++        leadNs: Long, eligibilityCheckNs: Long,
++    ) {
++        if (invalidated) return
++        val index = obsCount - 1 // 最近一次观测的索引；尚无观测时为 -1。
++        if (vidCount >= MAX_VIDEO) {
++            overflow = true
++            return
++        }
++        val i = vidCount++
++        vidPtsUs[i] = ptsUs
++        vidTargetNs[i] = targetNs
++        vidObsIndex[i] = index
++        vidLeadNs[i] = leadNs
++        vidCheckNs[i] = eligibilityCheckNs
++        vidObservedMediaUsValid[i] = observedMediaUs != null
++        vidObservedMediaUs[i] = observedMediaUs ?: 0L
++    }
++
++    fun invalidate() {
++        // 生命周期已变，停止跨 epoch 聚合。
++        invalidated = true
++    }
++
++    fun finish(writtenFrames: Long, playedFrames: Long, underruns: Int) {
++        val status = when {
++            invalidated -> "invalidated"
++            overflow -> "overflow"
++            else -> "completed"
++        }
++        val json = buildJson(status, writtenFrames, playedFrames, underruns)
++        val target = File(filesDir, "cmp-clock-${safeRunIdHex()}.json")
++        var tmp: File? = null
++        try {
++            tmp = File.createTempFile(".cmp-clock-", ".tmp", filesDir)
++            tmp.writeText(json, Charsets.UTF_8)
++            if (!tmp.renameTo(target)) {
++                tmp.delete()
++            }
++        } catch (_: Throwable) {
++            // 落盘失败不得抛给播放器。
++            tmp?.delete()
++        }
++    }
++
++    private fun addObservation(head: Int, atNs: Long) {
++        if (obsCount >= MAX_OBSERVATIONS) {
++            overflow = true
++            return
++        }
++        obsHead[obsCount] = head.toLong() and UNSIGNED_MASK
++        obsAtNs[obsCount] = atNs
++        obsCount++
++    }
++
++    private fun addTimestamp(startNs: Long, endNs: Long, valid: Boolean, frame: Long, nano: Long) {
++        if (tsCount >= MAX_TIMESTAMPS) {
++            overflow = true
++            return
++        }
++        tsCallStartNs[tsCount] = startNs
++        tsCallEndNs[tsCount] = endNs
++        tsValid[tsCount] = valid
++        tsFramePosition[tsCount] = frame
++        tsNanoTime[tsCount] = nano
++        tsCount++
++    }
++
++    private fun buildJson(
++        status: String,
++        writtenFrames: Long,
++        playedFrames: Long,
++        underruns: Int,
++    ): String {
++        val sb = StringBuilder(4096)
++        sb.append("{\"runId\":").append(jsonString(runId))
++            .append(",\"status\":").append(jsonString(status))
++            .append(",\"clockMode\":").append(jsonString(clockMode))
++            .append(",\"releaseLeadNs\":").append(releaseLeadNs)
++            .append(",\"sampleRate\":").append(sampleRate)
++            .append(",\"mediaAnchorUs\":").append(mediaAnchorUs)
++            .append(",\"writtenFrames\":").append(writtenFrames)
++            .append(",\"playedFrames\":").append(playedFrames)
++            .append(",\"underruns\":").append(underruns)
++
++        sb.append(",\"observations\":[")
++        for (i in 0 until obsCount) {
++            if (i > 0) sb.append(',')
++            sb.append('[')
++                .append(obsHead[i] and UNSIGNED_MASK).append(',')
++                .append(obsAtNs[i])
++                .append(']')
++        }
++        sb.append(']')
++
++        sb.append(",\"timestamps\":[")
++        for (i in 0 until tsCount) {
++            if (i > 0) sb.append(',')
++            sb.append('[')
++                .append(tsCallStartNs[i]).append(',')
++                .append(tsCallEndNs[i]).append(',')
++            if (tsValid[i]) {
++                sb.append(tsFramePosition[i]).append(',').append(tsNanoTime[i])
++            } else {
++                sb.append("null,null")
++            }
++            sb.append(']')
++        }
++        sb.append(']')
++
++        sb.append(",\"video\":[")
++        for (i in 0 until vidCount) {
++            if (i > 0) sb.append(',')
++            sb.append('[')
++                .append(vidPtsUs[i]).append(',')
++                .append(vidTargetNs[i]).append(',')
++                .append(vidObsIndex[i]).append(',')
++            if (vidObservedMediaUsValid[i]) {
++                sb.append(vidObservedMediaUs[i])
++            } else {
++                sb.append("null")
++            }
++            sb.append(',').append(vidLeadNs[i]).append(',').append(vidCheckNs[i]).append(']')
++        }
++        sb.append("]}")
++        return sb.toString()
++    }
++
++    // 归一化成 32 位小写十六进制，避免 runId 中的非法字符进入文件名。
++    private fun safeRunIdHex(): String {
++        val cleaned = runId.lowercase(Locale.US).replace("-", "")
++        if (cleaned.length == 32 && cleaned.all { it in '0'..'9' || it in 'a'..'f' }) {
++            return cleaned
++        }
++        val digest = MessageDigest.getInstance("MD5").digest(runId.toByteArray(Charsets.UTF_8))
++        val out = CharArray(32)
++        for (i in digest.indices) {
++            val b = digest[i].toInt() and 0xFF
++            out[i * 2] = HEX[b ushr 4]
++            out[i * 2 + 1] = HEX[b and 0xF]
++        }
++        return String(out)
++    }
++
++    private fun jsonString(value: String): String {
++        val sb = StringBuilder(value.length + 2).append('"')
++        for (ch in value) {
++            when (ch) {
++                '"' -> sb.append("\\\"")
++                '\\' -> sb.append("\\\\")
++                '\n' -> sb.append("\\n")
++                '\r' -> sb.append("\\r")
++                '\t' -> sb.append("\\t")
++                else -> {
++                    if (ch.code < 0x20) {
++                        sb.append("\\u00")
++                            .append(HEX[(ch.code ushr 4) and 0xF])
++                            .append(HEX[ch.code and 0xF])
++                    } else {
++                        sb.append(ch)
++                    }
++                }
++            }
++        }
++        return sb.append('"').toString()
++    }
++}
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt
+index 9c2a99a1a035fc333531e5032997596a2ab98d32..af51ea58d3c848ca39d4c946b9de89888ab58e37 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt
+@@ -42,0 +43,2 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++    internal var audioClockShadow: AudioClockShadow? = null
++    private var diagnosticClockStarted = false
+@@ -149,0 +152 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) audioClockShadow?.invalidate()
+@@ -163,0 +167 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++            if (diagnosticClockStarted) audioClockShadow?.invalidate()
+@@ -328 +332,11 @@ class CodecPlayer(context: Context, private val listener: Listener) {
+-            clock.observe(track.playbackHeadPosition, pendingPtsUs, System.nanoTime())
++            val head = track.playbackHeadPosition
++            val observedAt = System.nanoTime()
++            clock.observe(head, pendingPtsUs, observedAt)
++            audioClockShadow?.let { probe ->
++                if (diagnosticClockStarted) {
++                    probe.invalidate()
++                } else {
++                    probe.start(pendingPtsUs, head, observedAt, audioRate)
++                    diagnosticClockStarted = true
++                }
++            }
+@@ -356,0 +371 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) audioClockShadow?.invalidate()
+@@ -360 +375 @@ class CodecPlayer(context: Context, private val listener: Listener) {
+-        clock = PlaybackClock(rate)
++        clock = PlaybackClock(rate, smoothVideoPhase = textureOutput && audioClockShadow?.clockMode == "smooth")
+@@ -423,3 +438,8 @@ class CodecPlayer(context: Context, private val listener: Listener) {
+-        val target = if (playing) clock.targetNs(pts) ?: return else System.nanoTime()
+-        val rate = 33_333_333L
+-        if (target - System.nanoTime() > rate) return
++        val target = if (playing) clock.videoTargetNs(pts) ?: return else System.nanoTime()
++        val lead = if (playing && textureOutput && audioClockShadow?.clockMode == "smooth") {
++            audioClockShadow?.releaseLeadNs ?: 33_333_333L
++        } else {
++            33_333_333L
++        }
++        val now = System.nanoTime()
++        if (target - now > lead) return
+@@ -434,0 +455 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (playing && diagnosticClockStarted) audioClockShadow?.video(pts, target, clock.positionUs(), lead, now)
+@@ -465 +486,3 @@ class CodecPlayer(context: Context, private val listener: Listener) {
+-            clock.observe(head, audioAnchorUs!!, System.nanoTime())
++            val observedAt = System.nanoTime()
++            clock.observe(head, audioAnchorUs!!, observedAt)
++            if (diagnosticClockStarted) audioClockShadow?.observe(track, head, observedAt)
+@@ -476,0 +500,3 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) {
++            audioClockShadow?.finish(writtenBytes / bytesPerFrame.coerceAtLeast(1), playedFrames, audioTrack?.underrunCount ?: -1)
++        }
+@@ -486,0 +513 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) audioClockShadow?.invalidate()
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
+index 3eac8af997ff3ad637cdbf050d8cc018a1020987..2f809d951ab1c3b6cd8b041a35de7218266a5b07 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
+@@ -2,0 +3,2 @@ package io.ondeviceai.realtimesr
++import io.ondeviceai.demo.BuildConfig
++
+@@ -5,0 +8,3 @@ object EglTiming {
++    private val extraTimestampsEnabled =
++        BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == "io.ondeviceai.demo.cmpreleaselead20261228"
++
+@@ -9,0 +15 @@ object EglTiming {
++    private external fun extraTimestampsNs(id: Long): LongArray?
+@@ -19,0 +26,2 @@ object EglTiming {
++    fun safeExtraTimestampsNs(id: Long): LongArray? =
++        if (extraTimestampsEnabled && nativeAvailable) runCatching { extraTimestampsNs(id) }.getOrDefault(null) else null
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/PlaybackClock.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/PlaybackClock.kt
+index 428c7fa6e99593a6419cbb649aaaa94b16b436fc..3fa2bc2204b67b92f2965d91140d8063703bafb5 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/PlaybackClock.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/PlaybackClock.kt
+@@ -3 +3 @@ package io.ondeviceai.realtimesr
+-class PlaybackClock(sampleRate: Int) {
++class PlaybackClock(sampleRate: Int, private val smoothVideoPhase: Boolean = false) {
+@@ -18,0 +19,3 @@ class PlaybackClock(sampleRate: Int) {
++    // Null unless opted in, so the raw audio/caller clock path stays untouched.
++    private val videoPhase: VideoPhaseFilter? = if (smoothVideoPhase) VideoPhaseFilter() else null
++
+@@ -35 +38 @@ class PlaybackClock(sampleRate: Int) {
+-                        commitObservation(nowNs)
++                        commitObservation(nowNs, reanchor = false)
+@@ -49 +52 @@ class PlaybackClock(sampleRate: Int) {
+-        commitObservation(nowNs)
++        commitObservation(nowNs, reanchor = true)
+@@ -52 +55 @@ class PlaybackClock(sampleRate: Int) {
+-    private fun commitObservation(nowNs: Long) {
++    private fun commitObservation(nowNs: Long, reanchor: Boolean) {
+@@ -55,0 +59,6 @@ class PlaybackClock(sampleRate: Int) {
++        videoPhase?.observe(
++            nowNs = nowNs,
++            rawPhase = nowNs - observedMediaUs * 1_000L,
++            headSamples = headSamples,
++            reanchor = reanchor,
++        )
+@@ -63,0 +73,8 @@ class PlaybackClock(sampleRate: Int) {
++    internal fun videoTargetNs(ptsUs: Long): Long? = synchronized(lock) {
++        if (!anchored) null else if (videoPhase != null) {
++            videoPhase.phase() + ptsUs * 1_000L
++        } else {
++            observedNs + (ptsUs - observedMediaUs) * 1_000L
++        }
++    }
++
+@@ -78,0 +96,65 @@ class PlaybackClock(sampleRate: Int) {
++            videoPhase?.reset()
++        }
++    }
++
++    private class VideoPhaseFilter {
++        companion object {
++            private const val STALL_NS = 80_000_000L
++            private const val TAU_NS = 400_000_000L
++            private const val MAX_SLOPE_NUMERATOR = 15L
++            private const val MAX_SLOPE_DENOMINATOR = 1_000L
++        }
++
++        private var phase = 0L
++        private var locked = false
++        private var lastObsNs = 0L
++        private var lastHeadSamples = 0L
++        private var lastAdvanceNs = 0L
++        private var hasLastAdvance = false
++
++        fun phase(): Long = phase
++
++        fun observe(nowNs: Long, rawPhase: Long, headSamples: Long, reanchor: Boolean) {
++            if (reanchor) {
++                phase = rawPhase
++                locked = false
++                lastObsNs = nowNs
++                lastHeadSamples = headSamples
++                hasLastAdvance = false
++                lastAdvanceNs = 0L
++                return
++            }
++
++            val advancing = headSamples > lastHeadSamples
++            if (advancing) {
++                lastAdvanceNs = nowNs
++                hasLastAdvance = true
++            }
++
++            val elapsed = nowNs - lastObsNs
++            if (elapsed <= 0L || elapsed >= STALL_NS) {
++                phase = rawPhase
++                locked = false
++            } else if (!locked && advancing) {
++                phase = rawPhase
++                locked = true
++            } else if (!locked || !hasLastAdvance || nowNs - lastAdvanceNs >= STALL_NS) {
++                phase = rawPhase
++                locked = false
++            } else {
++                val dt = nowNs - lastObsNs
++                val maxStep = dt * MAX_SLOPE_NUMERATOR / MAX_SLOPE_DENOMINATOR
++                val step = ((rawPhase - phase) * dt / (TAU_NS + dt)).coerceIn(-maxStep, maxStep)
++                phase += step
++            }
++            lastObsNs = nowNs
++            lastHeadSamples = headSamples
++        }
++
++        fun reset() {
++            phase = 0L
++            locked = false
++            lastObsNs = 0L
++            lastHeadSamples = 0L
++            lastAdvanceNs = 0L
++            hasLastAdvance = false
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
+index fa7864a509591989708bbab9e4ce8c31199582b6..31434557bf68e6148cdba95b2417a890d610f9bf 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
+@@ -35,0 +36,2 @@ class RealtimePlaybackSession(
++    internal var audioClockShadow: AudioClockShadow? = null
++
+@@ -379 +381,3 @@ class RealtimePlaybackSession(
+-                player = CodecPlayer(context.applicationContext, listener)
++                player = CodecPlayer(context.applicationContext, listener).also {
++                    it.audioClockShadow = audioClockShadow
++                }
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+index 5d220e770eed7e28f1d8900a5a8421b859453510..8e600a9d587626fe7168ca10c15304449a56e227 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+@@ -1242,0 +1243,10 @@ class SrRenderer(
++                val extras = EglTiming.safeExtraTimestampsNs(id)
++                val fields = mutableMapOf<String, Any?>(
++                    "eglFrameId" to id,
++                    "displayNs" to displayedNs
++                )
++                if (extras != null) {
++                    if (extras[0] > 0L) fields["renderCompleteNs"] = extras[0]
++                    if (extras[1] > 0L) fields["compositionLatchNs"] = extras[1]
++                    if (extras[2] > 0L) fields["firstCompositionStartNs"] = extras[2]
++                }
+@@ -1246 +1256 @@ class SrRenderer(
+-                    mapOf("eglFrameId" to id, "displayNs" to displayedNs)
++                    fields
+diff --git a/demo/androidApp/src/test/kotlin/io/ondeviceai/realtimesr/PlaybackClockTest.kt b/demo/androidApp/src/test/kotlin/io/ondeviceai/realtimesr/PlaybackClockTest.kt
+index b6ca813d039fc7ec6167f3d3bc1d1ece8f2248b4..a41568e3fc636662a73edb40e2d7902626f6b943 100644
+--- a/demo/androidApp/src/test/kotlin/io/ondeviceai/realtimesr/PlaybackClockTest.kt
++++ b/demo/androidApp/src/test/kotlin/io/ondeviceai/realtimesr/PlaybackClockTest.kt
+@@ -8,0 +9,4 @@ class PlaybackClockTest {
++    private companion object {
++        const val STALL_NS = 80_000_000L
++        const val TAU_NS = 400_000_000L
++    }
+@@ -96,0 +101,234 @@ class PlaybackClockTest {
++
++    @Test
++    fun smoothVideoPhaseOffByDefaultIsBitForBitRaw() {
++        val defaultClock = PlaybackClock(sampleRate)
++        val explicitOff = PlaybackClock(sampleRate, smoothVideoPhase = false)
++        val now = 10_000_000_000L
++        val ptsList = listOf(0L, 999_999L, 1_000_000L, 1_016_666L, 7_000_000L, -5_000L)
++
++        assertNull(defaultClock.videoTargetNs(1_000_000L))
++        assertNull(explicitOff.videoTargetNs(1_000_000L))
++
++        for (clock in listOf(defaultClock, explicitOff)) {
++            clock.observe(head32 = 0, mediaAnchorUs = 1_000_000L, nowNs = now)
++            clock.observe(head32 = 48_000, mediaAnchorUs = 2_000_000L, nowNs = now + 1_000_000_000L)
++            // Repeated sample with a slightly later now: still raw parity.
++            clock.observe(head32 = 48_000, mediaAnchorUs = 2_000_000L, nowNs = now + 1_000_000_050L)
++            for (pts in ptsList) {
++                assertEquals(clock.targetNs(pts), clock.videoTargetNs(pts))
++            }
++        }
++        for (pts in ptsList) {
++            assertEquals(defaultClock.videoTargetNs(pts), explicitOff.videoTargetNs(pts))
++        }
++    }
++
++    @Test
++    fun smoothVideoPhaseHasNoInitialMotion() {
++        val clock = PlaybackClock(sampleRate, smoothVideoPhase = true)
++        val base = 10_000_000_000L
++
++        clock.observe(head32 = 0, mediaAnchorUs = 1_000_000L, nowNs = base)
++        // Reanchor seeds phase with raw.
++        assertEquals(base, clock.videoTargetNs(1_000_000L)!!)
++        assertEquals(clock.targetNs(1_000_000L), clock.videoTargetNs(1_000_000L))
++
++        clock.observe(head32 = 0, mediaAnchorUs = 1_000_000L, nowNs = base + 5_000_000L)
++        assertEquals(clock.targetNs(1_000_000L), clock.videoTargetNs(1_000_000L))
++        // First advancing observation locks phase to raw.
++        clock.observe(head32 = 480, mediaAnchorUs = 1_010_000L, nowNs = base + 10_000_000L)
++        assertEquals(base + 10_000_000L, clock.videoTargetNs(1_010_000L)!!)
++        assertEquals(clock.targetNs(1_010_000L), clock.videoTargetNs(1_010_000L))
++
++        // Flat raw phase keeps locked phase unchanged on further quantized samples.
++        clock.observe(head32 = 960, mediaAnchorUs = 1_020_000L, nowNs = base + 20_000_000L)
++        assertEquals(clock.targetNs(1_020_000L), clock.videoTargetNs(1_020_000L))
++    }
++
++    @Test
++    fun smoothVideoPhaseTracksIndependentIntegerSlopeWithVariablePts() {
++        val clock = PlaybackClock(sampleRate, smoothVideoPhase = true)
++        val base = 1_000_000_000L
++        val dt = 10_000_000L
++        // 474 samples @ 48 kHz = 9_875 us of media per 10 ms wall clock,
++        // so raw phase drifts +125_000 ns per quantized observation.
++        val samples = 474
++        val mediaStepUs = 9_875L
++        val ptsOffsets = listOf(0L, 16_666L, 33_333L, 250_000L, -12_345L)
++
++        var expectedPhase = 0L
++        var locked = false
++        var previousPhase = 0L
++        var steadySteps = 0
++        for (k in 0..600) {
++            val now = base + dt * k
++            val mediaUs = 1_000_000L + mediaStepUs * k
++            val raw = now - mediaUs * 1_000L
++            clock.observe(head32 = samples * k, mediaAnchorUs = 1_000_000L, nowNs = now)
++
++            // Audio and caller state still see the raw clock.
++            assertEquals(mediaUs, clock.positionUs()!!)
++            assertEquals(now + (7_000_000L - mediaUs) * 1_000L, clock.targetNs(7_000_000L)!!)
++
++            if (!locked) {
++                expectedPhase = raw
++                locked = k > 0
++            } else {
++                // Independent integer recurrence for this fixed 10 ms cadence.
++                val step = ((raw - expectedPhase) * dt / (TAU_NS + dt))
++                    .coerceIn(-dt * 15L / 1_000L, dt * 15L / 1_000L)
++                expectedPhase += step
++            }
++            for (offset in ptsOffsets) {
++                val pts = mediaUs + offset
++                assertEquals(expectedPhase + pts * 1_000L, clock.videoTargetNs(pts)!!)
++            }
++            val actualPhase = clock.videoTargetNs(0L)!!
++            if (k > 0 && actualPhase - previousPhase == 125_000L) steadySteps++ else steadySteps = 0
++            previousPhase = actualPhase
++        }
++        // Converged integer slope equals raw's +125_000 ns / 10 ms, with no float phase.
++        assertTrue("expected steady integer slope", steadySteps >= 20)
++    }
++
++    @Test
++    fun smoothVideoPhaseFallsBackOnLifecycleGapAndNonMonotonicNow() {
++        val clock = PlaybackClock(sampleRate, smoothVideoPhase = true)
++        val base = 1_000_000_000L
++        var now = base
++        var head = 0
++        for (k in 0..3) {
++            if (k > 0) {
++                head += 474
++                now += 10_000_000L
++            }
++            clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++        }
++        val mediaBeforeGap = 1_029_625L
++        // Locked phase trails raw by 240_929 ns here; a gap must fall back, not extrapolate.
++        assertNotEquals(clock.targetNs(mediaBeforeGap), clock.videoTargetNs(mediaBeforeGap))
++
++        head += 480
++        now += STALL_NS
++        val gapMediaUs = mediaBeforeGap + 10_000L
++        clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++        assertEquals(clock.targetNs(gapMediaUs), clock.videoTargetNs(gapMediaUs))
++        assertEquals(now, clock.videoTargetNs(gapMediaUs)!!)
++
++        // First advancing observation after the stall locks to raw (no motion).
++        val afterGapNow = now + 10_000_000L
++        val afterGapMediaUs = gapMediaUs + 10_000L
++        head += 480
++        clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = afterGapNow)
++        assertEquals(clock.targetNs(afterGapMediaUs), clock.videoTargetNs(afterGapMediaUs))
++
++        // Non-monotonic now (elapsed == 0) falls back to raw and unlocks again.
++        head += 480
++        val repeatedMediaUs = afterGapMediaUs + 10_000L
++        clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = afterGapNow)
++        assertEquals(clock.targetNs(repeatedMediaUs), clock.videoTargetNs(repeatedMediaUs))
++    }
++
++    @Test
++    fun smoothVideoPhaseUnlocksWhenHeadStopsAdvancing() {
++        val clock = PlaybackClock(sampleRate, smoothVideoPhase = true)
++        var now = 1_000_000_000L
++        var head = 0
++        for (k in 0..3) {
++            if (k > 0) {
++                head += 474
++                now += 10_000_000L
++            }
++            clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++        }
++        val stuckMediaUs = 1_029_625L
++        val lastAdvanceNs = now
++        // Integer recurrence through k=3 gives phase 134_071 ns (125_000 + 3_048 + 6_023).
++        var expectedPhase = 134_071L
++        for (j in 1..9) {
++            now += 10_000_000L
++            clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++            if (now - lastAdvanceNs < STALL_NS) {
++                // Clamped at +150_000 ns per 10 ms observation while head is stuck.
++                expectedPhase += 150_000L
++                assertNotEquals(clock.targetNs(stuckMediaUs), clock.videoTargetNs(stuckMediaUs))
++            } else {
++                // >= STALL since last head advance -> phase=raw, unlocked.
++                expectedPhase = now - stuckMediaUs * 1_000L
++            }
++            assertEquals(expectedPhase + stuckMediaUs * 1_000L, clock.videoTargetNs(stuckMediaUs)!!)
++        }
++
++        // Head resumes: unlocked + advancing locks to raw with no motion.
++        head += 480
++        now += 10_000_000L
++        clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++        val resumedMediaUs = stuckMediaUs + 10_000L
++        assertEquals(clock.targetNs(resumedMediaUs), clock.videoTargetNs(resumedMediaUs))
++    }
++
++    @Test
++    fun smoothVideoPhasePauseResetAndBackwardHeadReseed() {
++        val clock = PlaybackClock(sampleRate, smoothVideoPhase = true)
++        val base = 1_000_000_000L
++        var now = base
++        var head = 0
++        for (k in 0..2) {
++            if (k > 0) {
++                head += 474
++                now += 10_000_000L
++            }
++            clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++        }
++        val mediaUs = 1_019_750L
++        assertNotEquals(clock.targetNs(mediaUs), clock.videoTargetNs(mediaUs))
++
++        clock.pause()
++        val frozenVideo = clock.videoTargetNs(mediaUs)!!
++        val frozenAudio = clock.targetNs(mediaUs)!!
++        clock.observe(head32 = head + 474, mediaAnchorUs = 5_000_000L, nowNs = now + 10_000_000L)
++        assertEquals(frozenVideo, clock.videoTargetNs(mediaUs)!!)
++        assertEquals(frozenAudio, clock.targetNs(mediaUs)!!)
++
++        clock.reset()
++        assertNull(clock.videoTargetNs(mediaUs))
++        assertNull(clock.positionUs())
++
++        val seekNow = base + 7_000_000_000L
++        clock.observe(head32 = 12_000, mediaAnchorUs = 80_000_000L, nowNs = seekNow)
++        assertEquals(seekNow, clock.videoTargetNs(80_000_000L)!!)
++        assertEquals(clock.targetNs(80_000_000L), clock.videoTargetNs(80_000_000L))
++        // First advancing observation after reset locks to raw (no residual filter state).
++        clock.observe(head32 = 12_474, mediaAnchorUs = 80_000_000L, nowNs = seekNow + 10_000_000L)
++        assertEquals(clock.targetNs(80_009_875L), clock.videoTargetNs(80_009_875L))
++
++        // Backward head reanchors and resets the filter.
++        clock.observe(head32 = 11_900, mediaAnchorUs = 79_000_000L, nowNs = seekNow + 20_000_000L)
++        assertEquals(seekNow + 20_000_000L, clock.videoTargetNs(79_000_000L)!!)
++        assertEquals(clock.targetNs(79_000_000L), clock.videoTargetNs(79_000_000L))
++    }
++
++    @Test
++    fun smoothVideoPhaseWrapDoesNotReseed() {
++        val clock = PlaybackClock(sampleRate, smoothVideoPhase = true)
++        val base = 1_000_000_000L
++        val wrappedHead = -1200 // Three +474 steps cross 2^32 after the phase locks.
++        var head = wrappedHead
++        var now = base
++        // Hand-computed integer phases for dt=10 ms: 125_000 + 3_048 + 6_023 + 8_925.
++        val expectedPhases = longArrayOf(0L, 125_000L, 128_048L, 134_071L, 142_996L)
++        for (k in 0..4) {
++            if (k > 0) {
++                head += 474
++                now += 10_000_000L
++            }
++            clock.observe(head32 = head, mediaAnchorUs = 1_000_000L, nowNs = now)
++            val mediaUs = 1_000_000L + 9_875L * k
++            assertEquals(mediaUs, clock.positionUs()!!)
++            assertEquals(expectedPhases[k] + mediaUs * 1_000L, clock.videoTargetNs(mediaUs)!!)
++            if (k >= 2) {
++                // Phase trails raw across the wrap: ordinary wrap must not reseed the filter.
++                assertNotEquals(clock.targetNs(mediaUs), clock.videoTargetNs(mediaUs))
++            }
++        }
++    }

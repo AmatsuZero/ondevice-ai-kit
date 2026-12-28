@@ -1,0 +1,170 @@
+diff --git a/demo/androidApp/src/main/cpp/egl_timing.cpp b/demo/androidApp/src/main/cpp/egl_timing.cpp
+index faac847739f12d1c12e259958a79c254de9ca88a..1655aeb28fa1eef17a976db5d2f7d8bb22e7befc 100644
+--- a/demo/androidApp/src/main/cpp/egl_timing.cpp
++++ b/demo/androidApp/src/main/cpp/egl_timing.cpp
+@@ -212,0 +213,51 @@ Java_io_ondeviceai_realtimesr_EglTiming_displayNs(JNIEnv*, jobject, jlong id) {
++JNIEXPORT jlongArray JNICALL
++Java_io_ondeviceai_realtimesr_EglTiming_extraTimestampsNs(JNIEnv* env, jobject, jlong id) {
++    if (!gFrameTimestampsReady || gGetFrameTimestamps == nullptr ||
++        gGetFrameTimestampSupported == nullptr) return nullptr;
++    if (id < 0) return nullptr;
++    EGLDisplay display = EGL_NO_DISPLAY;
++    EGLSurface surface = EGL_NO_SURFACE;
++    if (!currentDrawSurface(&display, &surface)) return nullptr;
++
++    const EGLint names[3] = {
++        EGL_RENDERING_COMPLETE_TIME_ANDROID,
++        EGL_COMPOSITION_LATCH_TIME_ANDROID,
++        EGL_FIRST_COMPOSITION_START_TIME_ANDROID,
++    };
++    EGLint supportedNames[3] = {0, 0, 0};
++    EGLint count = 0;
++    for (EGLint i = 0; i < 3; ++i) {
++        if (gGetFrameTimestampSupported(display, surface, names[i])) {
++            supportedNames[count++] = names[i];
++        }
++    }
++    if (count == 0) return nullptr;
++
++    EGLnsecsANDROID values[3] = {0, 0, 0};
++    if (!gGetFrameTimestamps(display, surface, static_cast<EGLuint64KHR>(id),
++                             count, supportedNames, values)) return nullptr;
++
++    EGLnsecsANDROID results[3] = {0, 0, 0};
++    for (EGLint j = 0; j < count; ++j) {
++        const EGLnsecsANDROID value = values[j];
++        if (value == 0 || value == EGL_TIMESTAMP_PENDING_ANDROID ||
++            value == EGL_TIMESTAMP_INVALID_ANDROID) continue;
++        for (EGLint i = 0; i < 3; ++i) {
++            if (supportedNames[j] == names[i]) {
++                results[i] = value;
++                break;
++            }
++        }
++    }
++
++    jlongArray out = env->NewLongArray(3);
++    if (out == nullptr) return nullptr;
++    const jlong data[3] = {
++        static_cast<jlong>(results[0]),
++        static_cast<jlong>(results[1]),
++        static_cast<jlong>(results[2]),
++    };
++    env->SetLongArrayRegion(out, 0, 3, data);
++    return out;
++}
++
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+index 8a6904bd414a6d64d0af301573fbc879bbcc9fe7..945966e78cf66fa540599f8f69262c69a1ae992c 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+@@ -29,0 +30 @@ import io.ondeviceai.realtimesr.ExternalInputLease
++import io.ondeviceai.realtimesr.FrameId
+@@ -31,0 +33 @@ import io.ondeviceai.realtimesr.RealtimePlaybackSession
++import java.io.File
+@@ -34,0 +37,2 @@ import kotlinx.coroutines.runBlocking
++import org.json.JSONArray
++import org.json.JSONObject
+@@ -46,0 +51,11 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++    private var trace: TimingTrace? = if (BuildConfig.DEBUG &&
++        BuildConfig.APPLICATION_ID == "io.ondeviceai.demo.cmpstage20261228" &&
++        context is android.app.Activity
++    ) {
++        val intent = context.intent
++        val runId = intent?.getStringExtra("odaiTimingRun")
++        if (runId != null && runId.matches(Regex("[0-9a-f]{32}"))) TimingTrace(
++            context, runId, intent?.getStringExtra("odaiTimingEarly") == "true",
++            { surfaceView.holder.surfaceFrame },
++        ) else null
++    } else null
+@@ -49,0 +65,8 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++        useEarlySubmit = { trace?.early == true },
++        onFrameOffered = { ptsUs, targetNs, frameId -> trace?.record(frameId, "decodeRelease", ptsUs = ptsUs, targetNs = targetNs) },
++        onRunEnded = { trace?.finishDelayed() },
++        onRunError = { detail -> trace?.fail(detail) },
++        onSrEvent = { frameId, stage, fields ->
++            if (stage in setOf("latch", "swap", "display") && !(stage == "swap" && fields["pausedPreview"] == true))
++                trace?.record(frameId, stage, fields)
++        },
+@@ -117,2 +140,2 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
+-    fun leave() { active = false; pickerEpoch++; inputName = null; session.leave() }
+-    fun close() { active = false; pickerEpoch++; session.close() }
++    fun leave() { active = false; pickerEpoch++; inputName = null; trace?.close(); trace = null; session.leave() }
++    fun close() { active = false; pickerEpoch++; trace?.close(); trace = null; session.close() }
+@@ -126,0 +150,42 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++    private class TimingTrace(
++        private val context: Context, val runId: String, val early: Boolean,
++        private val surfaceFrame: () -> android.graphics.Rect,
++    ) {
++        private val events = JSONArray()
++        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
++        private var error: String? = null
++        private var closed = false
++        private var finalized = false
++        private var scheduled = false
++        fun record(frameId: FrameId, stage: String, fields: Map<String, Any?>? = null,
++                   ptsUs: Long = 0, targetNs: Long = 0) {
++            if (closed || finalized || error != null) return
++            if (events.length() >= 4500) { error = "overflow"; return }
++            val row = JSONObject().put("runId", runId).put("generation", frameId.generation)
++                .put("loop", frameId.loop).put("sourceOrdinal", frameId.sourceOrdinal).put("stage", stage)
++            if (stage == "decodeRelease") row.put("ptsUs", ptsUs).put("targetNs", targetNs)
++            fields?.forEach { (key, value) -> row.put(key, value) }
++            events.put(row)
++        }
++        fun finishDelayed() {
++            if (closed || finalized || scheduled) return
++            scheduled = true
++            handler.postDelayed({ finish() }, 750L)
++        }
++        fun fail(detail: String) { if (!closed && !finalized) { error = detail; finish() } }
++        fun close() { closed = true }
++        private fun finish() {
++            if (closed || finalized) return
++            finalized = true
++            val frame = surfaceFrame()
++            val root = JSONObject().put("runId", runId).put("early", early)
++                .put("surfaceWidth", frame.width()).put("surfaceHeight", frame.height())
++                .put("status", if (error == null) "completed" else "error")
++            error?.let { root.put("error", it) }
++            root.put("events", events)
++            val tmp = File(context.filesDir, "cmp-stage-$runId.json.tmp")
++            tmp.writeText(root.toString())
++            if (!tmp.renameTo(File(context.filesDir, "cmp-stage-$runId.json"))) tmp.delete()
++        }
++    }
++
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
+index 3eac8af997ff3ad637cdbf050d8cc018a1020987..a339b84b20a5d7fab3b719faf9f0f28e9166796b 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
+@@ -2,0 +3,2 @@ package io.ondeviceai.realtimesr
++import io.ondeviceai.demo.BuildConfig
++
+@@ -5,0 +8,3 @@ object EglTiming {
++    private val extraTimestampsEnabled =
++        BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == "io.ondeviceai.demo.cmpstage20261228"
++
+@@ -9,0 +15 @@ object EglTiming {
++    private external fun extraTimestampsNs(id: Long): LongArray?
+@@ -19,0 +26,2 @@ object EglTiming {
++    fun safeExtraTimestampsNs(id: Long): LongArray? =
++        if (extraTimestampsEnabled && nativeAvailable) runCatching { extraTimestampsNs(id) }.getOrDefault(null) else null
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+index 5d220e770eed7e28f1d8900a5a8421b859453510..8e600a9d587626fe7168ca10c15304449a56e227 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+@@ -1242,0 +1243,10 @@ class SrRenderer(
++                val extras = EglTiming.safeExtraTimestampsNs(id)
++                val fields = mutableMapOf<String, Any?>(
++                    "eglFrameId" to id,
++                    "displayNs" to displayedNs
++                )
++                if (extras != null) {
++                    if (extras[0] > 0L) fields["renderCompleteNs"] = extras[0]
++                    if (extras[1] > 0L) fields["compositionLatchNs"] = extras[1]
++                    if (extras[2] > 0L) fields["firstCompositionStartNs"] = extras[2]
++                }
+@@ -1246 +1256 @@ class SrRenderer(
+-                    mapOf("eglFrameId" to id, "displayNs" to displayedNs)
++                    fields

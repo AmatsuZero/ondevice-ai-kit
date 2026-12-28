@@ -1,0 +1,49 @@
+diff --git a/demo/androidApp/src/androidTest/kotlin/io/ondeviceai/realtimesr/PlaybackTimingCase.kt b/demo/androidApp/src/androidTest/kotlin/io/ondeviceai/realtimesr/PlaybackTimingCase.kt
+index c28fc54b28fae3dc7bbd6009badbbeb0f12ec2f7..4dd264e298d5d07e43830d6c9ca0e66d7e26aca4 100644
+--- a/demo/androidApp/src/androidTest/kotlin/io/ondeviceai/realtimesr/PlaybackTimingCase.kt
++++ b/demo/androidApp/src/androidTest/kotlin/io/ondeviceai/realtimesr/PlaybackTimingCase.kt
+@@ -48,0 +49,3 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
++    private var earlySubmitSelected = false
++    private var deferTrace = false
++    private val pendingTrace = ArrayList<JSONObject>()
+@@ -74,0 +78,3 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
++            earlySubmitSelected = runCase in EARLY_SUBMIT_CASES ||
++                (runCase == "sdk-original" && arguments.getString("srEarlySubmit") == "true")
++            deferTrace = runCase == "sdk-original" && arguments.getString("srDeferTrace") == "true"
+@@ -122 +128 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
+-                        useEarlySubmit = { runCase in EARLY_SUBMIT_CASES },
++                        useEarlySubmit = { earlySubmitSelected },
+@@ -293,0 +300,3 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
++        pendingTrace.clear()
++        earlySubmitSelected = false
++        deferTrace = false
+@@ -333 +342 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
+-            if (frames.size % 30 == 0) writer?.flush()
++            if (frames.size % 30 == 0 && !deferTrace) writer?.flush()
+@@ -367 +376 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
+-        if (fields["pausedPreview"] == true) writer?.flush()
++        if (fields["pausedPreview"] == true && !deferTrace) writer?.flush()
+@@ -388,0 +398,4 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
++        if (deferTrace) {
++            pendingTrace.add(json)
++            return
++        }
+@@ -397,0 +411,13 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
++        if (deferTrace) {
++            try {
++                for (json in pendingTrace) {
++                    currentWriter.write(json.toString())
++                    currentWriter.newLine()
++                }
++                currentWriter.flush()
++            } finally {
++                pendingTrace.clear()
++                currentWriter.close()
++            }
++            return
++        }
+@@ -418 +444 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
+-            .put("earlySubmitReady", runCase in EARLY_SUBMIT_CASES)
++            .put("earlySubmitReady", earlySubmitSelected)
+@@ -425,0 +452 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
++                if (deferTrace) put("probeDeferredTrace", true)
