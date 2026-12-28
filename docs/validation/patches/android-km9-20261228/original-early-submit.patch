@@ -1,0 +1,43 @@
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+index 8a6904bd414a6d64d0af301573fbc879bbcc9fe7..715c565dd4b15156e6e17914fc35f7b29c16b11f 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+@@ -49,0 +50 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++        earlySubmitOriginal = true,
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
+index fa7864a509591989708bbab9e4ce8c31199582b6..1921f98854c3382ed474853f77176a9a5d10ba10 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
+@@ -34,0 +35 @@ class RealtimePlaybackSession(
++    private val earlySubmitOriginal: Boolean = false,
+@@ -145,0 +147 @@ class RealtimePlaybackSession(
++    @Volatile private var earlySubmitOriginalGeneration = -1L
+@@ -284,2 +286,5 @@ class RealtimePlaybackSession(
+-            activeGeneration += 1L
+-            activeGeneration
++            val nextGeneration = activeGeneration + 1L
++            earlySubmitOriginalGeneration =
++                if (earlySubmitOriginal && mode == PlaybackMode.ORIGINAL) nextGeneration else -1L
++            activeGeneration = nextGeneration
++            nextGeneration
+@@ -528,0 +534,2 @@ class RealtimePlaybackSession(
++                val submitOriginalEarly = mode == PlaybackMode.ORIGINAL &&
++                    generation == earlySubmitOriginalGeneration
+@@ -536,0 +544 @@ class RealtimePlaybackSession(
++                        submitOriginalEarly = submitOriginalEarly,
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+index 5d220e770eed7e28f1d8900a5a8421b859453510..432891d3c26dcb5f011145adccc7942b5cc7fcf4 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+@@ -40,0 +41 @@ class SrRenderer(
++        val submitOriginalEarly: Boolean = false,
+@@ -252 +253 @@ class SrRenderer(
+-    fun offer(id: FrameId, ptsUs: Long, targetNs: Long, enhance: Boolean, spatial: Boolean = false, vulkan: Boolean = false): Boolean {
++    fun offer(id: FrameId, ptsUs: Long, targetNs: Long, enhance: Boolean, spatial: Boolean = false, vulkan: Boolean = false, submitOriginalEarly: Boolean = false): Boolean {
+@@ -260 +261 @@ class SrRenderer(
+-            offers[id] = Offer(id, ptsUs, targetNs, enhance, spatial, vulkan)
++            offers[id] = Offer(id, ptsUs, targetNs, enhance, spatial, vulkan, submitOriginalEarly)
+@@ -857 +858,2 @@ class SrRenderer(
+-                } else if ((earlySubmitReady && !offer.enhance) ||
++                } else if ((offer.submitOriginalEarly && !offer.enhance && !preview.frozen) ||
++                    (earlySubmitReady && !offer.enhance) ||

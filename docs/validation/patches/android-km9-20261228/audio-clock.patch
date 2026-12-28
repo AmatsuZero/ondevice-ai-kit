@@ -1,0 +1,501 @@
+diff --git a/demo/androidApp/src/main/cpp/egl_timing.cpp b/demo/androidApp/src/main/cpp/egl_timing.cpp
+index faac847739f12d1c12e259958a79c254de9ca88a..1655aeb28fa1eef17a976db5d2f7d8bb22e7befc 100644
+--- a/demo/androidApp/src/main/cpp/egl_timing.cpp
++++ b/demo/androidApp/src/main/cpp/egl_timing.cpp
+@@ -212,0 +213,51 @@ Java_io_ondeviceai_realtimesr_EglTiming_displayNs(JNIEnv*, jobject, jlong id) {
++JNIEXPORT jlongArray JNICALL
++Java_io_ondeviceai_realtimesr_EglTiming_extraTimestampsNs(JNIEnv* env, jobject, jlong id) {
++    if (!gFrameTimestampsReady || gGetFrameTimestamps == nullptr ||
++        gGetFrameTimestampSupported == nullptr) return nullptr;
++    if (id < 0) return nullptr;
++    EGLDisplay display = EGL_NO_DISPLAY;
++    EGLSurface surface = EGL_NO_SURFACE;
++    if (!currentDrawSurface(&display, &surface)) return nullptr;
++
++    const EGLint names[3] = {
++        EGL_RENDERING_COMPLETE_TIME_ANDROID,
++        EGL_COMPOSITION_LATCH_TIME_ANDROID,
++        EGL_FIRST_COMPOSITION_START_TIME_ANDROID,
++    };
++    EGLint supportedNames[3] = {0, 0, 0};
++    EGLint count = 0;
++    for (EGLint i = 0; i < 3; ++i) {
++        if (gGetFrameTimestampSupported(display, surface, names[i])) {
++            supportedNames[count++] = names[i];
++        }
++    }
++    if (count == 0) return nullptr;
++
++    EGLnsecsANDROID values[3] = {0, 0, 0};
++    if (!gGetFrameTimestamps(display, surface, static_cast<EGLuint64KHR>(id),
++                             count, supportedNames, values)) return nullptr;
++
++    EGLnsecsANDROID results[3] = {0, 0, 0};
++    for (EGLint j = 0; j < count; ++j) {
++        const EGLnsecsANDROID value = values[j];
++        if (value == 0 || value == EGL_TIMESTAMP_PENDING_ANDROID ||
++            value == EGL_TIMESTAMP_INVALID_ANDROID) continue;
++        for (EGLint i = 0; i < 3; ++i) {
++            if (supportedNames[j] == names[i]) {
++                results[i] = value;
++                break;
++            }
++        }
++    }
++
++    jlongArray out = env->NewLongArray(3);
++    if (out == nullptr) return nullptr;
++    const jlong data[3] = {
++        static_cast<jlong>(results[0]),
++        static_cast<jlong>(results[1]),
++        static_cast<jlong>(results[2]),
++    };
++    env->SetLongArrayRegion(out, 0, 3, data);
++    return out;
++}
++
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+index 8a6904bd414a6d64d0af301573fbc879bbcc9fe7..8c4e77932f0b12b1375ea4fa80c1baee958409d8 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/demo/PlaybackEnhancementHost.kt
+@@ -29,0 +30,2 @@ import io.ondeviceai.realtimesr.ExternalInputLease
++import io.ondeviceai.realtimesr.AudioClockShadow
++import io.ondeviceai.realtimesr.FrameId
+@@ -31,0 +34 @@ import io.ondeviceai.realtimesr.RealtimePlaybackSession
++import java.io.File
+@@ -34,0 +38,2 @@ import kotlinx.coroutines.runBlocking
++import org.json.JSONArray
++import org.json.JSONObject
+@@ -46,0 +52,11 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++    private var trace: TimingTrace? = if (BuildConfig.DEBUG &&
++        BuildConfig.APPLICATION_ID == "io.ondeviceai.demo.cmpclock20261228" &&
++        context is android.app.Activity
++    ) {
++        val intent = context.intent
++        val runId = intent?.getStringExtra("odaiTimingRun")
++        if (runId != null && runId.matches(Regex("[0-9a-f]{32}"))) TimingTrace(
++            context, runId, intent?.getStringExtra("odaiTimingEarly") == "true",
++            { surfaceView.holder.surfaceFrame },
++        ) else null
++    } else null
+@@ -50 +66,12 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
+-    )
++        useEarlySubmit = { trace?.early == true },
++        onFrameOffered = { ptsUs, targetNs, frameId -> trace?.record(frameId, "decodeRelease", ptsUs = ptsUs, targetNs = targetNs) },
++        onRunEnded = { trace?.finishDelayed() },
++        onRunError = { detail -> trace?.fail(detail) },
++        onSrEvent = { frameId, stage, fields ->
++            if (stage in setOf("latch", "swap", "display") && !(stage == "swap" && fields["pausedPreview"] == true))
++                trace?.record(frameId, stage, fields)
++        },
++    ).also { session ->
++        trace?.runId?.takeIf { (context as? android.app.Activity)?.intent?.getStringExtra("odaiAudioClock") == "true" }
++            ?.let { session.audioClockShadow = AudioClockShadow(context.filesDir, it) }
++    }
+@@ -117,2 +144,2 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
+-    fun leave() { active = false; pickerEpoch++; inputName = null; session.leave() }
+-    fun close() { active = false; pickerEpoch++; session.close() }
++    fun leave() { active = false; pickerEpoch++; inputName = null; trace?.close(); trace = null; session.leave() }
++    fun close() { active = false; pickerEpoch++; trace?.close(); trace = null; session.close() }
+@@ -126,0 +154,42 @@ class PlaybackEnhancementHost(context: Context, private val chooseVideo: () -> U
++    private class TimingTrace(
++        private val context: Context, val runId: String, val early: Boolean,
++        private val surfaceFrame: () -> android.graphics.Rect,
++    ) {
++        private val events = JSONArray()
++        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
++        private var error: String? = null
++        private var closed = false
++        private var finalized = false
++        private var scheduled = false
++        fun record(frameId: FrameId, stage: String, fields: Map<String, Any?>? = null,
++                   ptsUs: Long = 0, targetNs: Long = 0) {
++            if (closed || finalized || error != null) return
++            if (events.length() >= 4500) { error = "overflow"; return }
++            val row = JSONObject().put("runId", runId).put("generation", frameId.generation)
++                .put("loop", frameId.loop).put("sourceOrdinal", frameId.sourceOrdinal).put("stage", stage)
++            if (stage == "decodeRelease") row.put("ptsUs", ptsUs).put("targetNs", targetNs)
++            fields?.forEach { (key, value) -> row.put(key, value) }
++            events.put(row)
++        }
++        fun finishDelayed() {
++            if (closed || finalized || scheduled) return
++            scheduled = true
++            handler.postDelayed({ finish() }, 750L)
++        }
++        fun fail(detail: String) { if (!closed && !finalized) { error = detail; finish() } }
++        fun close() { closed = true }
++        private fun finish() {
++            if (closed || finalized) return
++            finalized = true
++            val frame = surfaceFrame()
++            val root = JSONObject().put("runId", runId).put("early", early)
++                .put("surfaceWidth", frame.width()).put("surfaceHeight", frame.height())
++                .put("status", if (error == null) "completed" else "error")
++            error?.let { root.put("error", it) }
++            root.put("events", events)
++            val tmp = File(context.filesDir, "cmp-stage-$runId.json.tmp")
++            tmp.writeText(root.toString())
++            if (!tmp.renameTo(File(context.filesDir, "cmp-stage-$runId.json"))) tmp.delete()
++        }
++    }
++
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/AudioClockShadow.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/AudioClockShadow.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1a84d18cb5e8308e46b92ad156ba6bb0a6d0c74
+--- /dev/null
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/AudioClockShadow.kt
+@@ -0,0 +1,268 @@
++package io.ondeviceai.realtimesr
++
++import android.media.AudioTimestamp
++import android.media.AudioTrack
++import java.io.File
++import java.security.MessageDigest
++import java.util.Locale
++
++/**
++ * 仅用于隔离 DEBUG 运行的诊断探针；所有方法必须在专用 codec worker 上调用。
++ * 只记录证据，不参与播放决策，不读取原始音频，也不额外读取播放头位置。
++ * 单个实例只覆盖一次连续运行，finish/invalidate 后不复用。
++ */
++internal class AudioClockShadow(
++    private val filesDir: File,
++    private val runId: String,
++) {
++    companion object {
++        private const val MAX_OBSERVATIONS = 20_000
++        private const val MAX_VIDEO = 1_500
++        private const val MAX_TIMESTAMPS = 30
++        private const val WARMUP_LIMIT_NS = 3_000_000_000L
++        private const val WARMUP_INTERVAL_NS = 250_000_000L
++        private const val STABLE_INTERVAL_NS = 10_000_000_000L
++        private const val UNSIGNED_MASK = 0xFFFF_FFFFL
++        private val HEX = "0123456789abcdef".toCharArray()
++    }
++
++    // 一次性分配的定长原始类型存储，绝不扩容。
++    private val obsHead = LongArray(MAX_OBSERVATIONS)
++    private val obsAtNs = LongArray(MAX_OBSERVATIONS)
++    private var obsCount = 0
++
++    private val vidPtsUs = LongArray(MAX_VIDEO)
++    private val vidTargetNs = LongArray(MAX_VIDEO)
++    private val vidObsIndex = IntArray(MAX_VIDEO)
++    private val vidObservedMediaUs = LongArray(MAX_VIDEO)
++    private val vidObservedMediaUsValid = BooleanArray(MAX_VIDEO)
++    private var vidCount = 0
++
++    private val tsCallStartNs = LongArray(MAX_TIMESTAMPS)
++    private val tsCallEndNs = LongArray(MAX_TIMESTAMPS)
++    private val tsFramePosition = LongArray(MAX_TIMESTAMPS)
++    private val tsNanoTime = LongArray(MAX_TIMESTAMPS)
++    private val tsValid = BooleanArray(MAX_TIMESTAMPS)
++    private var tsCount = 0
++
++    private val timestamp = AudioTimestamp()
++
++    private var sampleRate = 0
++    private var mediaAnchorUs = 0L
++    private var captureStartNs = 0L
++    private var lastPollNs = 0L
++    private var hasPolled = false
++    private var warmupDone = false
++    private var lastValidFrame = -1L
++    private var lastValidNano = Long.MIN_VALUE
++    private var overflow = false
++    private var invalidated = false
++
++    fun start(mediaAnchorUs: Long, head: Int, atNs: Long, rate: Int) {
++        this.mediaAnchorUs = mediaAnchorUs
++        this.sampleRate = rate
++        this.captureStartNs = System.nanoTime()
++        // 索引 0：紧接原始 PlaybackClock.observe 首包 PCM 之后、首次 write 之前记录。
++        addObservation(head, atNs)
++    }
++
++    fun observe(track: AudioTrack, head: Int, atNs: Long) {
++        if (invalidated) return
++        addObservation(head, atNs)
++
++        val now = System.nanoTime()
++        if (!warmupDone && now - captureStartNs >= WARMUP_LIMIT_NS) {
++            warmupDone = true
++        }
++        val interval = if (warmupDone) STABLE_INTERVAL_NS else WARMUP_INTERVAL_NS
++        if (hasPolled && now - lastPollNs < interval) return
++
++        hasPolled = true
++        lastPollNs = now
++        val callStartNs = now
++        val ok = try {
++            track.getTimestamp(timestamp)
++        } catch (_: Throwable) {
++            // 探针不能把异常传给播放链路；此时视为 false 且不读取 timestamp。
++            false
++        }
++        val callEndNs = System.nanoTime()
++
++        // 仅当 getTimestamp 返回 true 才读取 AudioTimestamp 字段。
++        val frame = if (ok) (timestamp.framePosition and UNSIGNED_MASK) else 0L
++        val nano = if (ok) timestamp.nanoTime else 0L
++        if (ok) {
++            if (lastValidFrame < 0L) {
++                lastValidFrame = frame
++                lastValidNano = nano
++            } else if (frame > lastValidFrame && nano > lastValidNano) {
++                // 得到有效的递增对，提前结束预热，转入 10s 节奏。
++                warmupDone = true
++                lastValidFrame = frame
++                lastValidNano = nano
++            }
++        }
++        addTimestamp(callStartNs, callEndNs, ok, frame, nano)
++    }
++
++    fun video(ptsUs: Long, targetNs: Long, observedMediaUs: Long?) {
++        if (invalidated) return
++        val index = obsCount - 1 // 最近一次观测的索引；尚无观测时为 -1。
++        if (vidCount >= MAX_VIDEO) {
++            overflow = true
++            return
++        }
++        val i = vidCount++
++        vidPtsUs[i] = ptsUs
++        vidTargetNs[i] = targetNs
++        vidObsIndex[i] = index
++        vidObservedMediaUsValid[i] = observedMediaUs != null
++        vidObservedMediaUs[i] = observedMediaUs ?: 0L
++    }
++
++    fun invalidate() {
++        // 生命周期已变，停止跨 epoch 聚合。
++        invalidated = true
++    }
++
++    fun finish(writtenFrames: Long, playedFrames: Long, underruns: Int) {
++        val status = when {
++            invalidated -> "invalidated"
++            overflow -> "overflow"
++            else -> "completed"
++        }
++        val json = buildJson(status, writtenFrames, playedFrames, underruns)
++        val target = File(filesDir, "cmp-clock-${safeRunIdHex()}.json")
++        var tmp: File? = null
++        try {
++            tmp = File.createTempFile(".cmp-clock-", ".tmp", filesDir)
++            tmp.writeText(json, Charsets.UTF_8)
++            if (!tmp.renameTo(target)) {
++                tmp.delete()
++            }
++        } catch (_: Throwable) {
++            // 落盘失败不得抛给播放器。
++            tmp?.delete()
++        }
++    }
++
++    private fun addObservation(head: Int, atNs: Long) {
++        if (obsCount >= MAX_OBSERVATIONS) {
++            overflow = true
++            return
++        }
++        obsHead[obsCount] = head.toLong() and UNSIGNED_MASK
++        obsAtNs[obsCount] = atNs
++        obsCount++
++    }
++
++    private fun addTimestamp(startNs: Long, endNs: Long, valid: Boolean, frame: Long, nano: Long) {
++        if (tsCount >= MAX_TIMESTAMPS) {
++            overflow = true
++            return
++        }
++        tsCallStartNs[tsCount] = startNs
++        tsCallEndNs[tsCount] = endNs
++        tsValid[tsCount] = valid
++        tsFramePosition[tsCount] = frame
++        tsNanoTime[tsCount] = nano
++        tsCount++
++    }
++
++    private fun buildJson(
++        status: String,
++        writtenFrames: Long,
++        playedFrames: Long,
++        underruns: Int,
++    ): String {
++        val sb = StringBuilder(4096)
++        sb.append("{\"runId\":").append(jsonString(runId))
++            .append(",\"status\":").append(jsonString(status))
++            .append(",\"sampleRate\":").append(sampleRate)
++            .append(",\"mediaAnchorUs\":").append(mediaAnchorUs)
++            .append(",\"writtenFrames\":").append(writtenFrames)
++            .append(",\"playedFrames\":").append(playedFrames)
++            .append(",\"underruns\":").append(underruns)
++
++        sb.append(",\"observations\":[")
++        for (i in 0 until obsCount) {
++            if (i > 0) sb.append(',')
++            sb.append('[')
++                .append(obsHead[i] and UNSIGNED_MASK).append(',')
++                .append(obsAtNs[i])
++                .append(']')
++        }
++        sb.append(']')
++
++        sb.append(",\"timestamps\":[")
++        for (i in 0 until tsCount) {
++            if (i > 0) sb.append(',')
++            sb.append('[')
++                .append(tsCallStartNs[i]).append(',')
++                .append(tsCallEndNs[i]).append(',')
++            if (tsValid[i]) {
++                sb.append(tsFramePosition[i]).append(',').append(tsNanoTime[i])
++            } else {
++                sb.append("null,null")
++            }
++            sb.append(']')
++        }
++        sb.append(']')
++
++        sb.append(",\"video\":[")
++        for (i in 0 until vidCount) {
++            if (i > 0) sb.append(',')
++            sb.append('[')
++                .append(vidPtsUs[i]).append(',')
++                .append(vidTargetNs[i]).append(',')
++                .append(vidObsIndex[i]).append(',')
++            if (vidObservedMediaUsValid[i]) {
++                sb.append(vidObservedMediaUs[i])
++            } else {
++                sb.append("null")
++            }
++            sb.append(']')
++        }
++        sb.append("]}")
++        return sb.toString()
++    }
++
++    // 归一化成 32 位小写十六进制，避免 runId 中的非法字符进入文件名。
++    private fun safeRunIdHex(): String {
++        val cleaned = runId.lowercase(Locale.US).replace("-", "")
++        if (cleaned.length == 32 && cleaned.all { it in '0'..'9' || it in 'a'..'f' }) {
++            return cleaned
++        }
++        val digest = MessageDigest.getInstance("MD5").digest(runId.toByteArray(Charsets.UTF_8))
++        val out = CharArray(32)
++        for (i in digest.indices) {
++            val b = digest[i].toInt() and 0xFF
++            out[i * 2] = HEX[b ushr 4]
++            out[i * 2 + 1] = HEX[b and 0xF]
++        }
++        return String(out)
++    }
++
++    private fun jsonString(value: String): String {
++        val sb = StringBuilder(value.length + 2).append('"')
++        for (ch in value) {
++            when (ch) {
++                '"' -> sb.append("\\\"")
++                '\\' -> sb.append("\\\\")
++                '\n' -> sb.append("\\n")
++                '\r' -> sb.append("\\r")
++                '\t' -> sb.append("\\t")
++                else -> {
++                    if (ch.code < 0x20) {
++                        sb.append("\\u00")
++                            .append(HEX[(ch.code ushr 4) and 0xF])
++                            .append(HEX[ch.code and 0xF])
++                    } else {
++                        sb.append(ch)
++                    }
++                }
++            }
++        }
++        return sb.append('"').toString()
++    }
++}
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt
+index 9c2a99a1a035fc333531e5032997596a2ab98d32..3c6231a1154cf1771d1c9ecd2f0271591d71e936 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/CodecPlayer.kt
+@@ -42,0 +43,2 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++    internal var audioClockShadow: AudioClockShadow? = null
++    private var diagnosticClockStarted = false
+@@ -149,0 +152 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) audioClockShadow?.invalidate()
+@@ -163,0 +167 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++            if (diagnosticClockStarted) audioClockShadow?.invalidate()
+@@ -328 +332,11 @@ class CodecPlayer(context: Context, private val listener: Listener) {
+-            clock.observe(track.playbackHeadPosition, pendingPtsUs, System.nanoTime())
++            val head = track.playbackHeadPosition
++            val observedAt = System.nanoTime()
++            clock.observe(head, pendingPtsUs, observedAt)
++            audioClockShadow?.let { probe ->
++                if (diagnosticClockStarted) {
++                    probe.invalidate()
++                } else {
++                    probe.start(pendingPtsUs, head, observedAt, audioRate)
++                    diagnosticClockStarted = true
++                }
++            }
+@@ -356,0 +371 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) audioClockShadow?.invalidate()
+@@ -434,0 +450 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (playing && diagnosticClockStarted) audioClockShadow?.video(pts, target, clock.positionUs())
+@@ -465 +481,3 @@ class CodecPlayer(context: Context, private val listener: Listener) {
+-            clock.observe(head, audioAnchorUs!!, System.nanoTime())
++            val observedAt = System.nanoTime()
++            clock.observe(head, audioAnchorUs!!, observedAt)
++            if (diagnosticClockStarted) audioClockShadow?.observe(track, head, observedAt)
+@@ -476,0 +495,3 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) {
++            audioClockShadow?.finish(writtenBytes / bytesPerFrame.coerceAtLeast(1), playedFrames, audioTrack?.underrunCount ?: -1)
++        }
+@@ -486,0 +508 @@ class CodecPlayer(context: Context, private val listener: Listener) {
++        if (diagnosticClockStarted) audioClockShadow?.invalidate()
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
+index 3eac8af997ff3ad637cdbf050d8cc018a1020987..de38074eb5e24664742491b2eb1290e4b659fe65 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/EglTiming.kt
+@@ -2,0 +3,2 @@ package io.ondeviceai.realtimesr
++import io.ondeviceai.demo.BuildConfig
++
+@@ -5,0 +8,3 @@ object EglTiming {
++    private val extraTimestampsEnabled =
++        BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == "io.ondeviceai.demo.cmpclock20261228"
++
+@@ -9,0 +15 @@ object EglTiming {
++    private external fun extraTimestampsNs(id: Long): LongArray?
+@@ -19,0 +26,2 @@ object EglTiming {
++    fun safeExtraTimestampsNs(id: Long): LongArray? =
++        if (extraTimestampsEnabled && nativeAvailable) runCatching { extraTimestampsNs(id) }.getOrDefault(null) else null
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
+index fa7864a509591989708bbab9e4ce8c31199582b6..31434557bf68e6148cdba95b2417a890d610f9bf 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/RealtimePlaybackSession.kt
+@@ -35,0 +36,2 @@ class RealtimePlaybackSession(
++    internal var audioClockShadow: AudioClockShadow? = null
++
+@@ -379 +381,3 @@ class RealtimePlaybackSession(
+-                player = CodecPlayer(context.applicationContext, listener)
++                player = CodecPlayer(context.applicationContext, listener).also {
++                    it.audioClockShadow = audioClockShadow
++                }
+diff --git a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+index 5d220e770eed7e28f1d8900a5a8421b859453510..8e600a9d587626fe7168ca10c15304449a56e227 100644
+--- a/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
++++ b/demo/androidApp/src/main/kotlin/io/ondeviceai/realtimesr/SrRenderer.kt
+@@ -1242,0 +1243,10 @@ class SrRenderer(
++                val extras = EglTiming.safeExtraTimestampsNs(id)
++                val fields = mutableMapOf<String, Any?>(
++                    "eglFrameId" to id,
++                    "displayNs" to displayedNs
++                )
++                if (extras != null) {
++                    if (extras[0] > 0L) fields["renderCompleteNs"] = extras[0]
++                    if (extras[1] > 0L) fields["compositionLatchNs"] = extras[1]
++                    if (extras[2] > 0L) fields["firstCompositionStartNs"] = extras[2]
++                }
+@@ -1246 +1256 @@ class SrRenderer(
+-                    mapOf("eglFrameId" to id, "displayNs" to displayedNs)
++                    fields
