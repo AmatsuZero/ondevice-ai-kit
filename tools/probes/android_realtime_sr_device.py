@@ -31,11 +31,23 @@ DEFAULT_DEBUG_APK_DIR = Path("demo/androidApp/build/outputs/apk/debug")
 DEFAULT_ANDROID_TEST_APK_DIR = Path("demo/androidApp/build/outputs/apk/androidTest/debug")
 PKG = CMP_APP_ID
 KNOWN_SHA = "df677798a8604a7a6289fcf50a0fef3844a047631e0041ae7d5563c55f3746ec"
+KNOWN_540P_SHA = "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb"
 FIXTURE_PROFILES = {
     KNOWN_SHA: "1920x1080",
-    "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb": "960x540",
+    KNOWN_540P_SHA: "960x540",
 }
-CASES = ("original", "original-egl", "original-ready", "cunny", "auto", "spatial", "spatial-ready", "short-abba", "short-spatial", "short-ready")
+SDK_FIXTURE_PROFILES = {
+    KNOWN_540P_SHA: FIXTURE_PROFILES[KNOWN_540P_SHA],
+    "8af9e6fbc626f54ef6e1cf044671020d4014e1c9179f1dcb9764bfbe76a9be22": "synthetic-540p30-bt709",
+}
+SDK_MODES = {
+    "sdk-original": ("ORIGINAL", None),
+    "sdk-spatial": ("SPATIAL", "realtime.sr.spatial.x2"),
+    "sdk-vulkan": ("VULKAN", "realtime.sr.vulkan.x2"),
+    "sdk-cunny": ("CUNNY", "realtime.sr.cunny.x2"),
+}
+SDK_CASES = (*SDK_MODES, "short-sdk")
+CASES = ("original", "original-egl", "original-ready", "cunny", "auto", "spatial", "spatial-ready", "short-abba", "short-spatial", "short-ready") + SDK_CASES
 JAVA17 = "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 SHORT_T, POLL = 240, 2
 
@@ -252,7 +264,8 @@ def validate_decode(term, run, events_b, rid, launch_case, expected_sha=KNOWN_SH
     def fail(message):
         return message
 
-    if expected_sha not in FIXTURE_PROFILES:
+    profiles = SDK_FIXTURE_PROFILES if launch_case in SDK_MODES else FIXTURE_PROFILES
+    if expected_sha not in profiles:
         return fail('unknown expected fixtureSha256')
     if not isinstance(term, dict) or not isinstance(run, dict):
         return fail('terminal and run.json must be JSON objects')
@@ -264,9 +277,18 @@ def validate_decode(term, run, events_b, rid, launch_case, expected_sha=KNOWN_SH
         return fail('invalid generation')
     if type(run.get('loops')) is not int or run['loops'] != 1:
         return fail('invalid loops')
-    expected_mode = 'AUTO' if launch_case == 'auto' else ('SPATIAL' if launch_case in ('spatial', 'spatial-ready') else ('CUNNY' if launch_case == 'cunny' else 'ORIGINAL'))
-    if launch_case not in ('original', 'original-egl', 'original-ready', 'cunny', 'auto', 'spatial', 'spatial-ready') or run.get('mode') != expected_mode:
-        return fail('mode does not match launch case')
+    if launch_case in SDK_MODES:
+        mode, backend_id = SDK_MODES[launch_case]
+        if run.get('mode') != mode or run.get('pipeline') != 'sdk':
+            return fail('SDK pipeline or mode does not match launch case')
+        if 'requested' not in run or run['requested'] != backend_id:
+            return fail('SDK requested backend does not match launch case')
+    else:
+        if run.get('pipeline') == 'sdk':
+            return fail('SDK trace for legacy case')
+        expected_mode = 'AUTO' if launch_case == 'auto' else ('SPATIAL' if launch_case in ('spatial', 'spatial-ready') else ('CUNNY' if launch_case == 'cunny' else 'ORIGINAL'))
+        if launch_case not in ('original', 'original-egl', 'original-ready', 'cunny', 'auto', 'spatial', 'spatial-ready') or run.get('mode') != expected_mode:
+            return fail('mode does not match launch case')
     ready_case = launch_case in ('original-ready', 'spatial-ready')
     early_submit_ready = run.get('earlySubmitReady', False)
     if type(early_submit_ready) is not bool or early_submit_ready != ready_case:
@@ -351,8 +373,9 @@ def collect_device(adb):
 
 
 def one_run(adb, outroot, rid, case, launch_case, timeout, fx, expected_sha):
+    profiles = SDK_FIXTURE_PROFILES if launch_case in SDK_MODES else FIXTURE_PROFILES
     rec = {"id": rid, "case": case, "launch_case": launch_case,
-           "fixture_sha256": expected_sha, "fixture_profile": FIXTURE_PROFILES[expected_sha], "artifacts": {},
+           "fixture_sha256": expected_sha, "fixture_profile": profiles[expected_sha], "artifacts": {},
            "decode_completion": False, "display_gate": "not_assessed"}
     remote = "files/sr-runs/" + rid
     rc, _ = adb.sh("run-as", PKG, "mkdir", "-p", remote, check=False)
@@ -377,7 +400,7 @@ def one_run(adb, outroot, rid, case, launch_case, timeout, fx, expected_sha):
     retrieval_errors = []
     for name in ("terminal.json", "run.json", "events.jsonl"):
         cp = adb.exec_out("run-as", PKG, "cat", remote + "/" + name)
-        if cp.returncode != 0 or not cp.stdout:
+        if cp.returncode != 0 or (not cp.stdout and name != "events.jsonl"):
             retrieval_errors.append(name)
             continue
         blobs[name] = cp.stdout
@@ -396,6 +419,14 @@ def one_run(adb, outroot, rid, case, launch_case, timeout, fx, expected_sha):
         rec.update(status="failed", detail="required device artifacts missing or unreadable")
         return rec
     run = json.loads(blobs['run.json'])
+    if (launch_case in SDK_MODES and term.get('status') == 'unsupported'
+            and term.get('runId') == rid and term.get('case') == launch_case
+            and term.get('frameCallbacks') == 0 and not blobs['events.jsonl']
+            and isinstance(run, dict) and run.get('runId') == rid
+            and run.get('pipeline') == 'sdk' and run.get('completed') is False
+            and run.get('fixtureSha256') == expected_sha):
+        rec.update(status='unsupported', detail=term.get('detail') or 'SDK backend unavailable')
+        return rec
     problem = validate_decode(term, run, blobs['events.jsonl'], rid, launch_case, expected_sha=expected_sha)
     if problem:
         rec['decodeError'] = problem
@@ -439,6 +470,11 @@ def legs_for(case):
     if case == "short-abba":
         return [("original-egl", "original-egl"), ("cunny", "cunny"),
                 ("cunny", "cunny"), ("original-egl", "original-egl")]
+    if case == "short-sdk":
+        return [("sdk-original", "sdk-original"), ("sdk-spatial", "sdk-spatial"),
+                ("sdk-vulkan", "sdk-vulkan"), ("sdk-cunny", "sdk-cunny"),
+                ("sdk-cunny", "sdk-cunny"), ("sdk-vulkan", "sdk-vulkan"),
+                ("sdk-spatial", "sdk-spatial"), ("sdk-original", "sdk-original")]
     return [(case, case)]
 
 
@@ -474,12 +510,13 @@ def main():
         fx_path = Path(a.fixture).resolve()
         fx = fx_path.read_bytes()
         hs = sha_bytes(fx)
+        profiles = SDK_FIXTURE_PROFILES if a.case in SDK_CASES else FIXTURE_PROFILES
         man["host"] = {"fixture": str(fx_path), "sha256": hs,
-                       "known_sha256s": list(FIXTURE_PROFILES), "match": hs in FIXTURE_PROFILES,
-                       "fixture_profile": FIXTURE_PROFILES.get(hs),
+                       "known_sha256s": list(profiles), "match": hs in profiles,
+                       "fixture_profile": profiles.get(hs),
                        "python": platform.python_version(), "os": platform.platform()}
-        if hs not in FIXTURE_PROFILES:
-            raise RuntimeError("fixture sha mismatch; refusing to touch device")
+        if hs not in profiles:
+            raise RuntimeError("fixture sha mismatch for selected case; refusing to touch device")
 
         env = os.environ.copy()
         if (platform.system() == "Darwin" and not env.get("JAVA_HOME")

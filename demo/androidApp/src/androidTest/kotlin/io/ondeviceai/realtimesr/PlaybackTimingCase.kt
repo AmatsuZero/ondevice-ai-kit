@@ -6,9 +6,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import io.ondeviceai.demo.MainActivity
+import io.ondeviceai.demo.PlaybackEnhancementHost
+import io.ondeviceai.kmp.realtimesr.RealtimeSRBackends
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -90,7 +93,8 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
             }
             val actualFixtureSha256 = sha256(fixture)
             fixtureSha256 = actualFixtureSha256
-            if (actualFixtureSha256 !in FIXTURE_SHA256S) {
+            val acceptedFixtures = if (runCase in SDK_CASES) SDK_FIXTURE_SHA256S else FIXTURE_SHA256S
+            if (actualFixtureSha256 !in acceptedFixtures) {
                 result = endRun(false, "fixture missing or SHA-256 mismatch")
                 return result
             }
@@ -109,6 +113,11 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
                 try {
                     val player = RealtimePlaybackSession(
                         current,
+                        externalProcessorFactory = if (runCase in SDK_CASES) {
+                            { PlaybackEnhancementHost.SdkFrameProcessor(current.applicationContext) }
+                        } else {
+                            null
+                        },
                         useDirectOutput = { runCase == "original" },
                         useEarlySubmit = { runCase in EARLY_SUBMIT_CASES },
                         onFrameOffered = { ptsUs, targetNs, id -> onFrameOffered(ptsUs, targetNs, id) },
@@ -153,8 +162,10 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
 
                     player.start()
                     player.resume()
-                    player.selectMode(modeForCase(runCase))
-                    player.selectSource(Uri.fromFile(fixture))
+                    if (runCase !in SDK_CASES) {
+                        player.selectMode(modeForCase(runCase))
+                        player.selectSource(Uri.fromFile(fixture))
+                    }
                 } catch (error: Throwable) {
                     signalError(error.message ?: "playback setup failed")
                 }
@@ -175,6 +186,32 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
             if (errorLatch.count == 0L) {
                 result = endRun(false, errorDetail ?: "playback error")
                 return result
+            }
+
+            if (runCase in SDK_CASES) {
+                val player = checkNotNull(activeSession)
+                val mode = modeForCase(runCase)
+                val deadline = SystemClock.elapsedRealtime() + MODE_PROBE_TIMEOUT_MS
+                while (!onMain { mode in player.supportedModes } &&
+                    errorLatch.count != 0L &&
+                    SystemClock.elapsedRealtime() < deadline
+                ) {
+                    Thread.sleep(50L)
+                }
+                if (errorLatch.count == 0L) {
+                    result = endRun(false, errorDetail ?: "playback setup failed")
+                    return result
+                }
+                val selected = onMain {
+                    mode in player.supportedModes &&
+                        player.selectMode(mode) &&
+                        player.selectedBackendId == sdkBackendForCase(runCase)
+                }
+                if (!selected) {
+                    result = endRun(false, "SDK backend unavailable for $runCase", "unsupported")
+                    return result
+                }
+                onMain { player.selectSource(Uri.fromFile(fixture)) }
             }
 
             val didEnd = endedLatch.await(PLAYBACK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -384,6 +421,9 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
             .put("requested", requested ?: JSONObject.NULL)
             .put("presented", presented ?: JSONObject.NULL)
             .put("fallback", fallback)
+            .apply {
+                if (runCase in SDK_CASES) put("pipeline", "sdk")
+            }
 
         val terminal = JSONObject()
             .put("runId", runId)
@@ -458,17 +498,26 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
         }
 
     private fun modeForCase(value: String): PlaybackMode = when (value) {
-        "cunny" -> PlaybackMode.CUNNY
-        "spatial", "spatial-ready" -> PlaybackMode.SPATIAL
+        "cunny", "sdk-cunny" -> PlaybackMode.CUNNY
+        "spatial", "spatial-ready", "sdk-spatial" -> PlaybackMode.SPATIAL
+        "sdk-vulkan" -> PlaybackMode.VULKAN
         "auto" -> PlaybackMode.AUTO
         else -> PlaybackMode.ORIGINAL
     }
 
     private fun modeName(value: String): String = when (value) {
-        "cunny" -> "CUNNY"
-        "spatial", "spatial-ready" -> "SPATIAL"
+        "cunny", "sdk-cunny" -> "CUNNY"
+        "spatial", "spatial-ready", "sdk-spatial" -> "SPATIAL"
+        "sdk-vulkan" -> "VULKAN"
         "auto" -> "AUTO"
         else -> "ORIGINAL"
+    }
+
+    private fun sdkBackendForCase(value: String): String? = when (value) {
+        "sdk-spatial" -> RealtimeSRBackends.SPATIAL
+        "sdk-vulkan" -> RealtimeSRBackends.VULKAN
+        "sdk-cunny" -> RealtimeSRBackends.CUNNY
+        else -> null
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -496,13 +545,23 @@ class PlaybackTimingCase(private val instrumentation: Instrumentation) {
             "cunny",
             "spatial",
             "spatial-ready",
-            "auto"
+            "auto",
+            "sdk-original",
+            "sdk-spatial",
+            "sdk-vulkan",
+            "sdk-cunny"
         )
+        private val SDK_CASES = setOf("sdk-original", "sdk-spatial", "sdk-vulkan", "sdk-cunny")
         private val EARLY_SUBMIT_CASES = setOf("original-ready", "spatial-ready")
         private const val SURFACE_TIMEOUT_MS = 10_000L
+        private const val MODE_PROBE_TIMEOUT_MS = 10_000L
         private const val PLAYBACK_TIMEOUT_MS = 120_000L
         private const val TRAILING_EVENTS_MS = 750L
 
+        private val SDK_FIXTURE_SHA256S = setOf(
+            "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb",
+            "8af9e6fbc626f54ef6e1cf044671020d4014e1c9179f1dcb9764bfbe76a9be22"
+        )
         private val FIXTURE_SHA256S = setOf(
             "df677798a8604a7a6289fcf50a0fef3844a047631e0041ae7d5563c55f3746ec",
             "e698bee8c98c3158eb5e99e26f1cbe13334b52557720b2129a3e31dd2fa67dcb"

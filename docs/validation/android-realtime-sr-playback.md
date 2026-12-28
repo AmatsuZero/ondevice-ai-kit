@@ -1,6 +1,6 @@
 # Android 播放时超分：覆盖与验证记录
 
-更新至 2026-11-21。独立播放器可手动选择轻量 Spatial 或与 iOS 相同的 CuNNy 1×8 BOX，做 2× 亮度增强。首台 Android 真机 TECNO KM9 的 1080p/30 强制增强未确认增强帧上屏；新增的 540p/30 实播也未通过增强门槛，自动模式会回退原画。本页分别列出真机、模拟器和离线导出的证据。
+2026-12-23 的 [CMP 真机复测](cmp-frame-sr-20261223.md)已在 TECNO KM9 上确认 GLES Spatial 和 Vulkan Spatial 均能实际呈现；CuNNy 在同机 540p/30 实播会超时回退原画。连续帧统计、长时播放和运动画质仍待验证。下文保留 11 月旧渲染路径的数据，并单列当前 SDK 的采集方式。
 
 [SDK 接入：列出可用模式、切换后端、读取实际呈现](../../kmp-binding/REALTIME-SR.md) · [播放和暂停时切换的实测](realtime-sr-selection-20261121.md)。
 
@@ -80,6 +80,38 @@ Google Play services 的 [Media Enhancement 接入文档](https://developer.andr
 
 ## 复跑播放器实验
 
+### 当前 CMP SDK：同机同片短测
+
+使用已有的 BT.709 540p/30 固定片（`e698bee8…`），也可以用下方命令生成合成测试片。两种片源分开比较；每组场次使用同一个文件。准备 JDK 17、Android SDK/NDK 和 `ffprobe`，并在 PATH 中加入 `adb` 与 `aapt`。设置 `SERIAL` 为测试设备，`FIXTURE` 为片源，`OUT` 为新的结果目录。
+
+```sh
+rtk proxy python3 -m tools.probes.android_realtime_sr_device \
+  --build --serial "$SERIAL" --fixture "$FIXTURE" --case short-sdk --out "$OUT"
+```
+
+八场依次为原画、GLES Spatial、Vulkan Spatial、CuNNy、CuNNy、Vulkan Spatial、GLES Spatial、原画。也可单独运行 `sdk-original`、`sdk-spatial`、`sdk-vulkan`、`sdk-cunny`。探针使用与 CMP 相同的处理器，开播前核对选中的 SDK 后端；不支持的场次记为 `unsupported`。只安装独立验收包 `io.ondeviceai.demo.acceptance` 及其测试包。
+
+- 用 `manifest.json` 确认设备、片源哈希和场次状态。每场 `result.json` 的 `submittedByBackend` 与 `presentedByBackend` 分别统计提交和有 EGL 显示回执的帧；两者之差不能直接解释为物理掉帧。增强帧还需满足时间窗口才计入 `onTimeSR`，以计划帧数为分母。
+- 增强模式中的 `ORIGINAL` 上屏数单列；`reasonCounts` 保留回退原因。SDK 目前未提供可用的逐作业 GPU 计时，单独的 GPU 门槛保留为 `unverified`。设备无有效显示回执时也不判定增强上屏。
+- 这是 30 秒短测。先确认两次运行的按时增强率和回退行为，再为满足短测条件的模式单独安排 30 分钟观察；持续播放、温度、音画同步和运动画质均不从短测外推。
+
+合成测试片不入库。以下命令用 FFmpeg 9.1 生成的文件 SHA-256 为 `8af9e6fbc626f54ef6e1cf044671020d4014e1c9179f1dcb9764bfbe76a9be22`。编码器版本不同可能产生不同字节；如哈希不匹配，使用留存的固定片，不放宽校验。
+
+```sh
+rtk proxy ffmpeg -hide_banner -loglevel error -n \
+  -f lavfi -i 'testsrc2=size=960x540:rate=30' \
+  -f lavfi -i 'sine=frequency=997:sample_rate=48000' -t 30 \
+  -vf 'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709' \
+  -c:v libx264 -threads:v 1 -preset veryfast -crf 24 -pix_fmt yuv420p \
+  -x264-params 'colorprim=bt709:transfer=bt709:colormatrix=bt709' \
+  -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+  -c:a aac -b:a 64k -movflags +faststart+write_colr "$FIXTURE"
+```
+
+2026-12-27 主机验收：验收 App 和测试 APK 构建及 lint 通过，报告与驱动 34 项测试通过，20 场历史日志复算的已有指标不变。在 API 36 / SwiftShader 模拟器分四次运行单场探针，每场完整解码 900 帧，四场均未收到有效 EGL 显示回执。Vulkan 虽记录到增强提交，模拟器仍报部分硬件缓冲区导入不支持 storage usage；这些提交不能作为 Vulkan 上屏证据。固定片、APK、报告和哈希在本地 `artifacts/verification/android-sr-playback-matrix-20261227/`。八场连跑、真机性能和长播仍待验证。
+
+### 历史实验路径
+
 从当前仓库根目录运行，准备 JDK 17、Android SDK/NDK、`ffprobe`，并把 Android build-tools 的 `aapt` 与 platform-tools 的 `adb` 放入 PATH。`SERIAL` 必须是明确选定的测试设备，`FIXTURE` 是上文 540p 或 1080p 的固定长测视频，按所选文件的 SHA-256 校验，`OUT` 是新的验收目录。
 
 ```sh
@@ -114,7 +146,7 @@ APK 位于 `demo/androidApp/build/outputs/apk/debug/` 和 `demo/androidApp/build
 
 入口新增后，22 个主机用例通过；用留存的 API 36 报告复核，四场 A/B/B/A 和一场自动模式均完成解码，但因缺少显示计时，短测仍判为 `unverified`。在主机上用错误包名的真实 APK 测试，两个驱动均在首次 ADB 操作前拒绝。
 
-Android Demo 面向 API 26+，用自写的 GLES 3.1 CuNNy 做 2× 增强，来不及时回退同帧原画；Google 是独立的可选能力探测，Vulkan 尚未实现。KM9 的 1080p 与 540p 实播短测均未通过实时增强门槛；默认建议此机使用原画，30 分钟测试未启动。快速对照可参见 [iOS demo 交接说明](ios-realtime-sr-demo-handoff.md)：iOS Demo 的部署目标为 15.1；支持系统 2× 的设备和片源优先用系统，其余按轻量 Metal → 优化 CuNNy → 原画选择；已在 iPhone 16 Pro Max、iOS 27.2.1 验证。
+上述历史短测使用 GLES 3.1 CuNNy 2× 增强，来不及时回退同帧原画；Google 是独立的可选能力探测，未参与该组成绩。KM9 的 1080p 与 540p 短测未通过实时增强门槛，30 分钟测试未启动。当前 SDK 包含 Vulkan Spatial，复测请使用上方的 `short-sdk`。iOS 路径见 [iOS Demo 交接说明](ios-realtime-sr-demo-handoff.md)。
 
 ## 像素有没有算对
 
