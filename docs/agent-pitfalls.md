@@ -1,3 +1,39 @@
+## HuggingSnap 界面文字与原始词元（2026-12-28）
+
+I02 界面首答以 `There` 开头，直接编码为 2122，在公开旧版的首步 top-p 候选集外。公开诊断的 60 条解码结果都带前导空格，官方 12 条无障碍文本均不带。将 ` There` 编为 1385 后，同一输入下第一步入选，整个咖啡答复的 39 个词元也都入选。公开页面经 Markdown 再取无障碍标签，未查明哪一步改变了空格。保留 UI 原文，先用已知输出 ID 做对照，分别核对有无空格的编码，再判断候选路径是否可行。只凭屏幕文本不能识别历史 token、种子或私有配置。见[单图验收](validation/ios-cmp-smolvlm2-image-20261228.md#官方首答能否由公开采样流程生成)和忽略目录 `artifacts/single-image-acceptance-20261228/official-repeat/coffee.json`。
+
+## CMP 单图真机：devicectl 超时回执与资产完整性（2026-12-28）
+
+比较单图预处理时，不要把宿主设置的 `UserInput.processing.resize` 当成模型实际输入尺寸。本分支锁定的 `SmolVLMProcessor` 单图路径没有读取该字段，直接对定向后的 `CIImage` 做切块和全局缩放。仅移除字段不会对齐 HuggingSnap 旧 fork 的切块算法；应先查固定模型配置选中的处理器及其分支。源码与真机结果见[单图验收](validation/ios-cmp-smolvlm2-image-20261228.md#源码对照与-64-token-复验)。
+
+相同的 temperature / top-p 数值不代表相同采样：HuggingSnap 公开代码锁定的旧 fork 在 temperature 调整后筛选，CMP 固定版本先筛选再调整。排查时固定实际像素、展开的 token、种子与随机数实现，并保留贪心对照。I02 真机仅切换顺序改变了四条原答，但两个顺序各只有一个固定种子答对杯数；不要把某次抽样当作质量修复或 App Store 私有路径复现。见[像素与采样真机记录](validation/ios-cmp-smolvlm2-image-20261228.md#i02-实际像素与采样顺序隔离)。
+
+对照片原始字节做冻结校验时，不能假定 Xcode 把资源原样打进包。I02 旧 runtime 诊断包的 `CopyPNGFile` 把 `coffee.png` 的 SHA-256 从 `cc02f8ca188b…` 改为 `f67501042251…`，真机报 `LegacyLogitsProbe.image Code=5`，在推理前停止。原字节改以 `.bytes` 资源打包，先比对签名包内文件，再在设备端检查摘要，随后才运行旧版预处理。见[旧版推理对照](validation/ios-cmp-smolvlm2-image-20261228.md#i02-公开旧版与-cmp-的抽样前打分)。
+
+长批次不要把 `devicectl device process launch --console --timeout` 当成仅约束启动。在 HuggingSnap 公开流程整套对照中，启动成功并出答后，300 秒截止仍报 `Command timeout of 300.0 seconds exceeded. Assuming command got stuck and aborting.`；紧接着查不到诊断进程，设备内原子回执保留了前 32 条。续跑前核对冻结摘要和完整顺序，给控制台足够长的超时，只从第一条没有回执的位置继续。保留原始超时及两份启动日志，不能据此认定模型卡在该题。见 `artifacts/single-image-acceptance-20261228/hf-bundle/`。
+
+读取旧测试包模型时，`devicectl device copy from --timeout 240` 报 `Command timeout of 240.0 seconds exceeded`；当时目标权重仅 730,000,000 bytes，后续检查同目录已补齐全部 14 文件，逐文件大小与 SHA-256 均匹配固定 manifest。只能确认命令失败回执与后续文件状态不同，不能据此认定具体传输进程机制或改写原错误。恢复时先校验现有目标，避免仅凭超时删除完整缓存或仅凭文件名接受截断权重。另一次复制留下 550,000,000-byte 权重并报数据通道 `Operation timed out (errno 60)`，不可用；向独立包配置又报 `The connection to the device was closed unexpectedly`，设备端就绪仍未验证。旧 App 与模型只读保留。证据：`artifacts/single-image-acceptance-20261228/{read-existing-model*,ios-model-validation.json,configure-mlx-model*}`。
+
+## CMP 单图真机：镜像点按与取消采样（2026-12-28）
+
+连续测试单图时，清空图片不会移除 `multimodal-input` 节点；它会显示「尚未选择输入」。仅用非空文本判断是否已有图片，会在新会话尝试点按已禁用的「清除输入」，在第一次生成前失败。应验证占位文案，并在清除后同时确认占位文案出现、`multimodal-output` 消失。Prompt A/B 首次触发此错误的设备日志在 `prompt-ab/01to04-r2.log`。
+
+Device Hub 能更新镜像，宿主光标移到「解压缩」仍未看到 iOS 处理点按；跨屏还出现 `windowNotFoundAtPosition` / ScreenCaptureKit `-3812`。用开发签名的独立 Xcode 工程 UI runner 实际点到解压，再用 CMP 系统文件选择器导入，同一 App 的产品源码不用调整。真机 Files 的异步呈现须等待 iOS 按钮，Compose 的「Prompt」节点是 `TextView`。热态 32-token 路径可能先于 XCTest 约一秒的条件轮询结束，保留漏捕获原始失败；新启动同一独立包后直接确认活动按钮并点击，用已保存的 `CANCELLED` 记录及同进程重试证明取消链路。不要把 UI 轮询耗时当首 token、纯模型耗时或内存数据。见 `artifacts/single-image-acceptance-20261228/ios-ui-r{1,2,3}.log`。
+
+## HuggingSnap 真机对照：照片定位与发送按钮更新（2026-12-28）
+
+官方包主界面出现、草稿成功清空，都不能证明模型已就绪。12 月 29 日，I02 已清空草稿，但界面随后返回 `NSURLErrorDomain Code=-1001`，失败 URL 是 Hugging Face 的 `/api/models/HuggingFaceTB/smolvlm-app-config`。Mac 同接口直连也超时；恢复只转发模型域名的临时 PAC 后，验证原站 TLS 与 HTTP 200，设备接着出答。单独记录网络失败，核对旧错误确实被新输出替换，再计入有效答复。证据见 [单图验收](validation/ios-cmp-smolvlm2-image-20261228.md#官方-huggingsnap-的-i02-重复提交)的复测记录。
+
+Files 的「保存图像」动作返回后，Photo picker 默认照片页没有匹配到 `chelsea.png`（最佳缩略图距离约 31，阈值 22）；切到「精选集 → 最近保存」后同一原图的距离为 3.73，并按最终选中画面核对。不要降低阈值、替换冻结图或猜照片。自动化截图中如果没有可核实的选图器控件，先退出并保留当前题号，不在界面不明时选择照片。
+
+输入后无障碍发送按钮曾返回归一化位置 `y=0.9215`，实际被软键盘覆盖；点按给草稿追加了换行，XCTest 动作返回但没有送出请求。恢复使用同一已核验照片与草稿，去掉多余后缀，等输入栏位置更新到 `y=0.5931`，再次校对完整英文并以草稿清空、随后出现答案为证。另一次输入曾多出尾字母 `v`，在精确文本断言处停下，未提交。若已清空草稿而未保存原答，应优先取回现有输出，不重提该题。证据：`artifacts/single-image-acceptance-20261228/{huggingsnap-pair-i03-recent.log,huggingsnap-pair-i03-send.log,huggingsnap-pair-i05-i12-activate.log}`。
+
+较长的 I11 英文题在编辑框占三行。无障碍报发送坐标 `y=0.6283`，虽通过原范围检查，仍未清空草稿。失败附件同时证实：输入仍在、选中的是深空照片、可见发送圆钮实际位于 `y≈0.593`。续跑只在同一 App 保留着逐字一致草稿时才按可见位置发送；草稿清空且捕获了稳定首答。坐标来自该设备当次截图，不当作通用 UI 契约。见 `huggingsnap-split-testAskStagedI11.log` 和 `huggingsnap-pair-i11-visible-send.log`。
+
+## CMP iOS MLX 单图：SwiftPM 与 KMP framework 重复链接（2026-12-28）
+
+Swift runtime 和 MLX 依赖均编译后，最终 App 链接报告 388 个重复符号。SwiftPM 链接了 `ODAIKitCore.o` 和 `ODAIKitModelStore.o`，KMP 静态 framework 的 CBridge 归档也打进了同名对象。可选工程生成时复制 KMP framework，只从副本移除这两个对象并重建归档索引，SwiftPM 提供唯一实现，原始 framework 和默认工程保持不变。比对归档成员、原件摘要与 iOS arm64 重新链接结果。首错与恢复日志：`/private/tmp/odai-smol-mlx-xcode-20261228-r3.log`、`/private/tmp/odai-smol-mlx-final-device-20261228.log`。不关闭重复符号检查，也不把构建成功记为真机推理。
+
 ## CMP iOS 对讲 UI 回归：先核对文件变声的输入（2026-12-27）
 
 `testWalkieModePreservesFileOutputAndRemembersVoices` 先转换内置 WAV，再进入对讲页。公开分支首次运行停在 `voice-output`：`voice-input` 显示「请选择音频」，转换按钮禁用，App 包内已含 `OpenVoice/original.wav`。同步 GitLab 提交 `238f9abe` 在 `VoiceEffectsHost.swift` 的样例预载修复后，样例预载与对讲切换两项模拟器测试均通过。首轮失败尚未执行对讲页的检查。

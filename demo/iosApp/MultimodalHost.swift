@@ -18,6 +18,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
   private let store: MultimodalInputStore
   private let videoStore: MultimodalInputStore?
   private let videoPicker: ((@escaping (URL?) -> Void) throws -> Void)?
+  private let imageBackend: IosMultimodalImageBackend?
   private let picker: (@escaping (URL?) -> Void) throws -> Void
   private let imagePickerController: MultimodalFilePicker?
   private let videoPickerController: MultimodalFilePicker?
@@ -34,13 +35,13 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
   private var preserveImportOnNextBackground = false
   private(set) var inputTask: Task<Void, Never>?
 
-  private(set) lazy var model: MultimodalViewModel =
-    MainViewControllerKt.createIosMultimodalViewModel(
+  private(set) lazy var model: MultimodalViewModel = {
+    let viewModel = MainViewControllerKt.createIosMultimodalViewModel(
       resolveInputPath: { [weak self] reference in
         guard let self else { return nil }
         return (self.storeByRef[reference] ?? self.selectedStore).path(for: reference)
       },
-      supportsVideo: supportsVideoInput,
+      supportsVideo: self.supportsVideoInput,
       onInputAcquired: { [weak self] reference in
         guard let self else { return }
         let owner = self.storeByRef[reference] ?? self.selectedStore
@@ -52,8 +53,16 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
         if owner.release(reference: reference) && reference != self.selected {
           self.storeByRef.removeValue(forKey: reference)
         }
-      }
+      },
+      imageBackend: self.imageBackend
     )
+    #if ODAI_MLX_IMAGE_DEMO
+    if self.imageBackend != nil && !self.supportsVideoInput {
+      viewModel.updateTokenBudget(budget: "64")
+    }
+    #endif
+    return viewModel
+  }()
 
   init(
     store: MultimodalInputStore,
@@ -64,6 +73,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
     importInput: @escaping @MainActor (MultimodalInputStore, URL) throws -> Task<String, Error> = {
       try $0.startImport(from: $1)
     },
+    imageBackend: IosMultimodalImageBackend? = nil,
     picker: @escaping (@escaping (URL?) -> Void) throws -> Void
   ) {
     self.store = store
@@ -74,14 +84,21 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
     self.videoPickerController = videoPickerController
     self.picker = picker
     self.importInput = importInput
+    self.imageBackend = imageBackend
     super.init()
   }
 
   static func make() throws -> MultimodalHost {
     let picker = MultimodalFilePicker()
+    #if ODAI_MLX_IMAGE_DEMO
+    let imageBackend: IosMultimodalImageBackend? = IosMultimodalImageBackend(runtime: SmolVLMImageRuntime())
+    #else
+    let imageBackend: IosMultimodalImageBackend? = nil
+    #endif
     return try MultimodalHost(
       store: MultimodalInputStore(),
       imagePickerController: picker,
+      imageBackend: imageBackend,
       picker: { picker.present(reply: $0) }
     )
   }
