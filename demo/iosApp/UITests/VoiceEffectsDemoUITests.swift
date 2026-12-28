@@ -507,7 +507,7 @@ final class VoiceEffectsDemoUITests: XCTestCase {
         func handleSystemAlerts(allowLocalNetwork: Bool, failOnMicrophone: Bool) {
             let alert = springboard.alerts.firstMatch
             guard alert.waitForExistence(timeout: 1.5) else { return }
-            let text = (alert.label + " " + alert.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " ")).lowercased()
+            let text = alert.debugDescription.lowercased()
             let isMic = text.contains("microphone") || text.contains("麦克风") || text.contains("麥克風")
             if isMic {
                 if failOnMicrophone {

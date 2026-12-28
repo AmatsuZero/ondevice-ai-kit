@@ -138,6 +138,8 @@ internal class VoiceEffectsHost(private val activity: ComponentActivity) :
     }
 
     init {
+        walkieLink.controller = walkieController
+        walkieAudio.controller = walkieController
         scope.launch {
             try {
                 val file = withContext(Dispatchers.IO) {
