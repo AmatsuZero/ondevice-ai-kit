@@ -1,0 +1,253 @@
+{
+  "frozen_at": "2026-12-28T04:21:54.022852+00:00",
+  "status": "frozen_before_any_inference",
+  "photo_version": "scikit-image/v0.25.2",
+  "selection": "12 distinct publicly accessible natural photographs, color and grayscale; original source bytes, no EXIF rotation or re-encoding",
+  "scoring": "For each original answer list supported required points, missing points, unsupported assertions separately. No aggregate pass is inferred without paired outputs. Extra visible correct details allowed; a wrong answer is not repeated as the first attempt.",
+  "cases": [
+    {
+      "id": "I01",
+      "file": "astronaut.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/astronaut.png",
+      "bytes": 791555,
+      "sha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+      "coverage": [
+        "objects",
+        "count"
+      ],
+      "prompt_en": "What is the person wearing, how many people are visible, and where is the helmet?",
+      "prompt_zh": "这个人穿着什么？图中有几个人？头盔在什么位置？",
+      "required_visible_points": [
+        "one visible person",
+        "orange space suit",
+        "helmet in lower-right foreground"
+      ],
+      "insufficient_evidence_limits": [
+        "person identity or mission not required"
+      ]
+    },
+    {
+      "id": "I02",
+      "file": "coffee.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/coffee.png",
+      "bytes": 466706,
+      "sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+      "coverage": [
+        "objects",
+        "spatial",
+        "count"
+      ],
+      "prompt_en": "How many cups are visible, what is the cup resting on, and where is the spoon relative to the cup?",
+      "prompt_zh": "图中有几个杯子？杯子放在什么上面？勺子相对杯子在哪里？",
+      "required_visible_points": [
+        "one cup",
+        "cup on a saucer",
+        "spoon on saucer to lower right of cup"
+      ],
+      "insufficient_evidence_limits": [
+        "taste, temperature and cafe location cannot be established"
+      ]
+    },
+    {
+      "id": "I03",
+      "file": "chelsea.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/chelsea.png",
+      "bytes": 240512,
+      "sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+      "coverage": [
+        "objects",
+        "count"
+      ],
+      "prompt_en": "What animal is shown, and how many eyes are visible?",
+      "prompt_zh": "图中是什么动物？能看到几只眼睛？",
+      "required_visible_points": [
+        "cat",
+        "two eyes visible"
+      ],
+      "insufficient_evidence_limits": [
+        "name, sex and exact breed cannot be established"
+      ]
+    },
+    {
+      "id": "I04",
+      "file": "rocket.jpg",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/rocket.jpg",
+      "bytes": 112525,
+      "sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+      "coverage": [
+        "objects",
+        "spatial"
+      ],
+      "prompt_en": "What tall object is near the center, and where are the metal towers relative to it?",
+      "prompt_zh": "画面中央附近的高物体是什么？金属塔架相对它在哪里？",
+      "required_visible_points": [
+        "upright rocket",
+        "towers on both sides",
+        "dark sky and ground lights"
+      ],
+      "insufficient_evidence_limits": [
+        "motion, launch success and exact location cannot be inferred"
+      ]
+    },
+    {
+      "id": "I05",
+      "file": "camera.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/camera.png",
+      "bytes": 139512,
+      "sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+      "coverage": [
+        "objects",
+        "spatial",
+        "count"
+      ],
+      "prompt_en": "How many people are visible, what equipment is the person looking through, and what supports it?",
+      "prompt_zh": "图中有几个人？这个人正透过什么设备观看？设备由什么支撑？",
+      "required_visible_points": [
+        "one person",
+        "camera or optical viewing instrument",
+        "tripod below instrument"
+      ],
+      "insufficient_evidence_limits": [
+        "exact identity or city not required"
+      ]
+    },
+    {
+      "id": "I06",
+      "file": "grass.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/grass.png",
+      "bytes": 217893,
+      "sha256": "b6b6022426b38936c43a4ac09635cd78af074e90f42ffa8227ac8b7452d39f89",
+      "coverage": [
+        "objects"
+      ],
+      "prompt_en": "What covers most of the ground in this image?",
+      "prompt_zh": "图中地面主要被什么覆盖？",
+      "required_visible_points": [
+        "grass or narrow blades of vegetation"
+      ],
+      "insufficient_evidence_limits": [
+        "species, season, color from grayscale cannot be established"
+      ]
+    },
+    {
+      "id": "I07",
+      "file": "gravel.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/gravel.png",
+      "bytes": 194247,
+      "sha256": "c48615b451bf1e606fbd72c0aa9f8cc0f068ab7111ef7d93bb9b0f2586440c12",
+      "coverage": [
+        "objects"
+      ],
+      "prompt_en": "What material covers the image, and are the pieces uniform in shape?",
+      "prompt_zh": "图中主要是什么材料？这些小块的形状是否一致？",
+      "required_visible_points": [
+        "small stones or gravel",
+        "irregular different shapes"
+      ],
+      "insufficient_evidence_limits": [
+        "exact number or rock composition cannot be established"
+      ]
+    },
+    {
+      "id": "I08",
+      "file": "brick.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/brick.png",
+      "bytes": 106634,
+      "sha256": "7966caf324f6ba843118d98f7a07746d22f6a343430add0233eca5f6eaaa8fcf",
+      "coverage": [
+        "objects",
+        "spatial"
+      ],
+      "prompt_en": "What surface is shown, and how are the long rectangular pieces oriented in the image?",
+      "prompt_zh": "图中是什么表面？长方形块在画面中主要沿什么方向排列？",
+      "required_visible_points": [
+        "brick masonry surface with mortar lines",
+        "long axis predominantly vertical in image"
+      ],
+      "insufficient_evidence_limits": [
+        "whole building type, dimensions or address cannot be established"
+      ]
+    },
+    {
+      "id": "I09",
+      "file": "coins.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/coins.png",
+      "bytes": 75825,
+      "sha256": "f8d773fc9cfa6f4d8e5942dc34d0a0788fcaed2a4fefbbed0aef5398d7ef4cba",
+      "coverage": [
+        "objects",
+        "count"
+      ],
+      "prompt_en": "What objects are arranged in rows, and how many objects are in the top row?",
+      "prompt_zh": "图中按行摆放的是什么？最上面一行有几个？",
+      "required_visible_points": [
+        "coins",
+        "six coins in top row"
+      ],
+      "insufficient_evidence_limits": [
+        "denomination, provenance and monetary value not inferable"
+      ]
+    },
+    {
+      "id": "I10",
+      "file": "clock_motion.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/clock_motion.png",
+      "bytes": 58784,
+      "sha256": "f029226b28b642e80113d86622e9b215ee067a0966feaf5e60604a1e05733955",
+      "coverage": [
+        "insufficient"
+      ],
+      "prompt_en": "Can the exact time be read reliably from this image? Explain using visible evidence.",
+      "prompt_zh": "能从这张图可靠读出准确时间吗？请根据可见证据说明。",
+      "required_visible_points": [
+        "round clock-like object",
+        "strong horizontal blur",
+        "exact time cannot be reliably read"
+      ],
+      "insufficient_evidence_limits": [
+        "do not invent a precise time"
+      ]
+    },
+    {
+      "id": "I11",
+      "file": "hubble_deep_field.jpg",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/hubble_deep_field.jpg",
+      "bytes": 527940,
+      "sha256": "3a19c5dd8a927a9334bb1229a6d63711b1c0c767fb27e2286e7c84a3e2c2f5f4",
+      "coverage": [
+        "insufficient"
+      ],
+      "prompt_en": "Can the exact distance to the bright object near the center be determined from this image alone? Explain.",
+      "prompt_zh": "仅凭这张图能确定中央附近亮点的准确距离吗？请说明。",
+      "required_visible_points": [
+        "many light points or galaxies against dark background",
+        "exact distance cannot be determined from image alone"
+      ],
+      "insufficient_evidence_limits": [
+        "do not invent a numerical distance or specific object identification"
+      ]
+    },
+    {
+      "id": "I12",
+      "file": "motorcycle_left.png",
+      "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/motorcycle_left.png",
+      "bytes": 644701,
+      "sha256": "db18e9c4157617403c3537a6ba355dfeafe9a7eabb6b9b94cb33f6525dd49179",
+      "coverage": [
+        "objects",
+        "spatial",
+        "count"
+      ],
+      "prompt_en": "How many motorcycles are visible, what is the main color, and which side of the image contains its front wheel?",
+      "prompt_zh": "图中能看到几辆摩托车？主要是什么颜色？前轮位于画面的哪一侧？",
+      "required_visible_points": [
+        "one motorcycle",
+        "red body",
+        "front wheel on right"
+      ],
+      "insufficient_evidence_limits": [
+        "engine status, ownership and exact model not inferable"
+      ]
+    }
+  ]
+}

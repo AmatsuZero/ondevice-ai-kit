@@ -27,3 +27,6 @@ AGENTS.md
 
 # GitLab Pages 输出目录
 /public/
+
+# Generated opt-in CMP project (scripts/generate-ios-mlx-demo.rb)
+/demo/iosApp/OnDeviceAIDemoMLX.xcodeproj/
