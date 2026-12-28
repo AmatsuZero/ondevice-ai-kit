@@ -1,8 +1,10 @@
 # Android 播放时超分：覆盖与验证记录
 
-2026-12-23 的 [CMP 真机复测](cmp-frame-sr-20261223.md)已在 TECNO KM9 上确认 GLES Spatial 和 Vulkan Spatial 均能实际呈现；CuNNy 在同机 540p/30 实播会超时回退原画。连续帧统计、长时播放和运动画质仍待验证。下文保留 11 月旧渲染路径的数据，并单列当前 SDK 的采集方式。
+**当前状态（2026-12-27）**：Android `kmp-realtime-sr` 已提供 GLES Spatial、Vulkan Spatial 和 GLES CuNNy。12 月 23 日的 [CMP 真机复测](cmp-frame-sr-20261223.md)在 TECNO KM9 确认 GLES Spatial 和 Vulkan Spatial 上屏；同机 540p/30 的 CuNNy 因超时回退原画。持续 30 fps、跨机型和运动画质仍待验证。
 
-[SDK 接入：列出可用模式、切换后端、读取实际呈现](../../kmp-binding/REALTIME-SR.md) · [播放和暂停时切换的实测](realtime-sr-selection-20261121.md)。
+下文保留 2026-11-21 的独立播放器基线，并单列当前 CMP SDK 的采集方式。
+
+[SDK 接入：逐帧超分和实际呈现](../sdk/usage-guide.md) · [播放和暂停时切换的实测](realtime-sr-selection-20261121.md)。
 
 [KM9 固定刷新率：直出、EGL 原画和 Spatial 的实际呈现](android-motion-cadence-km9-20261121.md) · [在手机上观看运动 A/B](android-motion-pairs-km9-20261121.md)。
 
@@ -146,7 +148,7 @@ APK 位于 `demo/androidApp/build/outputs/apk/debug/` 和 `demo/androidApp/build
 
 入口新增后，22 个主机用例通过；用留存的 API 36 报告复核，四场 A/B/B/A 和一场自动模式均完成解码，但因缺少显示计时，短测仍判为 `unverified`。在主机上用错误包名的真实 APK 测试，两个驱动均在首次 ADB 操作前拒绝。
 
-上述历史短测使用 GLES 3.1 CuNNy 2× 增强，来不及时回退同帧原画；Google 是独立的可选能力探测，未参与该组成绩。KM9 的 1080p 与 540p 短测未通过实时增强门槛，30 分钟测试未启动。当前 SDK 包含 Vulkan Spatial，复测请使用上方的 `short-sdk`。iOS 路径见 [iOS Demo 交接说明](ios-realtime-sr-demo-handoff.md)。
+上述历史短测使用 GLES 3.1 CuNNy 2× 增强，来不及则回退同帧原画。Google 是单独的能力探测。KM9 的 1080p 与 540p 短测未通过实时增强门槛，30 分钟测试未启动。当前 SDK 已包含 Vulkan Spatial，同片复测使用上方的 `short-sdk`。iOS 路径见 [iOS Demo 交接说明](ios-realtime-sr-demo-handoff.md)。
 
 ## 像素有没有算对
 

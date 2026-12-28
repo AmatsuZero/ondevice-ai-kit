@@ -1,3 +1,13 @@
+## 当前能力状态（2026-12-28）
+
+| 能力 | 已完成 | 下一步 |
+| --- | --- | --- |
+| Android 播放时超分 | `kmp-realtime-sr` 已提供 GLES Spatial、Vulkan Spatial 和 GLES CuNNy，CMP 已接入。TECNO KM9 确认 GLES Spatial 与 Vulkan 上屏。 | 补 Android 同片同机的按时增强率、长时播放和画质证据。KM9 的 CuNNy 540p/30 会超时回退原画。 |
+| 文件变声 | 双端 `kmp-voice-effects` 的 `VoiceEffectsClient` 已提供原声、升调、降调的文件处理。 | 根据独立接入需求补充预设。 |
+| 本机实时变声与同网对讲 | CMP 提供文件变声、本机实时耳返和同网对讲入口。双端 DSP 耳返已有实现，OpenVoice 流式音色已有对讲机双机记录。 | 公开 `VoiceEffectsClient` 仍为文件接口；根据跨 App 接入需求确定流式 PCM 的公开接口和验收范围。 |
+
+证据：[Android 实际上屏与回退](validation/cmp-frame-sr-20261223.md) · [实时变声](validation/realtime-voice-effects.md) · [同网对讲](validation/wifi-walkie-talkie.md)。
+
 ## W6 视频理解（2026-11-28）
 
 W6 已完成统一 iOS Demo 的视频问答实验交付。WeMM-Video-2B 按需启用，普通构建默认关闭。iPhone 16 Pro Max 已通过六项页面用例，完成连续六次短答、五分钟影片测试、无线离页取消复验和电池供电下的整机采集。通用视频理解的产品验收仍开放，待确定问答质量和资源门槛，并完成独立人工复评。[W6 专项状态](roadmap/W6-video-understanding.md) · [真机与质量验收记录](HANDOFF-W6-F08-NEXT-2026-11-17.md)

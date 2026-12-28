@@ -9,7 +9,7 @@
 | iPhone 16 Pro Max，iOS 27.3 | 原画、Spatial (Metal)、CuNNy、VideoToolbox | 四种选择各采到同名的呈现回执 |
 | TECNO KM9，Android 15 | 原画、Spatial (OpenGL ES)、CuNNy；Vulkan 可见且禁用 | 原画与 Spatial 各采到同名回执。选 CuNNy 后两次采样均为原画，页面提示已回退 |
 
-两端无片源和播放中均显示四个禁用按钮；暂停后再选模式。检查对象是按钮节点本身。Android 暂无 Vulkan 逐帧实现。iOS 的 CuNNy 和 VideoToolbox 由 Demo 以 Swift 后端注册到 `FrameSRClient`，不代表 KMP 制品内已含这两个逐帧实现。
+这张表对应较早的 `f282d6b2` 构建。两端无片源和播放中均显示禁用按钮，暂停后可按设备能力选择。该构建的 Android Vulkan 尚未接入，iOS CuNNy 和 VideoToolbox 仍由 Demo 的 Swift 后端提供。后续 `12b1af30` 与 `eba36480` 已分别把这些后端接入 KMP SDK。见下方 Android Vulkan 真机记录及 [iOS SDK 真机记录](ios-videotoolbox-realtime-sr-20261223.md)。
 
 - Android：`RealtimePlaybackSession.rendererEvent` 只接受正显示时间，匹配 EGL 帧 ID、源帧及当前代次，再更新呈现状态。`SrRenderer` 未取得可用增强纹理时绘制该帧的 `slot.source`。
 - iOS：`PlaybackEnhancementMetalRenderer` 用 `addPresentedHandler` 检查当前代次和单调递增的 `presentedTime`。系统原画路径无回执时不能推定已确认原画。
