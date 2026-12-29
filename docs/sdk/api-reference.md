@@ -352,6 +352,8 @@ data class FrameSRStatus(
 - `suspend fun generateVideo(request: MultimodalVideoRequest, preference: BackendPreference = BackendPreference.Auto, onUpdate: ((MultimodalTextUpdate) -> Unit)? = null): MultimodalGenerationResult`
 - `override suspend fun close()`
 
+iOS 单图的可选 MLX 后端 ID 为 `mlx.smolvlm2-500m`。使用 `BackendPreference.Explicit` 选定该后端，以 `isAvailable()` 检查、`listBackends()` 读取已注册后端的状态。MLX 适配器的 `runtimeLoadState()` 是单独的组件加载诊断，不触发加载。宿主退出时先取消并等待生成 Job，再调用 `close()`。见 [构建与接入](../validation/ios-kmp-mlx-release-integration.md)。
+
 ### 7.2 `io.ondeviceai.kmp.identity`
 - `enum class IdentityCalibrationState { UNVERIFIED, CALIBRATED }`
 - `enum class IdentityVerificationOutcome { MATCH, NON_MATCH, INSUFFICIENT_QUALITY }`
