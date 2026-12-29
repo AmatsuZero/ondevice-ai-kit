@@ -49,3 +49,5 @@ make check-ios-mlx-app IOS_APP_ARTIFACT=path/to/Mlx.xcarchive \
 - 在产物副本上确认预检会拒绝：基础模式混入 MLX、宿主版本错误、framework plist 与 Mach-O 不一致、缺失或被改动的 Metal shader、误带模型权重、路径越界的 IPA。独立夹具还分别完成了从仓库模板生成的无签名 Release 归档，基础工程在生成时没有 Runtime 目录。
 - iOS 模拟器通过 fake C ABI 回归：旧系统门控不尝试加载，空启动句柄不污染重试，取消后收到终态且释放一次，重试成功，Flow 收到首段和唯一完成事件。该测试已加入现有 iOS Native CI，无需模型或真实 MLX。Swift 组件两份 Release 切片通过五符号导出检查；C 头通过 clang 语法检查。
 - 待验证：正式候选在最低系统真机的后台／前台、推理与取消，以及正式发行签名、IPA 导出和 Apple Validate App。本次未安装、未上传、未提交审核，也未改宿主的最低版本。之前原型在新系统设备上的证据见[独立消费验收](ios-kmp-optional-mlx-consumer-20261229.md)。
+
+后续已在当前 USB 真机完成真实 MLX Flow、首段取消后重试及前后台恢复；最低版本实机与 Apple 服务端仍待验。见[独立消费者真机试点](ios-kmp-mlx-consumer-pilot-20261229.md)。
