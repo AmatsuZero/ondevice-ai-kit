@@ -384,6 +384,7 @@ suspend fun transformVoice(context: OnDeviceAIContext, inputWavPath: String, out
 - Android 可在显式构建中通过 `-PenableLiteRtLm=true` 注册 LiteRT-LM 多模态适配器，通过 `-PenableOpenCvIdentity=true` 注册 OpenCV 身份适配器；默认构建不包含这些重型依赖。
 - OpenCV 身份适配器强制保持 `UNVERIFIED`，即使模型已安装并通过适配器注册，也只展示诊断状态，不输出核验结论。
 - iOS 默认 CMP 同样注入空 provider；Apple MLX 与 Apple OpenCV 继续作为独立 SwiftPM 扩展，不隐式进入默认构建。
+- iOS KMP 单图：源码构建显式设置 `-PenableMlxPlugin=true`，由 iOS source set 依赖适配模块、创建 `MlxMultimodalBackend` 并传给 `MultimodalClient`。启用版示例的宿主和运行时均以 iOS 18.0 构建；在 Xcode 仅嵌入并签名运行时，签名前复制资源，模型目录另行导入。默认 iOS 15.1 包不编入适配模块、不带运行时和资源。详见 [KMP MLX 接入与验证](../validation/ios-kmp-mlx-release-integration.md)。
 - 视频理解默认页面存在但未注册后端；历史 WeMM 实验与 CMP 的统一 `MultimodalClient` 页面分别记录，不把实验包当作默认能力。
 
 ### 5.8 能力可用性检查（`isAvailable`）

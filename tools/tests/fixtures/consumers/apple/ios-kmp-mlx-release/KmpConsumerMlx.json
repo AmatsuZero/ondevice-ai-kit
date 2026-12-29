@@ -1,0 +1,54 @@
+{
+  "name": "KmpConsumerMlx",
+  "targets": {
+    "KmpConsumerMlx": {
+      "type": "application",
+      "platform": "iOS",
+      "deploymentTarget": "18.0",
+      "sources": [
+        "Sources"
+      ],
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "io.ondeviceai.kmpconsumer.mlx",
+          "GENERATE_INFOPLIST_FILE": "YES",
+          "SWIFT_VERSION": "5.0",
+          "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
+          "INFOPLIST_KEY_CFBundleDisplayName": "SDK MLX Opt In",
+          "ENABLE_DEBUG_DYLIB": "NO",
+          "ODAI_MLX_RUNTIME_PACKAGE": "$(SRCROOT)/Runtime"
+        }
+      },
+      "dependencies": [
+        {
+          "framework": "Runtime/ODAIKitMLXRuntime.xcframework",
+          "embed": true,
+          "link": false,
+          "codeSign": true
+        }
+      ],
+      "postBuildScripts": [
+        {
+          "name": "Verify and embed MLX resources",
+          "showEnvVars": false,
+          "basedOnDependencyAnalysis": false,
+          "script": "set -eu\nexec /usr/bin/python3 \"${ODAI_MLX_RESOURCE_TOOL:?}\" copy-resources --package \"${ODAI_MLX_RUNTIME_PACKAGE:?}\" --platform \"$PLATFORM_NAME\" --destination \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"",
+          "inputFiles": [
+            "$(ODAI_MLX_RESOURCE_TOOL)",
+            "$(ODAI_MLX_RUNTIME_PACKAGE)/receipt.json",
+            "$(ODAI_MLX_RUNTIME_PACKAGE)/Resources/$(PLATFORM_NAME)/OnDeviceAIKitAppleMLX_ODAIKitAppleMLXVLM.bundle",
+            "$(ODAI_MLX_RUNTIME_PACKAGE)/Resources/$(PLATFORM_NAME)/mlx-swift_Cmlx.bundle",
+            "$(ODAI_MLX_RUNTIME_PACKAGE)/Resources/$(PLATFORM_NAME)/swift-crypto_Crypto.bundle",
+            "$(ODAI_MLX_RUNTIME_PACKAGE)/Resources/$(PLATFORM_NAME)/swift-transformers_Hub.bundle"
+          ],
+          "outputFiles": [
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/OnDeviceAIKitAppleMLX_ODAIKitAppleMLXVLM.bundle",
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/mlx-swift_Cmlx.bundle",
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/swift-crypto_Crypto.bundle",
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/swift-transformers_Hub.bundle"
+          ]
+        }
+      ]
+    }
+  }
+}

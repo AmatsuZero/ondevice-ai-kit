@@ -1,0 +1,20 @@
+name: ODAIKitMLXRuntime
+packages:
+  AppleMLX:
+    path: ../apple-mlx
+targets:
+  ODAIKitMLXRuntime:
+    type: framework
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - Bridge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.ondeviceai.sdk.mlxruntime
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        EXPORTED_SYMBOLS_FILE: "$(SRCROOT)/Exports.txt"
+    dependencies:
+      - package: AppleMLX
+        product: ODAIKitAppleMLXVLM

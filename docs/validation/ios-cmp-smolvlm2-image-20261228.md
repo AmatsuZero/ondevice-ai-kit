@@ -12,6 +12,8 @@
 
 所核对的 HuggingSnap [Swift 源码](https://github.com/huggingface/HuggingSnap/blob/88aafba3354775ffac174bc44535f8908b8a679a/HuggingSnap/Views/VLMEvaluator.swift) 使用远端配置指定 `HuggingFaceTB/SmolVLM2-500M-Video-Instruct-mlx`。Hub 元数据回读表明，它和本工程 `mlx-community/SmolVLM2-500M-Video-Instruct-mlx` 的固定修订均为 `fa57db46815177fbdfd65cc85a2b3416a8332268`，`model.safetensors` 摘要均为 `a9839c8f79ecc93e54a00dc73cc0e68ba477debcd065d50c1c289fbb1075f981`。这次上游同一性检查只比对元数据；本轮本机资产的实际校验见后文。该 HuggingSnap 配置 temperature 为 0.7、top-p 为 0.9，应用的生成上限为 400 tokens；本工程 MLX 后端使用 temperature 0，输出上限来自 KMP 请求。本轮用同图同题保留两端首答，之后在 CMP 隔离诊断中验证部分参数的影响。
 
+> 本页记录独立 CMP 测试包的真机对照。业务方接入 KMP SDK、配置 iOS 构建变体与检查签名成品，见 [KMP SDK 可选 MLX 接入](ios-kmp-mlx-release-integration.md)。该接入不改变默认 Demo。
+
 ## 可选 iOS Demo 构建
 
 先按仓库通常方式构建 Apple CBridge 与对应架构的 `ODAIKitDemo` framework，再执行：

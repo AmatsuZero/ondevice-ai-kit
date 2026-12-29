@@ -13,11 +13,15 @@ SHERPA_REPO ?=
 SHERPA_GRADLE_ARG = $(if $(SHERPA_REPO),-PsherpaMavenRepo=$(SHERPA_REPO),)
 MODULES = $(shell tr '\n' ' ' < tools/ci-pure-tests.txt)
 CENTRAL_STAGING_DIR ?= build/public-maven-staging
+IOS_APP_ARTIFACT ?=
+IOS_MLX_MODE ?= without-mlx
+IOS_MINIMUM_OS ?= 15.1
+IOS_MLX_RUNTIME_PACKAGE ?=
 # Kotlin：清单每行是 ":模块名"，拼成 :android:模块:testDebugUnitTest 参数列表。
 KOTLIN_TASKS = $(shell sed 's|^|:android|; s|$$|:testDebugUnitTest|' tools/ci-kotlin-modules.txt | tr '\n' ' ')
 export PYTHONPATH := .:tools:tools/tests
 
-.PHONY: help test-offline test-kotlin lint-python lint-swift lint-kotlin check-copyright check-public-mirror check-central-artifacts docs
+.PHONY: help test-offline test-kotlin lint-python lint-swift lint-kotlin check-copyright check-public-mirror check-central-artifacts check-ios-mlx-app docs
 
 help:
 	@echo "目标："
@@ -29,6 +33,7 @@ help:
 	@echo "  check-copyright  校验全部 SDK 源码版权头（Kotlin / Swift / C / H）"
 	@echo "  check-public-mirror 检查公开镜像中的内部域名与私网 IPv4"
 	@echo "  check-central-artifacts 校验 staged Maven Central 产物完整性与 .asc 签名（CENTRAL_STAGING_DIR 可覆盖）"
+	@echo "  check-ios-mlx-app 核对签名 iOS 成品；需要 IOS_APP_ARTIFACT，默认不含 MLX"
 	@echo "  docs             校验 Kotlin 版权头并生成 KMP SDK Dokka HTML API 文档"
 
 # 离线测试子集由 tools/ci-pure-tests.txt 维护，CI 不再重复长串。
@@ -58,6 +63,11 @@ check-public-mirror:
 
 check-central-artifacts:
 	$(PYTHON) tools/central_artifact_check.py "$(CENTRAL_STAGING_DIR)" --require-signature
+
+# 供消费方的 macOS Archive / Export CI 调用；本 SDK CI 无发行签名。
+check-ios-mlx-app:
+	@test -n "$(IOS_APP_ARTIFACT)" || { echo "Set IOS_APP_ARTIFACT to a signed .app, .xcarchive or .ipa" >&2; exit 2; }
+	$(PYTHON) tools/verify_kmp_mlx_app.py "$(IOS_APP_ARTIFACT)" --mode "$(IOS_MLX_MODE)" --minimum-os "$(IOS_MINIMUM_OS)" $(if $(IOS_MLX_RUNTIME_PACKAGE),--runtime-package "$(IOS_MLX_RUNTIME_PACKAGE)")
 
 docs:
 	$(GRADLE) spotlessCheck :dokkaGenerate --no-daemon --console=plain

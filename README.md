@@ -111,6 +111,7 @@ try {
   - `kmp/multimodal-litertlm`（`:kmp:kmp-multimodal-litertlm`，需 `-PlitertlmMavenRepo` 或 `-PenableLiteRtLmPlugin=true`）— 封装 `native/android/backend-litertlm`
   - `kmp/identity-opencv`（`:kmp:kmp-identity-opencv`，CMP 使用 `-PenableOpenCvIdentity=true`，也可用 `-PopencvMavenRepo` 或 `-PenableOpenCvIdentityPlugin=true`）— 封装 `native/android/backend-opencv-identity`（强制 `UNVERIFIED` 安全边界）
   - `native/apple-mlx/`（`ODAIKitAppleMLXVLM`，arm64 iOS 18+ SwiftPM 可选扩展，不静态内嵌至 iOS 15+ `.klib`）— 见 [MLXVLM 验证](docs/validation/apple-mlxvlm-backend.md)
+  - iOS KMP 单图可选 MLX：基础构建保留 iOS 15.1 且不含 MLX，独立启用版以 iOS 18.0 构建。见 [接入与签名成品预检](docs/validation/ios-kmp-mlx-release-integration.md)；最低版本真机与 Apple Validate App 待验。
   - `native/apple-opencv/`（`ODAIKitOpenCVIdentity`，依赖预置 `Vendor/opencv2.xcframework` 的独立 SwiftPM 扩展）
   - 历史 WeMM 视频理解实验与验收记录 — 见 [时序覆盖说明](docs/validation/w6-video-temporal-coverage-20261127.md) 与 [夹具说明](demo/iosApp/UITests/Fixtures/WeMM/README.md)。现行 CMP 视频理解入口统一使用 `MultimodalClient`，默认未注册后端。
 
