@@ -87,7 +87,10 @@ echo "=== 2) 构建 Apple CBridge iphonesimulator 静态库（供 :kmp:kmp-* cin
 timeout 300 bash scripts/build-kmp-apple-cbridge.sh --simulator-only
 
 echo "=== 3) KMP iOS Native 测试（kmp/* 核心模块 + demo/shared）==="
+# 测试用 fake C ABI，无需 MLX framework、模型或发行签名。默认构建仍不纳入适配模块。
 timeout 900 python3 scripts/gradle-local.py \
+  -PenableMlxPlugin=true \
+  :kmp:kmp-multimodal-mlx:iosSimulatorArm64Test \
   :kmp:kmp-core:iosSimulatorArm64Test \
   :kmp:kmp-video:iosSimulatorArm64Test \
   :kmp:kmp-realtime-sr:iosSimulatorArm64Test \

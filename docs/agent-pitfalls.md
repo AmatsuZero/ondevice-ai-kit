@@ -1,3 +1,19 @@
+## CMP 默认 iOS 包：MLX 部署目标与运行时可用性
+
+默认 App 的部署目标是 iOS 15.1，现有 `native/apple-mlx` Swift package 声明 iOS 18，锁定的 `mlx-swift` 与 `mlx-swift-lm` 也声明 iOS 17。Xcode 27.3 的最小复现中，App 直接导入一个 iOS 18 的 Swift package，即使全部调用均在 `if #available(iOS 18, *)` 内，iOS 15.1 的宿主仍在编译 `import` 时被拒绝；同一源码把宿主目标设为 iOS 18 后通过。原始日志：`artifacts/default-single-image-20261229/ios-swiftpm-floor-probe/floor-{151,18}.log`。
+
+同目录的 `DelayedProbe` 把 iOS 18 测试依赖放进随包嵌入的 framework，宿主不链接该 framework。iOS 27.3 模拟器中，模拟旧系统分支返回 false 且未加载，正常分支首次加载后调用成功。核对 `delayed-device-load-commands.log`，设备版宿主的最低版本仍为 15.1，组件为 18.0。接正式后端仍须验证实际 MLX 依赖及资源、签名包在旧系统安装与冷启动、新系统实际推理；模拟旧系统分支不能替代旧系统实测。接 `MultimodalClient.isAvailable` 时应区分系统过旧与缺模型。
+
+真实 MLX 探针进一步发现，Xcode 只嵌入不链接该动态 framework 时，App 不自动获得其 SwiftPM 资源 bundle。将固定依赖图生成的 bundle 显式放到 App 资源目录并核对签名成品后，iOS 27.3.1 真机能够加载组件、读取固定 manifest，并执行一次真实单图推理。记录见[随包加载探针](validation/ios-cmp-optional-mlx-loading-20261229.md)。仍须在 iOS 18 以下设备验证安装和冷启动。
+
+## KMP 外部消费者：MLX 资源 bundle 的成品校验（2026-12-29）
+
+尝试用 XcodeGen 的 `sources` 直接列入编译生成的四个 SwiftPM `.bundle` 目录，独立宿主构建表面通过，实际 `ProcessInfoPlistFile` 把 MLX 资源 bundle 的 `Info.plist` 当成 App 输入，造成实包最低版本为 18.0，尽管宿主部署设置及二进制仍为 15.1。保留首错，与 `Embed Only` 框架处理分开定位。有效恢复是检查资源目录不被扫入源码，并在签名前将四个 bundle 作为完整目录复制；对签名成品核对 plist、Mach-O、资源字节与签名。另：Xcode 创建 XCFramework 时检测到 Swift Modules 但无 `.swiftinterface` 会拒绝；对仅用版本化 C ABI、不会被宿主 import 的运行时副本，不携带 Swift Modules / Headers，保留原构建 framework，验证副本可执行文件字节与原件一致。详见[独立消费验收](validation/ios-kmp-optional-mlx-consumer-20261229.md)。
+
+## KMP 可选 MLX：Release 才能证明动态 ABI 导出（2026-12-29）
+
+独立 `ODAIKitMLXRuntime` 的 device/simulator Release 编译均成功，但组包的 `nm -gU` 检查发现五个 `_v1` 导出全缺，Debug 可用不能代表 Release。桥接函数原来只有模块内部可见性；改成 public 的 `@_cdecl` 入口后重新构建，两切片的导出均恰好等于白名单。先前 Debug 产物还有绝对 `PackageFrameworks` runpath；按现有标准设置重新构建 Release 后，成品只保留 `/usr/lib/swift` 和 `@executable_path/Frameworks`，未改写 Mach-O 或 plist。首错及复核：`artifacts/sdk-optional-mlx-hardening-20261229/runtime-release-build{,-r2}.log`。以签名后的成品复查导出和 Swift 兼容库；这些检查不代替最低系统真机或 Apple Validate App。
+
 ## HuggingSnap 界面文字与原始词元（2026-12-28）
 
 I02 界面首答以 `There` 开头，直接编码为 2122，在公开旧版的首步 top-p 候选集外。公开诊断的 60 条解码结果都带前导空格，官方 12 条无障碍文本均不带。将 ` There` 编为 1385 后，同一输入下第一步入选，整个咖啡答复的 39 个词元也都入选。公开页面经 Markdown 再取无障碍标签，未查明哪一步改变了空格。保留 UI 原文，先用已知输出 ID 做对照，分别核对有无空格的编码，再判断候选路径是否可行。只凭屏幕文本不能识别历史 token、种子或私有配置。见[单图验收](validation/ios-cmp-smolvlm2-image-20261228.md#官方首答能否由公开采样流程生成)和忽略目录 `artifacts/single-image-acceptance-20261228/official-repeat/coffee.json`。
