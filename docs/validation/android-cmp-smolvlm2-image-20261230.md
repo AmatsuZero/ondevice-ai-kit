@@ -35,6 +35,19 @@ CPU-only Debug 包在取消后重试，进程和界面仍在前台，但约 150 
 
 > The image depicts a black and white cat enjoying a meal. The cat is standing on a paved surface, which appears to be a road or a sidewalk, and
 
+## Pixel 9 Pro XL 真机复验
+
+Pixel 9 Pro XL / Android 16 / API 36 使用与 KM9 字节相同的优化验收 APK（SHA-256 `c7c162c2395b898cd57d3780319b9f93f32ad38246652c28c2f237a167c8a0a0`）。传入设备的模型 ZIP、N01 图片均重算 SHA-256 并与 KM9 的冻结输入核对；在 App 中实际走系统导入和选图。两台设备的设置相同：`Describe this image.`、8 个 CPU 线程、32 token 上限，CPU/Vulkan 的四组终态原答逐字一致。
+
+| Pixel 实际后端 | 从原生视觉就绪到第二次视觉编码返回 | 界面行为 |
+| --- | ---: | --- |
+| `smolvlm2.android.cpu` | 6.023 s | 生成中取消并命中原生检查点；同进程重试出答，轮询观察到累计文本 |
+| `smolvlm2.android.vulkan` | 14.291 s | 绑定 `Vulkan0`，两次视觉编码后出答；普通 UI 轮询未采到中间文本 |
+
+Vulkan 另做一轮取消与重试：原生确认 `Vulkan0`，点击取消后命中 `cancelled at native checkpoint`，页面恢复生成且没有留下答案。同一进程用原输入重试，完成两次视觉编码并显示 `smolvlm2.android.vulkan`，最终答案与前一轮一致。该次录屏的结果区域三帧确认，取消按钮仍可见时文本已从首字逐段增长，完成后才显示实际后端。
+
+表中时间是两条原生日志之间的时差，包含两次编码之间的处理，不是整请求、首字或 GPU 内核计时；每种后端仅取一轮。KM9 的相同日志口径为 CPU 14.067 s / Vulkan 61.304 s。这张图上两台设备均可优先选 CPU，宿主仍可按自己的设备策略选择 Vulkan。结果不能用来外推其他机型、输入或模型准确率。
+
 ## 复跑与原始证据
 
-模型 ZIP 格式和选装参数见 [Module.md](../../kmp/multimodal-smolvlm2/Module.md)。本机忽略目录 `artifacts/android-smolvlm2-cmp/` 保留 Gradle 参数、包检查和哈希、设备输入哈希、UI 状态和原生阶段日志。优化包的真实终态见 `cmp-native-release-result.json`，对应原生日志 `cmp-native-release-native.log`、界面快照 `ui/cmp-native-release-*.xml` 和复跑入口 `run-release-ui.py`。只在 KM9 验证单图链路；应用级 UI 观察不作为性能测量。本轮未覆盖其他 Android 机型、线上签名包或模型准确率对比。
+模型 ZIP 格式和选装参数见 [Module.md](../../kmp/multimodal-smolvlm2/Module.md)。本机忽略目录 `artifacts/android-smolvlm2-cmp/` 保留 Gradle 参数、包检查和哈希、设备输入哈希、UI 状态和原生阶段日志。优化包的真实终态见 `cmp-native-release-result.json`，对应原生日志 `cmp-native-release-native.log`、界面快照 `ui/cmp-native-release-*.xml` 和复跑入口 `run-release-ui.py`。Pixel 的原始结果及日志见同目录 `pixel-9-pro-xl/nodai-pixel35-{result.json,native.log}`、`pixel-9-pro-xl/pixel-vulkan-lifecycle-{result.json,native.log}`，另有裁剪后的三帧及脱敏证据包可从 Wiki「图像理解与问答」下载。只核验了 KM9 和 Pixel 的单图链路；未覆盖线上签名包或多图准确率。
