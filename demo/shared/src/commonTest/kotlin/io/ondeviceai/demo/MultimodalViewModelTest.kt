@@ -5,12 +5,14 @@
 
 package io.ondeviceai.demo
 
+import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
 import io.ondeviceai.kmp.core.CapabilityProviderKind
 import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.multimodal.MultimodalBackendProvider
 import io.ondeviceai.kmp.multimodal.MultimodalClient
+import io.ondeviceai.kmp.multimodal.MultimodalGenerationEvent
 import io.ondeviceai.kmp.multimodal.MultimodalImageRequest
 import io.ondeviceai.kmp.multimodal.MultimodalModelIdentity
 import io.ondeviceai.kmp.multimodal.MultimodalTextPayload
@@ -210,6 +212,109 @@ class MultimodalViewModelTest {
         advanceUntilIdle()
         assertEquals(1, released)
         assertEquals(MultimodalPhase.CANCELLED, vm.state.phase)
+        vm.close()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun explicitUnavailableBackendIsBlockedWithItsOwnReason() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val cpu = FakeBackend(backendId = "smolvlm2.cpu", status = CapabilityStatus.AVAILABLE)
+        val vulkan = FakeBackend(
+            backendId = "smolvlm2.vulkan",
+            status = CapabilityStatus.UNAVAILABLE,
+            reason = UnavailableReason.BACKEND_NOT_LINKED,
+        )
+        val vm = MultimodalViewModel(
+            client = MultimodalClient(listOf(cpu, vulkan)),
+            resolveInputPath = { "/tmp/image.png" },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+            initialBackendId = "smolvlm2.vulkan",
+        )
+        assertTrue(vm.showBackendPicker)
+        assertEquals(BackendPreference.Explicit("smolvlm2.vulkan"), vm.state.preference)
+        vm.refreshBackends()
+        advanceUntilIdle()
+        assertEquals(2, vm.state.backends.size)
+        assertFalse(vm.state.available)
+        assertEquals(UnavailableReason.BACKEND_NOT_LINKED.name, vm.state.queryFailure?.detail)
+        vm.selectImage("img-1", "image.png")
+        assertFalse(vm.state.canGenerate)
+        vm.generate()
+        advanceUntilIdle()
+        assertEquals(MultimodalPhase.FAILED, vm.state.phase)
+        assertEquals(null, vm.state.outputText)
+        vm.selectBackend("smolvlm2.cpu")
+        advanceUntilIdle()
+        assertTrue(vm.state.available)
+        vm.generate()
+        advanceUntilIdle()
+        assertEquals(MultimodalPhase.SUCCEEDED, vm.state.phase)
+        assertEquals("image:smolvlm2.cpu", vm.state.outputText)
+        vm.close()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun explicitBackendStreamsCumulativeUpdatesBeforeCompletedUsingGatedFake() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val firstUpdate = CompletableDeferred<Unit>()
+        val secondUpdate = CompletableDeferred<Unit>()
+        val completed = CompletableDeferred<Unit>()
+        var generations = 0
+        val backend = object : MultimodalBackendProvider {
+            override val backendId = "smolvlm2.cpu"
+            override val engineFamily = "smolvlm2"
+            override val kind = CapabilityProviderKind.MODEL
+            override suspend fun availability() = CapabilityBackendInfo(
+                backendId = backendId,
+                engineFamily = engineFamily,
+                kind = kind,
+                status = CapabilityStatus.AVAILABLE,
+                requiresModelAssets = true,
+            )
+            override suspend fun generateImage(
+                request: MultimodalImageRequest,
+                onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+            ): MultimodalTextPayload {
+                generations++
+                onUpdate?.invoke(MultimodalTextUpdate(0, "a"))
+                firstUpdate.complete(Unit)
+                secondUpdate.await()
+                onUpdate?.invoke(MultimodalTextUpdate(1, "ab"))
+                completed.await()
+                return MultimodalTextPayload("abc", MultimodalModelIdentity("smolvlm2", "r1", "rt1"))
+            }
+            override suspend fun close() = Unit
+        }
+        val vm = MultimodalViewModel(
+            client = MultimodalClient(listOf(backend)),
+            resolveInputPath = { "/tmp/image.png" },
+            mainDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+            initialBackendId = "smolvlm2.cpu",
+        )
+        vm.refreshBackends()
+        advanceUntilIdle()
+        assertTrue(vm.state.available)
+        vm.selectImage("img-1", "image.png")
+        assertTrue(vm.state.canGenerate)
+        vm.generate()
+        firstUpdate.await()
+        advanceUntilIdle()
+        assertEquals("a", vm.state.outputText)
+        assertEquals(MultimodalPhase.RUNNING, vm.state.phase)
+        secondUpdate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("ab", vm.state.outputText)
+        assertEquals(MultimodalPhase.RUNNING, vm.state.phase)
+        completed.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(MultimodalPhase.SUCCEEDED, vm.state.phase)
+        assertEquals("abc", vm.state.outputText)
+        assertEquals("smolvlm2.cpu", vm.state.actualBackendId)
+        assertEquals(1, generations)
         vm.close()
         advanceUntilIdle()
     }

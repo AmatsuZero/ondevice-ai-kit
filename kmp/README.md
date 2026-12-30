@@ -79,6 +79,7 @@ val modelRes = videoClient.process(
 | --- | --- | --- |
 | `:kmp:kmp-speech-sherpa` (`kmp/speech-sherpa`) | `-PenableSherpaPlugin=true` 或 `-PsherpaMavenRepo=<dir>` | 封装 `native/android/backend-sherpa-asr`（`sherpa.onnx.whisper`） |
 | `:kmp:kmp-multimodal-litertlm` (`kmp/multimodal-litertlm`) | `-PenableLiteRtLmPlugin=true` 或 `-PlitertlmMavenRepo=<dir>` | 封装 `native/android/backend-litertlm`（`litertlm.android`） |
+| `:kmp:kmp-multimodal-smolvlm2` ([本地源码接入](multimodal-smolvlm2/Module.md)) | `-PenableAndroidSmolVlm2Plugin=true` | 图像及短视频问答，宿主选择 `smolvlm2.android.cpu` 或选编的 `smolvlm2.android.vulkan`；未发布 Maven 坐标 |
 | `:kmp:kmp-identity-opencv` (`kmp/identity-opencv`) | `-PenableOpenCvIdentityPlugin=true` 或 `-PopencvMavenRepo=<dir>` | 封装 `native/android/backend-opencv-identity`（强制 `UNVERIFIED` 安全边界） |
 
 Apple 端 `native/apple-mlx`（iOS 18+ SwiftPM）与 `native/apple-opencv`（需预置 `Vendor/opencv2.xcframework`）作为独立 SwiftPM 扩展保留，供宿主按需集成，不强行静态内嵌至 iOS 15+ `.klib`。

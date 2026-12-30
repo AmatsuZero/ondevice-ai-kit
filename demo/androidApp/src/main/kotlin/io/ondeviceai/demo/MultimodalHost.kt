@@ -23,6 +23,7 @@ class MultimodalHost(
     private val capabilityId: DemoCapabilityId = DemoCapabilityId.IMAGE_UNDERSTANDING,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val initialBackendId: String? = null,
 ) : MultimodalVideoDemoActions, MultimodalModelSetupDemoActions {
     override val supportsModelSetup get() = modelSetup != null
     override val modelSetupBusy get() = modelSetup?.modelSetupBusy == true
@@ -39,6 +40,7 @@ class MultimodalHost(
     init {
         model = MultimodalViewModel(
             client = client,
+            initialBackendId = initialBackendId,
             resolveInputPath = { reference -> (storeByRef[reference] ?: selectedStore).filePath(reference) },
             capabilityId = capabilityId,
             supportsVideo = supportsVideoInput,
@@ -165,6 +167,7 @@ class MultimodalHost(
     fun close() {
         if (closed) return
         closed = true
+        closeModelSetup()
         pickerGeneration++
         pendingPicker = null
         imports.toList().forEach(Job::cancel)

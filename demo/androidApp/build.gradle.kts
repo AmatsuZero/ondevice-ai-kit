@@ -1,6 +1,10 @@
 plugins { alias(libs.plugins.android.application);alias(libs.plugins.kotlin.compose) }
 val enableGoogleSr = providers.gradleProperty("enableGoogleSr").orNull == "true"
 val enableLiteRtLm = providers.gradleProperty("enableLiteRtLm").orNull == "true"
+val enableSmolVlm2 = providers.gradleProperty("enableAndroidSmolVlm2Plugin").orNull == "true"
+check(!(enableLiteRtLm && enableSmolVlm2)) {
+    "enableLiteRtLm and enableAndroidSmolVlm2Plugin cannot be enabled at the same time"
+}
 val enableLiteRtSr = providers.gradleProperty("enableLiteRtSr").getOrElse("true") == "true"
 val enableOpenCvIdentity = providers.gradleProperty("enableOpenCvIdentity").orNull == "true"
 val enableSherpaAsr = providers.gradleProperty("enableSherpaAsr").orNull == "true"
@@ -54,7 +58,12 @@ android {
  externalNativeBuild { cmake {
   path = file("CMakeLists.txt"); version = "3.22.1"
  } }
- defaultConfig {applicationId=providers.gradleProperty("walkiePreviewApplicationId").orNull?.takeIf{it.isNotBlank()}?:"io.ondeviceai.demo";minSdk=26;targetSdk=36;versionCode=1;versionName="0.1.0";testInstrumentationRunner=providers.gradleProperty("odaiTestRunner").orNull?:"io.ondeviceai.demo.TtsProbeInstrumentation";buildConfigField("String","ODAI_SDK_COMMIT","\""+(providers.gradleProperty("sdkCommit").orNull?:"working-tree")+"\"")
+ defaultConfig {applicationId=providers.gradleProperty("walkiePreviewApplicationId").orNull?.takeIf{it.isNotBlank()}?:"io.ondeviceai.demo";minSdk=if (enableSmolVlm2) 28 else 26;targetSdk=36;versionCode=1;versionName="0.1.0";testInstrumentationRunner=providers.gradleProperty("odaiTestRunner").orNull?:"io.ondeviceai.demo.TtsProbeInstrumentation";buildConfigField("String","ODAI_SDK_COMMIT","\""+(providers.gradleProperty("sdkCommit").orNull?:"working-tree")+"\"")
+  if (enableSmolVlm2) {
+   val cpuThreads = providers.gradleProperty("odaiDemoSmolVlm2CpuThreads").getOrElse("4").toIntOrNull() ?: error("odaiDemoSmolVlm2CpuThreads must be an integer")
+   check(cpuThreads in 1..8) { "odaiDemoSmolVlm2CpuThreads must be in 1..8" }
+   buildConfigField("int", "ODAI_DEMO_SMOLVLM2_CPU_THREADS", cpuThreads.toString())
+  }
   externalNativeBuild { cmake {
    if (enableSherpaAsr) arguments += "-DSHERPA_ONNX_JNI_DIR=${layout.buildDirectory.dir("generated/sherpa-onnx/jni").get().asFile}"
   } }
@@ -90,7 +99,11 @@ android {
  }
  sourceSets.getByName("main").kotlin.srcDir(if (enableLiteRtSr) "src/litertsr/kotlin" else "src/noLitertsr/kotlin")
  if (enableLiteRtSr) sourceSets.getByName("androidTest").kotlin.srcDir("src/litertsrAndroidTest/kotlin")
- sourceSets.getByName("main").kotlin.srcDir(if (enableLiteRtLm) "src/litertlm/kotlin" else "src/noLitertlm/kotlin")
+ sourceSets.getByName("main").kotlin.srcDir(
+  if (enableSmolVlm2) "src/smolvlm2/kotlin"
+  else if (enableLiteRtLm) "src/litertlm/kotlin"
+  else "src/noLitertlm/kotlin"
+ )
  if (enableLiteRtLm) {
   sourceSets.getByName("test").kotlin.srcDir("src/litertlmTest/kotlin")
   sourceSets.getByName("androidTest").kotlin.srcDir("src/litertlmAndroidTest/kotlin")
@@ -118,6 +131,7 @@ dependencies {
   implementation(project(":android:backend-litertlm"))
   testImplementation("org.json:json:20250517")
  }
+ if (enableSmolVlm2) implementation(project(":kmp:kmp-multimodal-smolvlm2"))
  implementation("androidx.compose.foundation:foundation:1.9.3")
  implementation("androidx.compose.material3:material3:1.4.0")
  testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.4.0")

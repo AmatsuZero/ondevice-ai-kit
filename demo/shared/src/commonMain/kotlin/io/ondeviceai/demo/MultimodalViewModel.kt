@@ -10,9 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.ondeviceai.kmp.core.BackendPreference
 import io.ondeviceai.kmp.core.CapabilityBackendInfo
+import io.ondeviceai.kmp.core.CapabilityStatus
 import io.ondeviceai.kmp.multimodal.MultimodalClient
+import io.ondeviceai.kmp.multimodal.MultimodalGenerationEvent
 import io.ondeviceai.kmp.multimodal.MultimodalGenerationResult
 import io.ondeviceai.kmp.multimodal.MultimodalImageRequest
+import io.ondeviceai.kmp.multimodal.MultimodalTextUpdate
 import io.ondeviceai.kmp.multimodal.MultimodalVideoRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -87,12 +91,16 @@ class MultimodalViewModel(
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val onInputAcquired: ((String) -> Unit)? = null,
     private val onInputReleased: ((String) -> Unit)? = null,
+    private val initialBackendId: String? = null,
 ) {
+    val showBackendPicker: Boolean get() = initialBackendId != null
+
     var onTerminal: DemoTerminalObserver? = null
     var state by mutableStateOf(
         MultimodalState(
             prompt = if (supportsVideo) "Describe this video." else "Describe this image.",
             videoSupported = supportsVideo,
+            preference = if (initialBackendId != null) BackendPreference.Explicit(initialBackendId) else BackendPreference.Auto,
         ),
     )
         private set
@@ -107,17 +115,18 @@ class MultimodalViewModel(
         if (state.closed) return
         val ticket = ++queryGeneration
         queryJob?.cancel()
+        val preference = state.preference
         state = state.copy(refreshing = true, queryFailure = null)
         queryJob = scope.launch {
             try {
                 val backends = withContext(workDispatcher) { client.listBackends() }
-                val available = withContext(workDispatcher) { client.isAvailable(state.preference) }
-                if (state.closed || ticket != queryGeneration) return@launch
+                val available = withContext(workDispatcher) { client.isAvailable(preference) }
+                if (state.closed || ticket != queryGeneration || preference != state.preference) return@launch
                 state = state.copy(
                     backends = backends,
                     available = available,
                     refreshing = false,
-                    queryFailure = if (available) null else unavailableFailure(backends),
+                    queryFailure = if (available) null else unavailableFailure(preference, backends),
                 )
             } catch (_: CancellationException) {
                 if (!state.closed && ticket == queryGeneration) {
@@ -135,6 +144,24 @@ class MultimodalViewModel(
                 if (ticket == queryGeneration) queryJob = null
             }
         }
+    }
+
+    fun selectBackend(id: String) {
+        if (state.closed || !showBackendPicker || !state.controlsEnabled) return
+        if (state.backends.none { it.backendId == id }) return
+        val preference = BackendPreference.Explicit(id)
+        if (state.preference == preference) return
+        state = state.copy(
+            preference = preference,
+            available = false,
+            queryFailure = null,
+            refreshing = false,
+            outputText = null,
+            failure = null,
+            actualBackendId = null,
+            modelIdentity = null,
+        )
+        refreshBackends()
     }
 
     fun selectInput(
@@ -204,6 +231,7 @@ class MultimodalViewModel(
         val ticket = ++generation
         val kind = state.inputKind
         val preference = state.preference
+        val streaming = showBackendPicker && kind == MultimodalInputKind.IMAGE
         try {
             onInputAcquired?.invoke(input)
         } catch (_: Throwable) {
@@ -219,16 +247,24 @@ class MultimodalViewModel(
         )
         activeJob = scope.launch {
             try {
-                val result = withContext(workDispatcher) {
-                    when (kind) {
-                        MultimodalInputKind.IMAGE -> client.generateImage(
-                            MultimodalImageRequest(path, prompt, budget),
-                            preference,
-                        )
-                        MultimodalInputKind.VIDEO -> client.generateVideo(
-                            MultimodalVideoRequest(path, prompt, budget),
-                            preference,
-                        )
+                val result = if (streaming) {
+                    generateImageStreaming(
+                        MultimodalImageRequest(path, prompt, budget),
+                        preference,
+                        ticket,
+                    )
+                } else {
+                    withContext(workDispatcher) {
+                        when (kind) {
+                            MultimodalInputKind.IMAGE -> client.generateImage(
+                                MultimodalImageRequest(path, prompt, budget),
+                                preference,
+                            )
+                            MultimodalInputKind.VIDEO -> client.generateVideo(
+                                MultimodalVideoRequest(path, prompt, budget),
+                                preference,
+                            )
+                        }
                     }
                 }
                 if (ticket != generation || state.closed) return@launch
@@ -244,13 +280,20 @@ class MultimodalViewModel(
             } catch (_: CancellationException) {
                 if (ticket == generation) {
                     activeJob = null
-                    state = state.copy(phase = MultimodalPhase.CANCELLED)
+                    state = state.copy(
+                        phase = MultimodalPhase.CANCELLED,
+                        outputText = if (streaming) null else state.outputText,
+                    )
                     terminal(DemoRecordOutcome.CANCELLED)
                 }
             } catch (error: Throwable) {
                 if (ticket == generation && !state.closed) {
                     val failure = DemoFailure.fromThrowable(error)
-                    state = state.copy(phase = MultimodalPhase.FAILED, failure = failure)
+                    state = state.copy(
+                        phase = MultimodalPhase.FAILED,
+                        failure = failure,
+                        outputText = if (streaming) null else state.outputText,
+                    )
                     activeJob = null
                     terminal(DemoRecordOutcome.FAILED)
                 }
@@ -259,6 +302,30 @@ class MultimodalViewModel(
                     onInputReleased?.invoke(input)
                 }
             }
+        }
+    }
+
+    private suspend fun generateImageStreaming(
+        request: MultimodalImageRequest,
+        preference: BackendPreference,
+        ticket: Long,
+    ): MultimodalGenerationResult {
+        var completed: MultimodalGenerationResult? = null
+        client.generateImageAsFlow(request, preference)
+            .flowOn(workDispatcher)
+            .collect { event ->
+                if (ticket != generation || state.closed) return@collect
+                when (event) {
+                    is MultimodalGenerationEvent.Update -> updatePartial(event.update, ticket)
+                    is MultimodalGenerationEvent.Completed -> completed = event.result
+                }
+            }
+        return checkNotNull(completed)
+    }
+
+    private fun updatePartial(update: MultimodalTextUpdate, ticket: Long) {
+        if (ticket == generation && state.phase == MultimodalPhase.RUNNING) {
+            state = state.copy(outputText = update.text)
         }
     }
 
@@ -303,8 +370,16 @@ class MultimodalViewModel(
         }
     }
 
-    private fun unavailableFailure(backends: List<CapabilityBackendInfo>): DemoFailure {
-        val reason = backends.firstOrNull { !it.available }?.unavailableReason
+    private fun unavailableFailure(
+        preference: BackendPreference,
+        backends: List<CapabilityBackendInfo>,
+    ): DemoFailure {
+        val reason = when (preference) {
+            is BackendPreference.Explicit -> backends.firstOrNull { it.backendId == preference.id }?.let {
+                if (it.status == CapabilityStatus.AVAILABLE) null else it.unavailableReason
+            }
+            else -> backends.firstOrNull { !it.available }?.unavailableReason
+        }
         return DemoFailure(
             code = "BACKEND_UNAVAILABLE",
             detail = reason?.name ?: "当前没有可用后端（BACKEND_NOT_LINKED）",

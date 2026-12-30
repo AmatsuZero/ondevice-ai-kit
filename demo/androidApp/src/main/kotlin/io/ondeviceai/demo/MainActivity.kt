@@ -366,6 +366,7 @@ class MainActivity : ComponentActivity(), DemoActions {
             selectFile = { reply, failure -> selectMultimodal("image/*", false, reply, failure) },
             importScope = lifecycleScope,
             modelSetup = multimodalRuntime.modelSetup,
+            initialBackendId = multimodalRuntime.initialBackendId,
             canSelectInput = {
                 multimodalPickerReply == null && multimodalImport?.isActive != true &&
                     multimodalRuntime.modelSetup?.modelSetupBusy != true

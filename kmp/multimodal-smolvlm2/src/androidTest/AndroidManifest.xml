@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the standalone test APK allows adb run-as for private test fixtures.
+     Its native library is still built with the release configuration. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:debuggable="true">
+        <activity
+            android:name="io.ondeviceai.kmp.multimodal.smolvlm2.SmolVlm2TestActivity"
+            android:exported="false"
+            android:label="SmolVLM2 device test" />
+    </application>
+</manifest>

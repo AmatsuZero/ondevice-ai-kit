@@ -1,3 +1,11 @@
+## Android instrumentation：无前台测试页可能被系统冻结（2026-12-30）
+
+KM9 上，CPU-only 和含 Vulkan 的 SmolVLM2 测试 APK 在无界面 instrumentation 中都停在首次推理前。CPU-only 进程的 JUnit 线程和工作线程 `wchan` 均为 `do_freezer_trap`；只停止该测试包后出现的 `shortMsg=Process crashed.` 不能算模型崩溃。加上仅随测试 APK 安装的前台 Activity 后，核对当前窗口归属，CPU 视频进入原生视觉投影并出答。未改全局 freezer 设置。测长任务时先区分进程冻结与模型耗时，保留前台、原生阶段和 JUnit 三类证据。见 [Android provider 验证](validation/android-smolvlm2-provider-20261230.md#真机范围与首轮故障)。
+
+## Android SmolVLM2：区分未优化的 Debug 视觉耗时与挂起（2026-12-30）
+
+KM9 上 CPU-only CMP Debug 包已进入 `vision ready: CPU, cpuThreads=8`，线程仍在运行，约 150 秒后才记录第一次 `vision encode ok`。CMake 类型是 `Debug`，视觉编译命令没有优化标志。用同一专用 App ID、本地调试证书和已导入模型，改装 `assembleRelease` 生成的本地验收包（原生 `RelWithDebInfo`、`-O2`），同图 CPU 重试完成两次视觉编码并出答。不要把 Debug 轮询超时当成卡死，也不要把这个序列当成性能基准。见 [CMP 单图验收](validation/android-cmp-smolvlm2-image-20261230.md#km9-真机)。
+
 ## CMP 默认 iOS 包：MLX 部署目标与运行时可用性
 
 默认 App 的部署目标是 iOS 15.1，现有 `native/apple-mlx` Swift package 声明 iOS 18，锁定的 `mlx-swift` 与 `mlx-swift-lm` 也声明 iOS 17。Xcode 27.3 的最小复现中，App 直接导入一个 iOS 18 的 Swift package，即使全部调用均在 `if #available(iOS 18, *)` 内，iOS 15.1 的宿主仍在编译 `import` 时被拒绝；同一源码把宿主目标设为 iOS 18 后通过。原始日志：`artifacts/default-single-image-20261229/ios-swiftpm-floor-probe/floor-{151,18}.log`。

@@ -117,6 +117,10 @@ if (providers.gradleProperty("enableLiteRtLmPlugin").orNull == "true" ||
     include(":kmp:kmp-multimodal-litertlm")
     project(":kmp:kmp-multimodal-litertlm").projectDir = file("kmp/multimodal-litertlm")
 }
+if (providers.gradleProperty("enableAndroidSmolVlm2Plugin").orNull == "true") {
+    include(":kmp:kmp-multimodal-smolvlm2")
+    project(":kmp:kmp-multimodal-smolvlm2").projectDir = file("kmp/multimodal-smolvlm2")
+}
 if (providers.gradleProperty("enableMlxPlugin").orNull == "true") {
     include(":kmp:kmp-multimodal-mlx")
     project(":kmp:kmp-multimodal-mlx").projectDir = file("kmp/multimodal-mlx")
