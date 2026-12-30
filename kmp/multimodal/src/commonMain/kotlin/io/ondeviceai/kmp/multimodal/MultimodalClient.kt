@@ -142,7 +142,10 @@ sealed interface MultimodalGenerationEvent {
  * 可插拔的多模态图文/视频问答后端 SPI。
  */
 interface MultimodalBackendProvider : CapabilityBackendProvider {
-    /** 是否支持视频输入；默认 `false`。 */
+    /**
+     * 是否支持视频输入；默认 `false`。可选原生运行时的视频能力需先通过 [availability] 查询才能确定，
+     * 读取该属性本身不触发动态库加载或模型装载。
+     */
     val supportsVideo: Boolean
         get() = false
 
@@ -166,6 +169,8 @@ interface MultimodalBackendProvider : CapabilityBackendProvider {
  * 本模块仅包含纯契约与流式调度，不强绑任何重型 VLM 运行时依赖。
  * 未注册任何后端时 `listBackends()` 为空且 `isAvailable()` 返回 `false`；宿主应保留能力入口并展示
  * `BackendUnavailable(BACKEND_NOT_LINKED)`，而不是删除页面或伪造就绪状态。
+ * 读取 [MultimodalBackendProvider.supportsVideo] 前应先调用 [isAvailable] 或 [listBackends] 查询可用性：
+ * 可选运行时的视频能力仅在可用性查询后才会更新，旧版运行时始终保持 `false`。
  *
  * @param backends 注册的多模态后端列表，`backendId` 不可重复。
  * @param defaultBackendId 可选的默认后端 ID。
@@ -204,10 +209,10 @@ class MultimodalClient(
     }
 
     /**
-     * 执行视频多模态文本生成；若选中后端 [MultimodalBackendProvider.supportsVideo] 为 `false`，
-     * 将抛出 [OnDeviceAIError.UnsupportedOption]。
+     * 执行视频多模态文本生成；读取 [MultimodalBackendProvider.supportsVideo] 前会先查询选中后端的
+     * [CapabilityBackendProvider.availability]。若不支持视频输入，将抛出 [OnDeviceAIError.UnsupportedOption]。
      *
-     * @param request 视频问答请求。
+     * @param request 视频问答请求，路径必须为绝对本地路径。
      * @param preference 后端选择偏好，默认为 [BackendPreference.Auto]。
      * @param onUpdate 可选的流式累计文本回调。
      * @return 生成结果及实际执行后端元信息。
@@ -229,6 +234,21 @@ class MultimodalClient(
         preference: BackendPreference = BackendPreference.Auto,
     ): Flow<MultimodalGenerationEvent> = channelFlow {
         val result = generateImage(request, preference) { update ->
+            trySend(MultimodalGenerationEvent.Update(update))
+        }
+        send(MultimodalGenerationEvent.Completed(result))
+    }
+
+    /**
+     * 以 Kotlin [Flow] 形式流式返回视频多模态生成的 [MultimodalGenerationEvent.Update] 与
+     * [MultimodalGenerationEvent.Completed] 事件，事件顺序与生命周期同 [generateImageAsFlow]。
+     * 可用性语义同 [generateVideo]：先查询后端可用性再判断视频能力。
+     */
+    fun generateVideoAsFlow(
+        request: MultimodalVideoRequest,
+        preference: BackendPreference = BackendPreference.Auto,
+    ): Flow<MultimodalGenerationEvent> = channelFlow {
+        val result = generateVideo(request, preference) { update ->
             trySend(MultimodalGenerationEvent.Update(update))
         }
         send(MultimodalGenerationEvent.Completed(result))

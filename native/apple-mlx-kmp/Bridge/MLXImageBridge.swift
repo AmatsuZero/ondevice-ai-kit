@@ -56,6 +56,25 @@ private struct GenerationResult: Sendable {
   let runtimeRevision: String
 }
 
+private enum MediaKind: Equatable {
+  case image
+  case video
+}
+
+private struct GenerationInput: Sendable {
+  let kind: MediaKind
+  let path: String?
+  let prompt: String?
+  let maxTokens: Int32
+}
+
+private enum Request: Sendable {
+  case availability
+  case generate(GenerationInput)
+  case close
+  case invalid
+}
+
 private func withScrubbedCString<R>(_ value: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
   guard let value else { return body(nil) }
   return value.replacingOccurrences(of: "\0", with: "").withCString { body($0) }
@@ -265,57 +284,101 @@ private func checkCancellation(gate: CancellationGate) throws {
   if gate.isCancelled || Task.isCancelled { throw BridgeError.cancelled }
 }
 
+private func finishGeneration(
+  text: String,
+  modelId: String,
+  modelRevision: String,
+  runtimeRevision: String,
+  callbacks: Callbacks,
+  gate: CancellationGate
+) throws -> GenerationResult {
+  try checkCancellation(gate: gate)
+  guard !callbacks.hasInvalidSequence else { throw BridgeError.failure }
+  guard !text.isEmpty else { throw BridgeError.failure }
+  return GenerationResult(
+    text: text,
+    modelId: modelId,
+    modelRevision: modelRevision,
+    runtimeRevision: runtimeRevision
+  )
+}
+
 private func runOperation(
   runtime: RuntimeDescriptor,
-  operation: Int32,
-  imagePath: String?,
-  prompt: String?,
-  maxTokens: Int32,
+  request: Request,
   callbacks: Callbacks,
   gate: CancellationGate
 ) async {
   let result: Result<GenerationResult?, BridgeError>
   do {
-    switch operation {
-    case 0:
+    switch request {
+    case .availability:
       try checkCancellation(gate: gate)
       _ = try await runtime.coordinator.prepare(source: runtime.sourcePath, gate: gate)
       try checkCancellation(gate: gate)
       result = .success(nil)
-    case 1:
+    case .generate(let input):
       try checkCancellation(gate: gate)
-      guard let imagePath, let prompt, (1...512).contains(maxTokens) else {
+      guard let path = input.path, let prompt = input.prompt,
+            (1...512).contains(input.maxTokens) else {
+        throw BridgeError.invalidInput
+      }
+      if input.kind == .video && !path.hasPrefix("/") {
         throw BridgeError.invalidInput
       }
       let backend = try await runtime.coordinator.prepare(source: runtime.sourcePath, gate: gate)
       try checkCancellation(gate: gate)
-      let request: MultimodalRequest
-      do {
-        request = try MultimodalRequest(
-          imageFile: URL(fileURLWithPath: imagePath),
-          prompt: prompt,
-          maxOutputTokens: Int(maxTokens)
-        )
-      } catch {
-        throw BridgeError.invalidInput
+      switch input.kind {
+      case .image:
+        let multimodalRequest: MultimodalRequest
+        do {
+          multimodalRequest = try MultimodalRequest(
+            imageFile: URL(fileURLWithPath: path),
+            prompt: prompt,
+            maxOutputTokens: Int(input.maxTokens)
+          )
+        } catch {
+          throw BridgeError.invalidInput
+        }
+        let output = try await backend.generate(multimodalRequest) { update in
+          callbacks.sendUpdate(update)
+        }
+        result = .success(try finishGeneration(
+          text: output.text,
+          modelId: output.model.modelId,
+          modelRevision: output.model.modelRevision,
+          runtimeRevision: output.model.runtimeRevision,
+          callbacks: callbacks,
+          gate: gate
+        ))
+      case .video:
+        let multimodalRequest: MultimodalVideoRequest
+        do {
+          multimodalRequest = try MultimodalVideoRequest(
+            videoFile: URL(fileURLWithPath: path),
+            prompt: prompt,
+            maxOutputTokens: Int(input.maxTokens)
+          )
+        } catch {
+          throw BridgeError.invalidInput
+        }
+        let output = try await backend.generateVideo(multimodalRequest) { update in
+          callbacks.sendUpdate(update)
+        }
+        result = .success(try finishGeneration(
+          text: output.text,
+          modelId: output.model.modelId,
+          modelRevision: output.model.modelRevision,
+          runtimeRevision: output.model.runtimeRevision,
+          callbacks: callbacks,
+          gate: gate
+        ))
       }
-      let output = try await backend.generate(request) { update in
-        callbacks.sendUpdate(update)
-      }
-      try checkCancellation(gate: gate)
-      guard !callbacks.hasInvalidSequence else { throw BridgeError.failure }
-      guard !output.text.isEmpty else { throw BridgeError.failure }
-      result = .success(GenerationResult(
-        text: output.text,
-        modelId: output.model.modelId,
-        modelRevision: output.model.modelRevision,
-        runtimeRevision: output.model.runtimeRevision
-      ))
-    case 2:
+    case .close:
       await runtime.coordinator.close()
       try checkCancellation(gate: gate)
       result = .success(nil)
-    default:
+    case .invalid:
       throw BridgeError.invalidInput
     }
   } catch MLXVLMBackendError.invalidImage {
@@ -359,6 +422,25 @@ public func odai_mlx_runtime_release_v1(_ runtime: UnsafeMutableRawPointer?) {
   _ = Unmanaged<RuntimeDescriptor>.fromOpaque(runtime).takeRetainedValue()
 }
 
+private func startRequest(
+  runtime: UnsafeMutableRawPointer?,
+  request: Request,
+  ctx: UnsafeMutableRawPointer?,
+  update: ODAIMLXUpdateFn?,
+  done: ODAIMLXDoneFn?
+) -> UnsafeMutableRawPointer? {
+  guard let runtime, let done else { return nil }
+  let descriptor = Unmanaged<RuntimeDescriptor>.fromOpaque(runtime).takeUnretainedValue()
+  let callbacks = Callbacks(contextBits: UInt(bitPattern: ctx), update: update, done: done)
+  let gate = CancellationGate()
+  let task = Task.detached(priority: .userInitiated) {
+    await runOperation(runtime: descriptor, request: request,
+                       callbacks: callbacks, gate: gate)
+  }
+  let handle = OperationHandle(gate: gate, task: task)
+  return Unmanaged.passRetained(handle).toOpaque()
+}
+
 @_cdecl("odai_mlx_operation_start_v1")
 public func odai_mlx_operation_start_v1(
   _ runtime: UnsafeMutableRawPointer?,
@@ -370,19 +452,46 @@ public func odai_mlx_operation_start_v1(
   _ update: ODAIMLXUpdateFn?,
   _ done: ODAIMLXDoneFn?
 ) -> UnsafeMutableRawPointer? {
-  guard let runtime, let done else { return nil }
-  let descriptor = Unmanaged<RuntimeDescriptor>.fromOpaque(runtime).takeUnretainedValue()
-  let imagePath = image.map { String(cString: $0) }
-  let promptText = prompt.map { String(cString: $0) }
-  let callbacks = Callbacks(contextBits: UInt(bitPattern: ctx), update: update, done: done)
-  let gate = CancellationGate()
-  let task = Task.detached(priority: .userInitiated) {
-    await runOperation(runtime: descriptor, operation: operation,
-                       imagePath: imagePath, prompt: promptText,
-                       maxTokens: maxTokens, callbacks: callbacks, gate: gate)
+  guard runtime != nil, done != nil else { return nil }
+  let request: Request
+  switch operation {
+  case 0:
+    request = .availability
+  case 1:
+    request = .generate(GenerationInput(
+      kind: .image,
+      path: image.map { String(cString: $0) },
+      prompt: prompt.map { String(cString: $0) },
+      maxTokens: maxTokens
+    ))
+  case 2:
+    request = .close
+  default:
+    request = .invalid
   }
-  let handle = OperationHandle(gate: gate, task: task)
-  return Unmanaged.passRetained(handle).toOpaque()
+  return startRequest(runtime: runtime, request: request, ctx: ctx,
+                      update: update, done: done)
+}
+
+@_cdecl("odai_mlx_video_start_v1")
+public func odai_mlx_video_start_v1(
+  _ runtime: UnsafeMutableRawPointer?,
+  _ video: UnsafePointer<CChar>?,
+  _ prompt: UnsafePointer<CChar>?,
+  _ maxTokens: Int32,
+  _ ctx: UnsafeMutableRawPointer?,
+  _ update: ODAIMLXUpdateFn?,
+  _ done: ODAIMLXDoneFn?
+) -> UnsafeMutableRawPointer? {
+  guard runtime != nil, let video, let prompt, done != nil else { return nil }
+  let request = Request.generate(GenerationInput(
+    kind: .video,
+    path: String(cString: video),
+    prompt: String(cString: prompt),
+    maxTokens: maxTokens
+  ))
+  return startRequest(runtime: runtime, request: request, ctx: ctx,
+                      update: update, done: done)
 }
 
 @_cdecl("odai_mlx_operation_cancel_v1")

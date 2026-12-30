@@ -1,4 +1,4 @@
-# KMP SDK：iOS App Store 单图 MLX 集成
+# KMP SDK：iOS App Store 可选 MLX 集成
 
 默认发行包保持 **iOS 15.1 / without-mlx**。构建时排除 KMP MLX 适配模块、动态 framework 和资源。这意味着该包即使安装在 iOS 18 或以上也没有本地 MLX。没有注册 provider 时，显式选择 MLX 会走 SDK 的未注册错误；应用可自行提供云端选项。模型文件由启用版独立导入，不随 App 打包。
 
@@ -13,6 +13,14 @@
 | 注册 | 不创建本地 provider | 在启用版 iOS 配置把 `MlxMultimodalBackend.create(modelSourceDirectory)` 交给 SDK。系统版本、资源与设备继续通过 `isAvailable` / `listBackends` 判断。 |
 
 使用不同的 Xcode scheme / target 和 Gradle 消费变体，切换后用新的归档目录。不要让基础包把 opt-in 变体的 Kotlin framework 拿来链接。两份[独立封包夹具](../../tools/tests/fixtures/consumers/apple/ios-kmp-mlx-release) 是可复制的 Xcode 构建示例：`KmpConsumerBase.json` 可以在不存在 `Runtime/` 的目录单独生成和归档；`KmpConsumerMlx.json` 使用 `Runtime/ODAIKitMLXRuntime.xcframework`。夹具只验证 iOS 封包和资源步骤，业务方自行接入本应用的 KMP framework。
+
+## 短视频输入
+
+在同一个启用 MLX 的 iOS 18 宿主内，保留注册时的 provider 引用。先用 `MultimodalClient.isAvailable` 检查模型与设备，再读取 `provider.supportsVideo`，两项都成立时显示短视频入口。可用性查询会解析可选运行时；读取属性本身不会触发加载。运行时缺少 `odai_mlx_video_start_v1` 时，单图照常运行，视频返回 `UnsupportedOption`。
+
+`generateVideo(MultimodalVideoRequest, …)` 支持累计文本回调；Kotlin 调用方也可订阅 `generateVideoAsFlow` 获取累计文本和最终结果，取消收集后等待结束再释放输入。传入 App 能读取的绝对本地路径。当前固定 SmolVLM2 路径接收最长 5 秒、32 MiB、H.264/BT.709 的短片，按时间顺序采样 8 帧；音频不参与推理。旧设备、缺模型、未注册 provider 的判断仍走原有可用性接口。
+
+短视频质量与真机结果见[短视频 SDK 验收](ios-kmp-mlx-video-20261230.md)。
 
 ## 资源步骤
 

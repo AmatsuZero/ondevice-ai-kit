@@ -14,6 +14,7 @@ import io.ondeviceai.kmp.core.OnDeviceAIError
 import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.multimodal.MultimodalBackendProvider
 import io.ondeviceai.kmp.multimodal.MultimodalImageRequest
+import io.ondeviceai.kmp.multimodal.MultimodalVideoRequest
 import io.ondeviceai.kmp.multimodal.MultimodalModelIdentity
 import io.ondeviceai.kmp.multimodal.MultimodalTextPayload
 import io.ondeviceai.kmp.multimodal.MultimodalTextUpdate
@@ -67,6 +68,9 @@ private typealias RuntimeRelease = CFunction<(Handle) -> Unit>
 private typealias OperationStart = CFunction<(
     Handle, Int, CString, CString, Int, Handle, CPointer<UpdateFn>?, CPointer<DoneFn>,
 ) -> Handle>
+private typealias VideoStart = CFunction<(
+    Handle, CString, CString, Int, Handle, CPointer<UpdateFn>?, CPointer<DoneFn>,
+) -> Handle>
 private typealias HandleOperation = CFunction<(Handle) -> Unit>
 
 internal class NativeApi(
@@ -76,6 +80,7 @@ internal class NativeApi(
     val startOperation: CPointer<OperationStart>,
     val cancelOperation: CPointer<HandleOperation>,
     val releaseOperation: CPointer<HandleOperation>,
+    val startVideo: CPointer<VideoStart>? = null,
 )
 
 private data class NativeReply(
@@ -192,7 +197,9 @@ private fun resolveApi(handle: COpaquePointer): NativeApi? {
     if (create == null || release == null || start == null || cancel == null || opRelease == null) {
         return null
     }
-    return NativeApi(handle, create, release, start, cancel, opRelease)
+    // Optional additive v1 symbol: legacy runtimes remain image-usable without it.
+    val video = dlsym(handle, "odai_mlx_video_start_v1")?.reinterpret<VideoStart>()
+    return NativeApi(handle, create, release, start, cancel, opRelease, video)
 }
 
 /** Process-wide single loader: dlopen is retained for process lifetime, never dlclosed. */
@@ -263,10 +270,20 @@ internal class MlxBackendProvider(
     private var usedApi: NativeApi? = null
     private var closed: Boolean = false
 
+    /**
+     * Video capability of the currently loaded runtime. Callers should query `availability()`
+     * (or `MultimodalClient.isAvailable`) before reading this flag; neither the constructor nor
+     * this getter performs dlopen or model loading.
+     */
+    @Volatile
+    private var videoSupported: Boolean = false
+    override val supportsVideo: Boolean get() = videoSupported
+
     private suspend fun resolveApi(): Pair<NativeApi?, UnavailableReason?> {
         if (!osVersionAtLeast18()) return null to UnavailableReason.REQUIRES_OS_VERSION
         if (closed) return null to UnavailableReason.CLOSED
         val api = libraryLoader()
+        videoSupported = api?.startVideo != null
         return if (api == null) null to UnavailableReason.BACKEND_NOT_LINKED else api to null
     }
 
@@ -287,10 +304,11 @@ internal class MlxBackendProvider(
         api: NativeApi,
         runtime: Handle,
         operation: Int,
-        image: String? = null,
+        path: String? = null,
         prompt: String? = null,
         maxTokens: Int = 0,
         onUpdate: ((MultimodalTextUpdate) -> Unit)? = null,
+        video: Boolean = false,
     ): NativeReply {
         val context = CallbackContext(onUpdate)
         val stable = StableRef.create(context)
@@ -300,16 +318,29 @@ internal class MlxBackendProvider(
             // A null handle transfers no context; done may already have fired before
             // start returns, so the StableRef is disposed only in the outer finally.
             task = memScoped {
-                api.startOperation(
-                    runtime,
-                    operation,
-                    image?.cstr?.getPointer(this),
-                    prompt?.cstr?.getPointer(this),
-                    maxTokens,
-                    stable.asCPointer(),
-                    if (onUpdate != null) staticCFunction(::onNativeUpdate) else null,
-                    staticCFunction(::onNativeDone),
-                )
+                val cPath = path?.cstr?.getPointer(this)
+                val cPrompt = prompt?.cstr?.getPointer(this)
+                val cCtx = stable.asCPointer()
+                val cUpdate = if (onUpdate != null) staticCFunction(::onNativeUpdate) else null
+                val cDone = staticCFunction(::onNativeDone)
+                if (video) {
+                    val startVideo = api.startVideo
+                        ?: throw OnDeviceAIError.UnsupportedOption(
+                            "media", "$backendId does not support video input",
+                        )
+                    startVideo(runtime, cPath, cPrompt, maxTokens, cCtx, cUpdate, cDone)
+                } else {
+                    api.startOperation(
+                        runtime,
+                        operation,
+                        cPath,
+                        cPrompt,
+                        maxTokens,
+                        cCtx,
+                        cUpdate,
+                        cDone,
+                    )
+                }
             }
             val startedTask = task ?: throw IllegalStateException("native operation_start returned null")
             val reply = try {
@@ -393,7 +424,7 @@ internal class MlxBackendProvider(
             backendId, UnavailableReason.UNSUPPORTED_DEVICE,
         )
         STATUS_CANCELLED -> throw CancellationException("MLX generation cancelled")
-        STATUS_INVALID_INPUT -> throw OnDeviceAIError.InvalidInput("invalid MLX image generation input")
+        STATUS_INVALID_INPUT -> throw OnDeviceAIError.InvalidInput("invalid MLX generation input")
         STATUS_CLOSED -> throw OnDeviceAIError.BackendUnavailable(backendId, UnavailableReason.CLOSED)
         else -> throw IllegalStateException("MLX generation failed with native status $status")
     }
@@ -420,26 +451,34 @@ internal class MlxBackendProvider(
         )
     }
 
-    override suspend fun generateImage(
-        request: MultimodalImageRequest,
+    private suspend fun generate(
+        path: String,
+        pathName: String,
+        prompt: String,
+        maxTokens: Int,
         onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+        video: Boolean,
     ): MultimodalTextPayload {
-        rejectEmbeddedNul(request.imagePath, "imagePath")
-        rejectEmbeddedNul(request.prompt, "prompt")
+        rejectEmbeddedNul(path, pathName)
+        rejectEmbeddedNul(prompt, "prompt")
         return mutex.withLock {
             val (api, gateReason) = resolveApi()
             gateReason?.let { throw OnDeviceAIError.BackendUnavailable(backendId, it) }
             val activeApi = checkNotNull(api)
+            if (video && activeApi.startVideo == null) {
+                throw OnDeviceAIError.UnsupportedOption("media", "$backendId does not support video input")
+            }
             val rt = ensureRuntime(activeApi)
                 ?: throw OnDeviceAIError.BackendUnavailable(backendId, UnavailableReason.BACKEND_NOT_LINKED)
             val reply = execute(
                 api = activeApi,
                 runtime = rt,
-                operation = OP_IMAGE,
-                image = request.imagePath,
-                prompt = request.prompt,
-                maxTokens = request.maxOutputTokens,
+                operation = OP_IMAGE, // selects generation status mapping for both media kinds
+                path = path,
+                prompt = prompt,
+                maxTokens = maxTokens,
                 onUpdate = onUpdate,
+                video = video,
             )
             MultimodalTextPayload(
                 text = checkNotNull(reply.text) { "missing MLX generation text" },
@@ -452,11 +491,42 @@ internal class MlxBackendProvider(
         }
     }
 
+    override suspend fun generateImage(
+        request: MultimodalImageRequest,
+        onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+    ): MultimodalTextPayload = generate(
+        path = request.imagePath,
+        pathName = "imagePath",
+        prompt = request.prompt,
+        maxTokens = request.maxOutputTokens,
+        onUpdate = onUpdate,
+        video = false,
+    )
+
+    /** Requires an updated runtime with the optional video symbol; older binaries fail with [OnDeviceAIError.UnsupportedOption]. */
+    override suspend fun generateVideo(
+        request: MultimodalVideoRequest,
+        onUpdate: ((MultimodalTextUpdate) -> Unit)?,
+    ): MultimodalTextPayload {
+        if (!request.videoPath.startsWith("/")) {
+            throw OnDeviceAIError.InvalidInput("videoPath must be an absolute local path")
+        }
+        return generate(
+            path = request.videoPath,
+            pathName = "videoPath",
+            prompt = request.prompt,
+            maxTokens = request.maxOutputTokens,
+            onUpdate = onUpdate,
+            video = true,
+        )
+    }
+
     override suspend fun close() {
         withContext(NonCancellable) {
             mutex.withLock {
                 if (closed) return@withLock
                 closed = true
+                videoSupported = false
                 val api = usedApi ?: return@withLock
                 val rt = runtime ?: return@withLock
                 try {

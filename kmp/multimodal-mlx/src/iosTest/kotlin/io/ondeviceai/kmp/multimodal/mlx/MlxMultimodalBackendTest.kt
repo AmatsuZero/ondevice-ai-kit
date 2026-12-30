@@ -13,6 +13,7 @@ import io.ondeviceai.kmp.core.UnavailableReason
 import io.ondeviceai.kmp.multimodal.MultimodalClient
 import io.ondeviceai.kmp.multimodal.MultimodalGenerationEvent
 import io.ondeviceai.kmp.multimodal.MultimodalImageRequest
+import io.ondeviceai.kmp.multimodal.MultimodalVideoRequest
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.COpaquePointer
@@ -35,6 +36,7 @@ import kotlin.test.assertTrue
 
 private const val SYNTHETIC_MODEL_DIR = "/synthetic/model"
 private const val SYNTHETIC_IMAGE = "/synthetic/input.png"
+private const val SYNTHETIC_VIDEO = "/synthetic/input.mp4"
 private const val SYNTHETIC_PROMPT = "synthetic prompt"
 private const val SYNTHETIC_OUTPUT = "synthetic output"
 private const val SYNTHETIC_PARTIAL = "synthetic partial"
@@ -54,6 +56,9 @@ private typealias RuntimeRelease = CFunction<(Handle) -> Unit>
 private typealias OperationStart = CFunction<(
     Handle, Int, CString, CString, Int, Handle, CPointer<UpdateFn>?, CPointer<DoneFn>,
 ) -> Handle>
+private typealias VideoStart = CFunction<(
+    Handle, CString, CString, Int, Handle, CPointer<UpdateFn>?, CPointer<DoneFn>,
+) -> Handle>
 private typealias HandleOperation = CFunction<(Handle) -> Unit>
 
 private enum class FakeMode { RETURN_NULL, SYNC_SUCCESS, UPDATE_CANCEL }
@@ -72,7 +77,10 @@ private object FakeNative {
     var loadAttempts: Int = 0
     var createCalls: Int = 0
     var releaseRuntimeCalls: Int = 0
+    var videoStartAvailable: Boolean = true
     var startCalls: Int = 0
+    var imageGenerationCalls: Int = 0
+    var videoStartCalls: Int = 0
     var cancelCalls: Int = 0
     var releaseOperationCalls: Int = 0
     var updateCalls: Int = 0
@@ -82,6 +90,9 @@ private object FakeNative {
     var lastImage: String? = null
     var lastPrompt: String? = null
     var lastMaxTokens: Int = -1
+    var lastVideoPath: String? = null
+    var lastVideoPrompt: String? = null
+    var lastVideoMaxTokens: Int = -1
 
     private var ctx: Handle = null
     private var update: CPointer<UpdateFn>? = null
@@ -92,7 +103,10 @@ private object FakeNative {
         loadAttempts = 0
         createCalls = 0
         releaseRuntimeCalls = 0
+        videoStartAvailable = true
         startCalls = 0
+        imageGenerationCalls = 0
+        videoStartCalls = 0
         cancelCalls = 0
         releaseOperationCalls = 0
         updateCalls = 0
@@ -102,6 +116,9 @@ private object FakeNative {
         lastImage = null
         lastPrompt = null
         lastMaxTokens = -1
+        lastVideoPath = null
+        lastVideoPrompt = null
+        lastVideoMaxTokens = -1
         ctx = null
         update = null
         done = null
@@ -165,8 +182,36 @@ private fun fakeStartOperation(
 ): Handle {
     FakeNative.startCalls++
     FakeNative.lastOperation = operation
-    FakeNative.lastImage = image?.toKString()
-    FakeNative.lastPrompt = prompt?.toKString()
+    if (operation == 1) FakeNative.imageGenerationCalls++
+    return fakeGenerate(image?.toKString(), prompt?.toKString(), maxTokens, ctx, update, done)
+}
+
+private fun fakeStartVideo(
+    runtime: Handle,
+    video: CString,
+    prompt: CString,
+    maxTokens: Int,
+    ctx: Handle,
+    update: CPointer<UpdateFn>?,
+    done: CPointer<DoneFn>,
+): Handle {
+    FakeNative.videoStartCalls++
+    FakeNative.lastVideoPath = video?.toKString()
+    FakeNative.lastVideoPrompt = prompt?.toKString()
+    FakeNative.lastVideoMaxTokens = maxTokens
+    return fakeGenerate(FakeNative.lastVideoPath, FakeNative.lastVideoPrompt, maxTokens, ctx, update, done)
+}
+
+private fun fakeGenerate(
+    path: String?,
+    prompt: String?,
+    maxTokens: Int,
+    ctx: Handle,
+    update: CPointer<UpdateFn>?,
+    done: CPointer<DoneFn>,
+): Handle {
+    FakeNative.lastImage = path
+    FakeNative.lastPrompt = prompt
     FakeNative.lastMaxTokens = maxTokens
     if (FakeNative.mode != FakeMode.RETURN_NULL) FakeNative.bind(ctx, update, done)
     return when (FakeNative.mode) {
@@ -205,6 +250,7 @@ private fun fakeApi(): NativeApi = NativeApi(
     startOperation = staticCFunction(::fakeStartOperation),
     cancelOperation = staticCFunction(::fakeCancelOperation),
     releaseOperation = staticCFunction(::fakeReleaseOperation),
+    startVideo = if (FakeNative.videoStartAvailable) staticCFunction(::fakeStartVideo) else null,
 )
 
 class MlxMultimodalBackendTest {
@@ -311,5 +357,111 @@ class MlxMultimodalBackendTest {
         assertEquals(0, FakeNative.loadAttempts)
         assertEquals(0, FakeNative.createCalls)
         assertEquals(0, FakeNative.startCalls)
+    }
+
+    @Test
+    fun legacyRuntimeKeepsImageAndRejectsVideo(): Unit = runBlocking {
+        FakeNative.reset(FakeMode.SYNC_SUCCESS)
+        FakeNative.videoStartAvailable = false
+        val provider = MlxBackendProvider(
+            modelSourceDirectory = SYNTHETIC_MODEL_DIR,
+            osVersionAtLeast18 = { true },
+            libraryLoader = { fakeApi() },
+        )
+        val availability = provider.availability()
+        assertEquals(CapabilityStatus.AVAILABLE, availability.status)
+        assertEquals(false, provider.supportsVideo)
+        val imageRequest = MultimodalImageRequest(SYNTHETIC_IMAGE, SYNTHETIC_PROMPT, 4)
+        assertEquals(SYNTHETIC_OUTPUT, provider.generateImage(imageRequest, null).text)
+        assertEquals(SYNTHETIC_IMAGE, FakeNative.lastImage)
+        assertEquals(1, FakeNative.imageGenerationCalls)
+
+        val videoRequest = MultimodalVideoRequest(SYNTHETIC_VIDEO, SYNTHETIC_PROMPT, 8)
+        val direct = runCatching { provider.generateVideo(videoRequest, null) }.exceptionOrNull()
+        assertTrue(direct is OnDeviceAIError.UnsupportedOption)
+        val client = MultimodalClient(listOf(provider))
+        val viaClient = runCatching { client.generateVideo(videoRequest) }.exceptionOrNull()
+        assertTrue(viaClient is OnDeviceAIError.UnsupportedOption)
+        val viaFlow = runCatching { client.generateVideoAsFlow(videoRequest).toList() }.exceptionOrNull()
+        assertTrue(viaFlow is OnDeviceAIError.UnsupportedOption)
+        assertEquals(0, FakeNative.videoStartCalls)
+        assertEquals(1, FakeNative.imageGenerationCalls)
+        client.close()
+        assertEquals(false, provider.supportsVideo)
+    }
+
+    @Test
+    fun updatedRuntimeDispatchesVideoAndFlow(): Unit = runBlocking {
+        FakeNative.reset(FakeMode.SYNC_SUCCESS)
+        val provider = MlxBackendProvider(
+            modelSourceDirectory = SYNTHETIC_MODEL_DIR,
+            osVersionAtLeast18 = { true },
+            libraryLoader = { fakeApi() },
+        )
+        assertEquals(false, provider.supportsVideo, "flag starts false without availability query")
+        assertEquals(CapabilityStatus.AVAILABLE, provider.availability().status)
+        assertTrue(provider.supportsVideo)
+        val request = MultimodalVideoRequest(SYNTHETIC_VIDEO, "describe video", 16)
+        val direct = provider.generateVideo(request, null)
+        assertEquals(SYNTHETIC_OUTPUT, direct.text)
+        assertEquals(SYNTHETIC_MODEL_ID, direct.model.modelId)
+        assertEquals(1, FakeNative.videoStartCalls)
+        assertEquals(SYNTHETIC_VIDEO, FakeNative.lastVideoPath)
+        assertEquals("describe video", FakeNative.lastVideoPrompt)
+        assertEquals(16, FakeNative.lastVideoMaxTokens)
+
+        val relative = runCatching {
+            provider.generateVideo(MultimodalVideoRequest("relative.mp4", SYNTHETIC_PROMPT, 4), null)
+        }.exceptionOrNull()
+        assertTrue(relative is OnDeviceAIError.InvalidInput)
+        assertEquals(1, FakeNative.videoStartCalls)
+
+        val client = MultimodalClient(listOf(provider))
+        val events = client.generateVideoAsFlow(request).toList()
+        assertEquals(2, events.size)
+        val update = events[0] as MultimodalGenerationEvent.Update
+        assertEquals(SYNTHETIC_PARTIAL, update.update.text)
+        val completed = events[1] as MultimodalGenerationEvent.Completed
+        assertEquals(SYNTHETIC_OUTPUT, completed.result.text)
+        assertEquals(SYNTHETIC_MODEL_ID, completed.result.model.modelId)
+        assertEquals(2, FakeNative.videoStartCalls)
+        assertEquals(SYNTHETIC_VIDEO, FakeNative.lastVideoPath)
+        assertEquals("describe video", FakeNative.lastVideoPrompt)
+        assertEquals(16, FakeNative.lastVideoMaxTokens)
+        assertEquals(0, FakeNative.imageGenerationCalls)
+        client.close()
+        assertEquals(false, provider.supportsVideo)
+    }
+
+    @Test
+    fun videoCancelAndRetry(): Unit = runBlocking {
+        FakeNative.reset(FakeMode.UPDATE_CANCEL)
+        val provider = MlxBackendProvider(
+            modelSourceDirectory = SYNTHETIC_MODEL_DIR,
+            osVersionAtLeast18 = { true },
+            libraryLoader = { fakeApi() },
+        )
+        val request = MultimodalVideoRequest(SYNTHETIC_VIDEO, SYNTHETIC_PROMPT, 8)
+        var cancellation: Throwable? = null
+        val child = launch {
+            val cancelJob = checkNotNull(coroutineContext[Job])
+            try {
+                provider.generateVideo(request, onUpdate = { cancelJob.cancel() })
+            } catch (t: Throwable) {
+                cancellation = t
+            }
+        }
+        child.join()
+        assertTrue(cancellation is CancellationException)
+        assertEquals(1, FakeNative.cancelCalls)
+        assertEquals(1, FakeNative.releaseOperationCalls)
+
+        FakeNative.mode = FakeMode.SYNC_SUCCESS
+        val retry = provider.generateVideo(request, null)
+        assertEquals(SYNTHETIC_OUTPUT, retry.text)
+        assertEquals(2, FakeNative.videoStartCalls)
+        assertEquals(2, FakeNative.releaseOperationCalls)
+        provider.close()
+        assertEquals(1, FakeNative.releaseRuntimeCalls)
     }
 }

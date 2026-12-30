@@ -38,6 +38,7 @@ EXPECTED_C_ABI_EXPORTS = frozenset(
         "_odai_mlx_operation_start_v1",
         "_odai_mlx_operation_cancel_v1",
         "_odai_mlx_operation_release_v1",
+        "_odai_mlx_video_start_v1",
     }
 )
 

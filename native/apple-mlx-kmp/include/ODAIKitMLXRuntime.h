@@ -23,6 +23,12 @@ extern "C" {
  *   semantics. Swift exports these entry points with @_cdecl("..._v1"); no @c
  *   attribute migration is performed for v1.
  *
+ * Additive symbol:
+ *   odai_mlx_video_start_v1 is an optional additive v1 entry point introduced
+ *   alongside the five original symbols. Older runtime binaries that lack it
+ *   remain usable for image operations; callers must resolve it separately and
+ *   treat a missing symbol as "video unsupported".
+ *
  * Process lifetime image:
  *   The framework image is resolved with dlopen(RTLD_NOW | RTLD_LOCAL) and,
  *   retained for the rest of the process once dlopen succeeds, including if
@@ -35,16 +41,18 @@ extern "C" {
  *
  * Null transfers no context:
  *   Passing NULL model_source to odai_mlx_runtime_create_v1 returns NULL;
- *   passing NULL runtime or NULL done to odai_mlx_operation_start_v1 returns
- *   NULL. In these cases no callback is scheduled, no ctx is borrowed, and no
- *   ownership is transferred. ctx itself may be NULL (no caller context) and
- *   update may be NULL (no streaming updates), but done is required whenever a
- *   non-NULL operation handle is returned.
+ *   passing NULL runtime or NULL done to odai_mlx_operation_start_v1 or
+ *   odai_mlx_video_start_v1 returns NULL. In these cases no callback is
+ *   scheduled, no ctx is borrowed, and no ownership is transferred. ctx itself
+ *   may be NULL (no caller context) and update may be NULL (no streaming
+ *   updates), but done is required whenever a non-NULL operation handle is
+ *   returned.
  *
  * Arguments are copied before start returns:
- *   model_source is copied by runtime_create before it returns; image and
- *   prompt are copied by operation_start before it returns. Callers only need
- *   to keep those buffers valid until the corresponding call returns. Strings
+ *   model_source is copied by runtime_create before it returns; image (or
+ *   video_path) and prompt are copied by operation_start (or video_start)
+ *   before it returns. Callers only need to keep those buffers valid until the
+ *   corresponding call returns. Strings
  *   passed into callbacks are borrowed UTF-8, valid only for the duration of
  *   that callback; a callback that needs to retain them must copy them.
  *
@@ -95,7 +103,7 @@ void odai_mlx_runtime_release_v1(void *runtime);
  * before returning. Returns an owned operation handle, or NULL on invalid
  * arguments (runtime == NULL or done == NULL) with no ctx borrowed and no
  * callbacks. operation codes: 0 = availability, 1 = image generation,
- * 2 = close. */
+ * 2 = close; unsupported codes are rejected with ODAIMLX_STATUS_INVALID_INPUT. */
 void *odai_mlx_operation_start_v1(void *runtime,
                                   int32_t operation,
                                   const char *image,
@@ -104,6 +112,21 @@ void *odai_mlx_operation_start_v1(void *runtime,
                                   void *ctx,
                                   ODAIMLXUpdateFn update,
                                   ODAIMLXDoneFn done);
+
+/* Starts video generation on a borrowed runtime handle. Copies video_path and
+ * prompt before returning. video_path must be an absolute local file path and
+ * maxTokens must be in 1...512; invalid inputs are rejected with
+ * ODAIMLX_STATUS_INVALID_INPUT. Returns an owned operation handle, or NULL when
+ * runtime, video_path, prompt, or done is NULL, with no ctx borrowed and no
+ * callbacks. Uses the same update/done, cancellation, and release contracts as
+ * odai_mlx_operation_start_v1. */
+void *odai_mlx_video_start_v1(void *runtime,
+                              const char *video_path,
+                              const char *prompt,
+                              int32_t maxTokens,
+                              void *ctx,
+                              ODAIMLXUpdateFn update,
+                              ODAIMLXDoneFn done);
 
 /* Requests cancellation of an active operation; never replaces done or
  * operation_release. NULL is a no-op. */
