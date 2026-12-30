@@ -357,8 +357,14 @@ class MainActivity : ComponentActivity(), DemoActions {
             this,
             multimodalInputs,
             lifecycleScope,
-            canImport = { multimodalHost?.model?.state?.controlsEnabled == true },
-            onImported = { multimodalHost?.model?.refreshBackends() },
+            canImport = {
+                multimodalHost?.model?.state?.controlsEnabled == true &&
+                    videoUnderstandingHost?.model?.state?.controlsEnabled == true
+            },
+            onImported = {
+                multimodalHost?.model?.refreshBackends()
+                videoUnderstandingHost?.model?.refreshBackends()
+            },
         )
         multimodalHost = MultimodalHost(
             store = multimodalInputs,
@@ -377,13 +383,17 @@ class MainActivity : ComponentActivity(), DemoActions {
         )
         videoUnderstandingHost = MultimodalHost(
             store = videoUnderstandingInputs,
-            client = MultimodalClient(emptyList()),
+            client = multimodalRuntime.videoClient ?: MultimodalClient(emptyList()),
             selectFile = { _, failure -> failure() },
             videoStore = videoUnderstandingInputs,
             selectVideo = { reply, failure -> selectMultimodal("video/*", true, reply, failure) },
             importScope = lifecycleScope,
             capabilityId = DemoCapabilityId.VIDEO_UNDERSTANDING,
-            canSelectInput = { multimodalPickerReply == null && multimodalImport?.isActive != true },
+            initialBackendId = multimodalRuntime.initialBackendId.takeIf { multimodalRuntime.videoClient != null },
+            canSelectInput = {
+                multimodalPickerReply == null && multimodalImport?.isActive != true &&
+                    multimodalRuntime.modelSetup?.modelSetupBusy != true
+            },
         )
 
         val speechResources = AndroidAsrResources(this)
@@ -573,7 +583,10 @@ class MainActivity : ComponentActivity(), DemoActions {
             DemoCapabilityId.IMAGE_UNDERSTANDING -> { multimodalHost?.cancelModelSetup(); multimodalHost?.leaveMultimodalPage() }
             DemoCapabilityId.FILE_SUPER_RESOLUTION -> if (::videoHost.isInitialized) videoHost.leavePage()
             DemoCapabilityId.PLAYBACK_ENHANCEMENT -> playbackHost.leave()
-            DemoCapabilityId.VIDEO_UNDERSTANDING -> videoUnderstandingHost?.leaveMultimodalPage()
+            DemoCapabilityId.VIDEO_UNDERSTANDING -> {
+                multimodalHost?.cancelModelSetup()
+                videoUnderstandingHost?.leaveMultimodalPage()
+            }
             DemoCapabilityId.IDENTITY_LIVENESS -> identityModel.leavePage()
         }
         unifiedCleaning = true
@@ -619,7 +632,11 @@ class MainActivity : ComponentActivity(), DemoActions {
                 override fun cancel() { videoImport?.cancel() }
             }
         }
-        DemoCapabilityId.IMAGE_UNDERSTANDING -> multimodalHost?.takeIf { it.supportsModelSetup }?.let { host ->
+        DemoCapabilityId.IMAGE_UNDERSTANDING, DemoCapabilityId.VIDEO_UNDERSTANDING ->
+            multimodalHost?.takeIf {
+                it.supportsModelSetup &&
+                    (id == DemoCapabilityId.IMAGE_UNDERSTANDING || videoUnderstandingHost?.model?.showBackendPicker == true)
+            }?.let { host ->
             object : UnifiedDemoModelActions {
                 override val status get() = host.modelSetupStatus ?: when {
                     host.model.state.refreshing -> "正在检查本地模型…"
@@ -627,7 +644,9 @@ class MainActivity : ComponentActivity(), DemoActions {
                     else -> "尚未导入模型，可准备本机模型包"
                 }
                 override val busy get() = host.modelSetupBusy
-                override val canPrepare get() = !host.modelSetupBusy
+                override val canPrepare get() = !host.modelSetupBusy &&
+                    host.model.state.controlsEnabled &&
+                    videoUnderstandingHost?.model?.state?.controlsEnabled != false
                 override fun prepare() = host.selectModelBundle()
                 override fun cancel() = host.cancelModelSetup()
             }

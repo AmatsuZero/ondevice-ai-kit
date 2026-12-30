@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -231,7 +232,7 @@ class MultimodalViewModel(
         val ticket = ++generation
         val kind = state.inputKind
         val preference = state.preference
-        val streaming = showBackendPicker && kind == MultimodalInputKind.IMAGE
+        val streaming = showBackendPicker || kind == MultimodalInputKind.VIDEO
         try {
             onInputAcquired?.invoke(input)
         } catch (_: Throwable) {
@@ -247,24 +248,17 @@ class MultimodalViewModel(
         )
         activeJob = scope.launch {
             try {
-                val result = if (streaming) {
-                    generateImageStreaming(
-                        MultimodalImageRequest(path, prompt, budget),
-                        preference,
+                val result = when {
+                    kind == MultimodalInputKind.VIDEO -> collectGeneration(
+                        client.generateVideoAsFlow(MultimodalVideoRequest(path, prompt, budget), preference),
                         ticket,
                     )
-                } else {
-                    withContext(workDispatcher) {
-                        when (kind) {
-                            MultimodalInputKind.IMAGE -> client.generateImage(
-                                MultimodalImageRequest(path, prompt, budget),
-                                preference,
-                            )
-                            MultimodalInputKind.VIDEO -> client.generateVideo(
-                                MultimodalVideoRequest(path, prompt, budget),
-                                preference,
-                            )
-                        }
+                    streaming -> collectGeneration(
+                        client.generateImageAsFlow(MultimodalImageRequest(path, prompt, budget), preference),
+                        ticket,
+                    )
+                    else -> withContext(workDispatcher) {
+                        client.generateImage(MultimodalImageRequest(path, prompt, budget), preference)
                     }
                 }
                 if (ticket != generation || state.closed) return@launch
@@ -305,13 +299,12 @@ class MultimodalViewModel(
         }
     }
 
-    private suspend fun generateImageStreaming(
-        request: MultimodalImageRequest,
-        preference: BackendPreference,
+    private suspend fun collectGeneration(
+        events: Flow<MultimodalGenerationEvent>,
         ticket: Long,
     ): MultimodalGenerationResult {
         var completed: MultimodalGenerationResult? = null
-        client.generateImageAsFlow(request, preference)
+        events
             .flowOn(workDispatcher)
             .collect { event ->
                 if (ticket != generation || state.closed) return@collect
@@ -337,7 +330,7 @@ class MultimodalViewModel(
 
     fun cancel() {
         if (state.closed || state.phase != MultimodalPhase.RUNNING) return
-        state = state.copy(phase = MultimodalPhase.CANCELLING)
+        state = state.copy(phase = MultimodalPhase.CANCELLING, outputText = null)
         activeJob?.cancel()
     }
 

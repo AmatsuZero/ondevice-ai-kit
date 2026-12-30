@@ -20,6 +20,8 @@ import io.ondeviceai.kmp.multimodal.MultimodalTextUpdate
 import io.ondeviceai.kmp.multimodal.MultimodalVideoRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -156,12 +158,13 @@ class MultimodalViewModelTest {
     }
 
     @Test
-    fun videoViewModelDefaultsToVideoPromptAndReleasesInputOnCancel() = runTest {
+    fun videoStreamsAndKeepsInputUntilCancelledBackendDrainsThenRetries() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
         var acquired = 0
         var released = 0
+        var calls = 0
+        val outcomes = mutableListOf<DemoRecordOutcome>()
         val backend = object : MultimodalBackendProvider {
             override val backendId = "fake.video.vlm"
             override val engineFamily = "fake"
@@ -182,8 +185,12 @@ class MultimodalViewModelTest {
                 request: MultimodalVideoRequest,
                 onUpdate: ((MultimodalTextUpdate) -> Unit)?,
             ): MultimodalTextPayload {
-                started.complete(Unit)
-                gate.await()
+                assertEquals("/tmp/clip.mp4", request.videoPath)
+                calls++
+                onUpdate?.invoke(MultimodalTextUpdate(0, "partial"))
+                if (calls == 1) {
+                    withContext(NonCancellable) { gate.await() }
+                }
                 return MultimodalTextPayload("vid", MultimodalModelIdentity("vlm", "r1", "rt1"))
             }
             override suspend fun close() = Unit
@@ -198,6 +205,7 @@ class MultimodalViewModelTest {
             onInputAcquired = { acquired++ },
             onInputReleased = { released++ },
         )
+        vm.onTerminal = { _, outcome, _ -> outcomes += outcome }
         assertEquals("Describe this video.", vm.state.prompt)
         vm.refreshBackends()
         advanceUntilIdle()
@@ -206,12 +214,34 @@ class MultimodalViewModelTest {
         testScheduler.runCurrent()
         assertEquals(1, acquired)
         assertEquals(0, released)
-        assertTrue(started.isCompleted)
+        assertEquals(MultimodalPhase.RUNNING, vm.state.phase)
+        assertEquals("partial", vm.state.outputText)
+        assertTrue(outcomes.isEmpty())
 
-        vm.cancel()
+        try {
+            vm.cancel()
+            testScheduler.runCurrent()
+            assertEquals(MultimodalPhase.CANCELLING, vm.state.phase)
+            assertEquals(null, vm.state.outputText)
+            assertEquals(0, released)
+            assertTrue(outcomes.isEmpty())
+        } finally {
+            gate.complete(Unit)
+        }
         advanceUntilIdle()
         assertEquals(1, released)
         assertEquals(MultimodalPhase.CANCELLED, vm.state.phase)
+        assertEquals(listOf(DemoRecordOutcome.CANCELLED), outcomes)
+
+        vm.generate()
+        advanceUntilIdle()
+        assertEquals(2, calls)
+        assertEquals(2, acquired)
+        assertEquals(2, released)
+        assertEquals(MultimodalPhase.SUCCEEDED, vm.state.phase)
+        assertEquals("vid", vm.state.outputText)
+        assertEquals("fake.video.vlm", vm.state.actualBackendId)
+        assertEquals(listOf(DemoRecordOutcome.CANCELLED, DemoRecordOutcome.COMPLETED), outcomes)
         vm.close()
         advanceUntilIdle()
     }

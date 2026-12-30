@@ -19,6 +19,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
   private let videoStore: MultimodalInputStore?
   private let videoPicker: ((@escaping (URL?) -> Void) throws -> Void)?
   private let imageBackend: IosMultimodalImageBackend?
+  private let backendProvider: MultimodalBackendProvider?
   private let picker: (@escaping (URL?) -> Void) throws -> Void
   private let imagePickerController: MultimodalFilePicker?
   private let videoPickerController: MultimodalFilePicker?
@@ -54,13 +55,12 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
           self.storeByRef.removeValue(forKey: reference)
         }
       },
-      imageBackend: self.imageBackend
+      imageBackend: self.imageBackend,
+      backendProvider: self.backendProvider
     )
-    #if ODAI_MLX_IMAGE_DEMO
-    if self.imageBackend != nil && !self.supportsVideoInput {
+    if self.imageBackend != nil || self.backendProvider != nil {
       viewModel.updateTokenBudget(budget: "64")
     }
-    #endif
     return viewModel
   }()
 
@@ -74,6 +74,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
       try $0.startImport(from: $1)
     },
     imageBackend: IosMultimodalImageBackend? = nil,
+    backendProvider: MultimodalBackendProvider? = nil,
     picker: @escaping (@escaping (URL?) -> Void) throws -> Void
   ) {
     self.store = store
@@ -85,6 +86,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
     self.picker = picker
     self.importInput = importInput
     self.imageBackend = imageBackend
+    self.backendProvider = backendProvider
     super.init()
   }
 
@@ -99,6 +101,7 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
       store: MultimodalInputStore(),
       imagePickerController: picker,
       imageBackend: imageBackend,
+      backendProvider: try makeSdkBackend(),
       picker: { picker.present(reply: $0) }
     )
   }
@@ -112,8 +115,21 @@ final class MultimodalHost: NSObject, @preconcurrency MultimodalVideoDemoActions
       videoPicker: { picker.presentVideo(reply: $0) },
       imagePickerController: picker,
       videoPickerController: picker,
+      backendProvider: try makeSdkBackend(),
       picker: { picker.present(reply: $0) }
     )
+  }
+
+  private static func makeSdkBackend() throws -> MultimodalBackendProvider? {
+    #if ODAI_KMP_MLX_DEMO
+    let documents = try FileManager.default.url(
+      for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+    )
+    let model = documents.appendingPathComponent("smolvlm2-model", isDirectory: true)
+    return MlxMultimodalBackend.shared.create(modelSourceDirectory: model.path)
+    #else
+    return nil
+    #endif
   }
 
   func selectImageFile() { selectInput(video: false) }
