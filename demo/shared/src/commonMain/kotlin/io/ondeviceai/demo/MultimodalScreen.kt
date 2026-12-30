@@ -135,7 +135,7 @@ fun MultimodalScreen(
     state.failure?.let {
         Text("${it.code} · ${it.detail ?: ""}", Modifier.testTag("multimodal-failure"), color = MaterialTheme.colorScheme.error)
     }
-    if (model.showBackendPicker) {
+    if (model.showBackendPicker || videoOnlyInput) {
         state.actualBackendId?.let {
             Text(it, Modifier.testTag("multimodal-actual-backend"))
         }

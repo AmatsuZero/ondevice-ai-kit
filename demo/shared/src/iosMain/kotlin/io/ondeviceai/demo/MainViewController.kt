@@ -17,6 +17,7 @@ import io.ondeviceai.kmp.core.OnDeviceAIContext
 import io.ondeviceai.kmp.face.FaceDetectionClient
 import io.ondeviceai.kmp.identity.IdentityClient
 import io.ondeviceai.kmp.multimodal.IosMultimodalImageBackend
+import io.ondeviceai.kmp.multimodal.MultimodalBackendProvider
 import io.ondeviceai.kmp.multimodal.MultimodalClient
 import io.ondeviceai.kmp.speech.SpeechClient
 import io.ondeviceai.kmp.video.VideoSuperResolutionClient
@@ -114,8 +115,9 @@ fun createIosMultimodalViewModel(
     onInputAcquired: (String) -> Unit = {},
     onInputReleased: (String) -> Unit = {},
     imageBackend: IosMultimodalImageBackend? = null,
+    backendProvider: MultimodalBackendProvider? = null,
 ): MultimodalViewModel = MultimodalViewModel(
-    client = MultimodalClient(listOfNotNull(imageBackend?.takeUnless { supportsVideo })),
+    client = MultimodalClient(listOfNotNull(backendProvider ?: imageBackend?.takeUnless { supportsVideo })),
     resolveInputPath = resolveInputPath,
     capabilityId = if (supportsVideo) DemoCapabilityId.VIDEO_UNDERSTANDING else DemoCapabilityId.IMAGE_UNDERSTANDING,
     supportsVideo = supportsVideo,

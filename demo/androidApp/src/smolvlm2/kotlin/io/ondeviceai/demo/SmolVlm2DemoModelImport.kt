@@ -119,7 +119,7 @@ internal class SmolVlm2DemoModelImport(
                     backup?.deleteRecursively()
                     backup = null
                 }
-                resultStatus = "模型已就绪，可以选择图片并生成"
+                resultStatus = "模型已就绪，可以选择图片或视频并生成"
                 notifyImported = true
             } catch (cancelled: CancellationException) {
                 resultStatus = "模型准备已取消，可重新导入"

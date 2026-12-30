@@ -28,6 +28,8 @@ if (!skikoRepo.isNullOrBlank()) {
     }
 }
 
+val mlxPlugin = rootProject.findProject(":kmp:kmp-multimodal-mlx")
+
 kotlin {
     androidLibrary {
         namespace = "io.ondeviceai.demo.shared"
@@ -47,10 +49,12 @@ kotlin {
             export(project(":kmp:kmp-speech"))
             export(project(":kmp:kmp-voice-effects"))
             export(project(":kmp:kmp-multimodal"))
+            mlxPlugin?.let { export(it) }
             export(project(":kmp:kmp-identity"))
         }
     }
     sourceSets {
+        mlxPlugin?.let { dependency -> iosMain.dependencies { api(dependency) } }
         commonMain.dependencies {
             api(project(":kmp:kmp-core"))
             api(project(":kmp:kmp-video"))

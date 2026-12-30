@@ -191,6 +191,8 @@ python3 scripts/copyright_headers.py --apply   # 自动补齐全部 SDK 源码
 
 > **关于 iOS Demo 工程**：`demo/iosApp/OnDeviceAIDemo.xcodeproj` 已迁移至零 SwiftPM 方案，仅链接单一 `ODAIKitDemo.framework`；如需重新生成可执行 `ruby scripts/generate-xcode-projects.rb`。
 
+SmolVLM2 短视频理解可在双端 CMP Demo 中选装。见[构建、模型准备与验证记录](docs/validation/cmp-smolvlm2-short-video-20261230.md)。
+
 ## 公开发布与签名密钥管理
 
 同一份源码服务两套坐标：内网默认 `io.ondeviceai`，公开侧由 `ODAI_GROUP_ID=io.github.amatsuzero` 注入。`project.group` 固定为 `io.ondeviceai`，以保证 Kotlin/Native commonizer 输出路径稳定，只把 Maven publication 的 `groupId` 切为公开 namespace；无需分叉分支。
